@@ -1,0 +1,31 @@
+[project]
+name = "flowform-api"
+version = "0.1.0"
+description = "FlowForm's Litestar API"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "advanced-alchemy<2",
+    "aiosqlite>=0.22.1",
+    "alembic>=1,<2",
+    "asyncpg>=0.32.0",
+    "auth0-api-python>=1.0.0b11",
+    "httpx>=0.28,<1",
+    "litestar[standard]>=2.24,<3",
+    "pydantic>=2,<3",
+    "pydantic-settings>=2,<3",
+    "pyjwt[crypto]>=2.10,<3",
+    "sqlalchemy[asyncio]>=2,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

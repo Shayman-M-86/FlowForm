@@ -1,0 +1,51 @@
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import override
+
+from advanced_alchemy.config import AsyncSessionConfig
+from advanced_alchemy.extensions.litestar import EngineConfig, SQLAlchemyAsyncConfig
+from litestar import Litestar
+
+from app.core.settings import Settings
+from app.database.orm import CoreBase, ResponseBase
+
+
+class DatabaseConfig(SQLAlchemyAsyncConfig):
+    @override
+    @asynccontextmanager
+    async def lifespan(self, app: Litestar) -> AsyncGenerator[None]:
+        try:
+            async with super().lifespan(app):
+                yield
+        finally:
+            # Advanced Alchemy 1.12 looks up the engine by its DI key on shutdown.
+            # Dispose it here when the plugin stores it under a different state key.
+            if (
+                self.engine_app_state_key != self.engine_dependency_key
+                and self.engine_instance is not None
+            ):
+                await self.engine_instance.dispose()
+
+
+def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig]:
+    core = DatabaseConfig(
+        bind_key="core",
+        connection_string=settings.core_database_url.get_secret_value(),
+        engine_dependency_key="core_engine",
+        session_dependency_key="core_session",
+        metadata=CoreBase.metadata,
+        engine_config=EngineConfig(hide_parameters=True, pool_pre_ping=True),
+        session_config=AsyncSessionConfig(expire_on_commit=False),
+        set_default_exception_handler=False,
+    )
+    response = DatabaseConfig(
+        bind_key="response",
+        connection_string=settings.response_database_url.get_secret_value(),
+        engine_dependency_key="response_engine",
+        session_dependency_key="response_session",
+        metadata=ResponseBase.metadata,
+        engine_config=EngineConfig(hide_parameters=True, pool_pre_ping=True),
+        session_config=AsyncSessionConfig(expire_on_commit=False),
+        set_default_exception_handler=False,
+    )
+    return core, response
