@@ -4,11 +4,11 @@ FlowForm is a feature-based modular monolith built with Litestar and Python 3.14
 
 ## Run locally
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Copy `.env.example` to `.env` and fill in the required settings, including a dedicated random signing secret of at least 32 bytes. The example explicitly selects health mode while the SQL permission resolver is pending. Run from the repository root.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Copy `.env.example` to `.env` and fill in the required settings, including a dedicated random signing secret of at least 32 bytes. Run from the repository root.
 
 ```sh
 uv sync --locked
-uv run uvicorn app.api.app:create_app --factory --reload --no-access-log
+uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-access-log
 ```
 
 - [API documentation](http://127.0.0.1:8000/schema) and [OpenAPI JSON](http://127.0.0.1:8000/schema/openapi.json)
@@ -22,14 +22,16 @@ Both database URLs are required. The example environment explicitly selects sepa
 | Package | Responsibility |
 | --- | --- |
 | `app/api` | App composition, HTTP error mapping, and request execution |
-| `app/api/security` | Authentication, authorization, and permission tokens |
+| `app/api/middleware`, `app/api/guards` | Authentication middleware, the permission token response hook, and route guards |
+| `app/api/guards/permissions` | Permission guard, grant tokens, and the permission query |
 | `app/features` | Feature-owned routes, contracts, services, queries, and errors |
 | `app/core` | Settings and common application errors |
 | `app/database` | Engine and session configuration and migrations |
-| `app/database/orm` | SQLAlchemy bases and table mappings |
+| `app/models/orm` | SQLAlchemy bases and table mappings |
+| `app/models/schema` | Shared `Literal` vocabularies (`enums.py`) used by the ORM and API layers |
 | `app/workers` | Background, scheduled, and queue-driven workflows |
 | `app/capabilities`, `app/repositories` | Reusable behavior and shared queries |
-| `app/integrations`, `app/observability` | External provider clients and application instrumentation |
+| `app/integrations` | External provider clients and application instrumentation |
 
 The health feature shows the routing, dependency injection, and error mapping conventions. As new features need shared services, construct them at startup and inject the existing instances with Litestar providers scoped to their consumers. Pass request-specific state to service methods.
 
@@ -39,7 +41,7 @@ Use `core_session` and `response_session` as named Litestar dependencies. Advanc
 
 ## Database migrations
 
-Use `CoreBase` for core tables and `ResponseBase` for response tables. Register new ORM modules in `app/database/orm/__init__.py` so Alembic autogeneration sees the mapped tables. The two databases have independent migration histories. Run migrations explicitly before starting an API version that requires them.
+Use `CoreBase` for core tables and `ResponseBase` for response tables. Register new ORM modules in `app/models/orm/__init__.py` so Alembic autogeneration sees the mapped tables. The two databases have independent migration histories. Run migrations explicitly before starting an API version that requires them.
 
 ```sh
 uv run alembic -n core upgrade head
@@ -62,40 +64,54 @@ uv run python -m pytest
 
 ## Authentication and authorization
 
-Everything lives in `app/api/security`, organised by responsibility.
+Litestar integration and permission logic are separate.
 
 | Module | Owns |
 | --- | --- |
-| `authentication.py` | Auth0 middleware that puts the verified subject on `request.user` |
-| `authorization.py` | The resolver protocol, the authorizer, the route guard, and the response hook that returns replacement tokens |
-| `tokens.py` | `PermissionSnapshot`, the single permission model, and its JWT encoding |
+| `api/middleware/authentication.py` | Auth0 middleware that puts the verified subject on `request.user` |
+| `api/guards/permissions/before_send.py` | The response hook that returns fresh permission tokens |
+| `api/guards/permissions/guard.py` | `PermissionGuard`: the whole permission decision |
+| `api/guards/permissions/tokens.py` | `Grant`, the single permission model, and `issue`/`read` for its signed token |
+| `api/guards/permissions/repository.py` | `get_grant`, the database lookup |
 
 Authentication uses the official [Auth0 API SDK](https://github.com/auth0/auth0-api-python). The lockfile currently selects its `1.0.0b11` beta release. The SDK handles OIDC discovery, JWKS caching, RS256 signature verification, and standard access-token claim validation. The SDK's `verify_request()` handles bearer-header parsing and token verification. FlowForm validates the subject and exposes it directly as a string.
 
-Application construction lives in `app/api/app.py`. The Auth0 SDK client is built during app construction and passed directly to the authentication middleware. The authorizer is built alongside it and stored in Litestar state for guards. A pooled HTTP client supplies the SDK's fetch hook and closes on shutdown. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
+Application construction lives in `app/core/`. `app/core/app.py` declares the application. `InstantiationCoordinator` in `app/core/container.py` loads settings and builds the shared HTTP client, the two database configs, the permission guard, and the authentication middleware. The module-level `lifespan` in the same file closes the HTTP client on shutdown. The SQLAlchemy plugin owns the database engines. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
 
-All database and authentication settings are required. API mode is the default and requires an explicit permission resolver during app construction. Use `FLOWFORM_APP_MODE=health` for infrastructure checks while the SQL resolver is pending. Health mode skips the authorizer. Health probes and OpenAPI work, authentication still applies to other routes, and permission guards cannot run. Authentication applies to new routes by default. Explicit public routes can declare `opt={"exclude_from_auth": True}`.
+All database and authentication settings are required. Authentication applies to every route by default. Explicit public routes can declare `opt={"exclude_from_auth": True}`.
 
-Resource authorization is declared with the permission guard factory. It validates permission configuration when the route is declared.
+Resource authorization uses one `PermissionGuard` instance, built at startup and attached to feature routers in `app/api/routes.py`. Routes declare what they need through `opt`:
 
 ```python
-from litestar import get
-from app.api.security.authorization import require_permission
-
 @get(
-    "/projects/{project_id:uuid}/surveys/{survey_id:uuid}",
-    guards=[require_permission("survey:read", resource="survey")],
+    "/{survey_id:int}",
+    opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
 )
-async def get_survey(...):
-    ...
+async def get_survey(project_id: DatabaseId, survey_id: DatabaseId) -> SurveyRead: ...
 ```
 
-Project guards default to `resource="project"` and require a `{project_id:uuid}` path parameter. Survey guards use `resource="survey"` and require both `{project_id:uuid}` and `{survey_id:uuid}`. These route contracts are covered by integration tests. `fresh=True` forces a resolver lookup for sensitive operations. The guard completes before the feature handler runs. The authenticated subject string is available as `request.user`, verified access claims as the `request.auth` dictionary, and the `PermissionSnapshot` as `request.state.permission`.
+For each request the guard reads the subject from `request.user`, the IDs from the path, the permission token from the `FlowForm-Permission-Token` header, and the permission and resource from `opt`. `resource="project"` requires `{project_id:int}` in the path, and `resource="survey"` requires `{project_id:int}` and `{survey_id:int}`. A guarded route that does not declare `permission` and `resource` fails with HTTP 500 rather than becoming public. `"fresh": True` forces a database lookup for sensitive operations. The authenticated subject string is available as `request.user`, verified access claims as the `request.auth` dictionary, and the `Grant` as `request.state.permission`.
 
-Supply a `PermissionResolver` implementation to `create_app(permission_resolver=...)`. Its `resolve(subject, project_id, survey_id)` method returns the complete effective `PermissionSnapshot` or `None` for denied access. The authorizer trusts that snapshot, so the resolver must return permissions for exactly the requested subject, project, and survey. It must check that the survey belongs to the requested project. The SQL implementation is the next step. API construction fails if this dependency is absent. Health mode provides an explicit way to run the infrastructure baseline.
+The guard first tries the permission token. If it is missing, invalid, or bound to another user or resource, the guard opens a session from the core session factory and calls `repository.get_grant(session, subject, project_id, survey_id)`. That returns the user's complete `Grant` or `None` for denied access. The guard trusts that grant, so the query must return permissions for exactly the requested user, project, and survey, and must check that the survey belongs to the project. It is one query returning `(user_id, permission name)` rows: the permissions of the user's role in an active project membership, plus, for a survey, the permissions of their survey role on that survey. The survey must belong to the project.
 
-After a successful lookup, a dedicated HS256 secret signs a resource permission JWT valid for five minutes. The token is bound to the authenticated subject, project, optional survey, issuer, audience, and token purpose. Role changes can take up to five minutes to affect cached decisions. Signing and verification live in the tokens module. The authorizer decides whether verified claims match the subject and resource. Changing the permission secret invalidates existing permission tokens.
+After a successful lookup, a dedicated HS256 secret signs a permission token valid for five minutes. The token is bound to the authenticated user, project, optional survey, issuer, audience, and token purpose. Role changes can take up to five minutes to affect cached decisions. `tokens.py` only signs and verifies. The guard decides whether a verified grant applies to the request. Changing the permission secret invalidates existing permission tokens.
 
-Clients send Auth0 tokens through `Authorization: Bearer ...` and permission tokens through `FlowForm-Permission-Token`. Missing, invalid, expired, or incorrectly scoped permission tokens trigger a fresh lookup. A valid token with insufficient permissions receives HTTP 403. Replacement tokens appear on successful HTTP 2xx responses with `Cache-Control: no-store`. Errors and redirects receive no replacement. Configure explicit CORS origins to allow the header and expose replacements to browser clients.
+Survey and project contracts, the permission query, Auth0 Management API operations, Valkey wiring, speculative execution, and worker jobs are future feature work.
 
-Survey and project contracts, the SQL resolver, Auth0 Management API operations, Valkey wiring, speculative execution, worker jobs, and telemetry exporters are future feature work.
+## Observability
+
+`InstantiationCoordinator` builds logging, plugins and lifespans; `create_app()` declares the app using those products. Ordinary Python logging writes to stderr at `FLOWFORM_LOG_LEVEL`, independently of telemetry.
+
+`configure_observability(settings, engines)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists when `settings.otel_sdk_disabled` is true, which is the default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and both SQLAlchemy engines. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
+
+Use standard process environment variables for service resources, exporters, sampling and attribute limits; see `.env.example`. Set `OTEL_SERVICE_NAME=flowform-api` explicitly (otherwise the SDK uses its default service name). The SDK reads the process environment, so use `uv run --env-file .env ...` for values stored in `.env`.
+
+Request spans use method-only names such as `GET`, avoiding resource IDs in span names without custom middleware. Health and metrics paths and ASGI send/receive spans are excluded. Readiness database queries suppress instrumentation. SQL bind parameter values are omitted by the standard SQLAlchemy instrumentor; literal SQL remains visible.
+
+Export has no application privacy filter: URLs (including query strings), client addresses, log messages, nested attributes and exception details can contain sensitive data. Keep it disabled for real traffic until an export privacy policy and reliable sanitization boundary are in place. Method-only span names and SQL bind parameters do not provide that boundary.
+
+When enabling OTLP, configure Alloy to forward logs to Loki and traces to Tempo, and exclude this application's container output from Docker-log collection into Loki. The console output remains useful locally; collecting it as well as OTLP would duplicate application logs. Alloy configuration is managed outside this repository. Configure Grafana correlation against the OTLP trace IDs rather than JSON console fields.
+
+Use `logging.getLogger(__name__)` for logs, `trace.get_tracer(__name__)` for spans, and the normal named `audit_log` from `app.integrations.observability` for best-effort audit events. Durable audit records belong in the database.
+
+Initialization assumes one app factory call per worker and no other owner of global OpenTelemetry providers or instrumentors. Shutdown removes instrumentors and flushes both providers; it does not reset SDK globals for another app instance. Tests explicitly reset both trace and logging globals between apps. The locked SQLAlchemy 2.1 release is covered by integration tests, with the instrumentor's outdated `<2.1` dependency check bypassed.

@@ -7,7 +7,7 @@ from advanced_alchemy.extensions.litestar import EngineConfig, SQLAlchemyAsyncCo
 from litestar import Litestar
 
 from app.core.settings import Settings
-from app.database.orm import CoreBase, ResponseBase
+from app.models.orm import CoreBase, ResponseBase
 
 
 class DatabaseConfig(SQLAlchemyAsyncConfig):
@@ -30,7 +30,7 @@ class DatabaseConfig(SQLAlchemyAsyncConfig):
 def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig]:
     core = DatabaseConfig(
         bind_key="core",
-        connection_string=settings.core_database_url.get_secret_value(),
+        connection_string=str(settings.core_database_url.get_secret_value()),
         engine_dependency_key="core_engine",
         session_dependency_key="core_session",
         metadata=CoreBase.metadata,
@@ -40,7 +40,7 @@ def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig
     )
     response = DatabaseConfig(
         bind_key="response",
-        connection_string=settings.response_database_url.get_secret_value(),
+        connection_string=str(settings.response_database_url.get_secret_value()),
         engine_dependency_key="response_engine",
         session_dependency_key="response_session",
         metadata=ResponseBase.metadata,

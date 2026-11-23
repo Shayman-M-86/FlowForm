@@ -1,0 +1,159 @@
+import asyncio
+
+import pytest
+from sqlalchemy import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.api.guards.permissions.repository import get_grant
+from app.models.orm import (
+    CoreBase,
+    Permission,
+    Project,
+    ProjectMembership,
+    ProjectRole,
+    Survey,
+    SurveyMembershipRole,
+    SurveyRole,
+    User,
+    project_role_permissions,
+    survey_role_permissions,
+)
+
+# survey_links uses a PostgreSQL-only server default and is not needed here.
+TABLES = [t for t in CoreBase.metadata.sorted_tables if t.name != "survey_links"]
+
+ALICE, BOB, CAROL = "auth0|alice", "auth0|bob", "auth0|carol"
+PROJECT, OTHER_PROJECT = 1, 2
+SURVEY, OTHER_PROJECT_SURVEY = 10, 20
+
+
+async def seed(session: AsyncSession) -> None:
+    permission_ids = {
+        "project:edit": 1,
+        "survey:view": 2,
+        "survey:publish": 3,
+    }
+    rows = [
+        (
+            Permission,
+            [{"id": id_, "name": name} for name, id_ in permission_ids.items()],
+        ),
+        (
+            User,
+            [
+                {"id": 1, "public_id": "a", "auth0_user_id": ALICE, "email": "a@x.io"},
+                {"id": 2, "public_id": "b", "auth0_user_id": BOB, "email": "b@x.io"},
+                {"id": 3, "public_id": "c", "auth0_user_id": CAROL, "email": "c@x.io"},
+            ],
+        ),
+        (
+            Project,
+            [
+                {"id": PROJECT, "name": "P", "slug": "p"},
+                {"id": OTHER_PROJECT, "name": "O", "slug": "o"},
+            ],
+        ),
+        (ProjectRole, [{"id": 1, "project_id": PROJECT, "name": "Editor"}]),
+        (SurveyRole, [{"id": 1, "project_id": PROJECT, "name": "Publisher"}]),
+        (
+            Survey,
+            [
+                {"id": SURVEY, "project_id": PROJECT, "title": "S"},
+                {"id": OTHER_PROJECT_SURVEY, "project_id": OTHER_PROJECT, "title": "T"},
+            ],
+        ),
+        (
+            ProjectMembership,
+            [
+                # Alice: active editor with a survey role. Bob: suspended.
+                {"id": 1, "user_id": 1, "project_id": PROJECT, "role_id": 1},
+                {
+                    "id": 2,
+                    "user_id": 2,
+                    "project_id": PROJECT,
+                    "role_id": 1,
+                    "status": "suspended",
+                },
+            ],
+        ),
+        (
+            SurveyMembershipRole,
+            [
+                {
+                    "project_id": PROJECT,
+                    "survey_id": SURVEY,
+                    "membership_id": 1,
+                    "role_id": 1,
+                }
+            ],
+        ),
+    ]
+    for model, values in rows:
+        await session.execute(insert(model), values)
+    await session.execute(
+        insert(project_role_permissions),
+        [
+            {"role_id": 1, "permission_id": permission_ids["project:edit"]},
+            {"role_id": 1, "permission_id": permission_ids["survey:view"]},
+        ],
+    )
+    await session.execute(
+        insert(survey_role_permissions),
+        [{"role_id": 1, "permission_id": permission_ids["survey:publish"]}],
+    )
+
+
+@pytest.fixture
+def run_with_session():
+    def run(check):
+        async def main():
+            engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+            async with engine.begin() as connection:
+                await connection.run_sync(CoreBase.metadata.create_all, tables=TABLES)
+            async with async_sessionmaker(engine)() as session:
+                await seed(session)
+                await check(session)
+            await engine.dispose()
+
+        asyncio.run(main())
+
+    return run
+
+
+def test_project_grant_comes_from_the_project_role(run_with_session):
+    async def check(session):
+        grant = await get_grant(session, ALICE, PROJECT, None)
+        assert grant is not None
+        assert grant.user_id == 1
+        assert grant.sub == ALICE
+        assert (grant.project_id, grant.survey_id) == (PROJECT, None)
+        assert grant.permissions == {"project:edit", "survey:view"}
+
+    run_with_session(check)
+
+
+def test_survey_grant_adds_the_survey_role(run_with_session):
+    async def check(session):
+        grant = await get_grant(session, ALICE, PROJECT, SURVEY)
+        assert grant is not None
+        assert grant.survey_id == SURVEY
+        assert grant.permissions == {"project:edit", "survey:view", "survey:publish"}
+
+    run_with_session(check)
+
+
+@pytest.mark.parametrize(
+    ("auth0_user_id", "project_id", "survey_id"),
+    [
+        (ALICE, PROJECT, OTHER_PROJECT_SURVEY),  # survey belongs to another project
+        (ALICE, OTHER_PROJECT, None),  # not a member
+        (BOB, PROJECT, None),  # suspended membership
+        (CAROL, PROJECT, None),  # user with no membership
+        ("auth0|unknown", PROJECT, None),  # no such user
+    ],
+)
+def test_no_grant(run_with_session, auth0_user_id, project_id, survey_id):
+    async def check(session):
+        assert await get_grant(session, auth0_user_id, project_id, survey_id) is None
+
+    run_with_session(check)

@@ -1,0 +1,185 @@
+# FlowForm Codebase Map
+
+A living description of the components that exist today: what each owns, what it exposes, and who uses it. It complements `Claude.md`, which declares the architecture and the placement rules. This file records where things actually live.
+
+**For agents**
+- Read the relevant entries before changing code.
+- When you add, remove, move, or change the responsibility of a component, update its entry in the same change.
+- Describe ownership and contracts, not individual functions.
+- Planned components go under [Not built yet](#not-built-yet), never in the main map.
+
+Last verified against the repository: 2026-11-23. Known failing test: `test_provider_outage_does_not_execute_handler` (returns 401, expects 503).
+
+## Layout
+
+```
+app/
+├── api/             HTTP execution
+│   ├── middleware/  authentication middleware
+│   ├── before_send/ permission-token response hook
+│   ├── guards/
+│   │   └── permissions/  permission guard, grant tokens, permission query
+│   └── extensions/  (empty)
+├── features/        business operations (health, bare-bones surveys)
+├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
+├── database/        engine/session config, migrations
+├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
+├── integrations/    external provider clients, observability (logs + traces)
+├── capabilities/    reusable non-HTTP functionality (empty)
+├── repositories/    shared queries (empty)
+└── workers/         background workflows (empty)
+```
+
+## Request flow
+
+1. `app/core/app.py` declares the Litestar app from what `InstantiationCoordinator` (`core/container.py`) builds: settings, HTTP client, database configs, the permission guard, and middleware.
+2. `Auth0AuthenticationMiddleware` (`api/middleware`) verifies the bearer token and sets `request.user` to the subject. Routes with `opt={"exclude_from_auth": True}` and `/schema` skip it.
+3. Guarded routers carry the shared `PermissionGuard` (`api/guards/permissions`). It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
+4. The route handler delegates to the feature's service, which uses `core_session` or `response_session`.
+5. Application errors map to Problem Details responses in `app/api/errors.py`. The `attach_permission_token` hook adds a replacement permission token to 2xx responses.
+
+---
+
+## Components
+
+### `app/core/app.py`: application declaration
+**Responsibility:** Declares the Litestar application.
+**Owns:** `create_app()`. CORS, plugins, OpenAPI, logging, and registration of what the coordinator builds.
+**Exposes:** The `create_app` factory, which uvicorn runs with `--factory`.
+**Does not own:** Construction of settings, clients, databases, guards, or middleware (`core/container.py`), the route list (`api/routes.py`), business logic.
+
+### `app/api/routes.py`: route composition
+**Responsibility:** Which routers exist and which guards protect them.
+**Owns:** `build_routes(permission_guard)`. Mounts feature route handlers, putting guarded features under a router that carries the guard.
+
+### `app/api/errors.py`: HTTP error mapping
+**Responsibility:** Translates application errors into HTTP Problem Details responses.
+**Owns:** `problem_details_plugin()` and the error-to-response map. Each new feature error that needs a specific status is registered here.
+**Exposes:** A configured `ProblemDetailsPlugin`.
+**Does not own:** Defining the errors. Those live in `core/errors.py` and each feature's `errors.py`.
+**Consumers:** `core/app.py`.
+
+### `app/api/middleware/authentication.py`: identity
+**Responsibility:** Turns an `Authorization: Bearer` header into a verified subject.
+**Owns:** `Auth0AuthenticationMiddleware`. The mapping of failures to 401. The exclusion rule for public routes.
+**Exposes:** `request.user` (subject string) and `request.auth` (verified access claims).
+**Does not own:** HTTP and JWKS communication or signature checks, which belong to `integrations/auth0.py` and the Auth0 SDK. Also not permissions.
+**Consumers:** `core/app.py` (runs on every request except excluded ones).
+
+### `app/api/before_send/permission_token.py`: replacement token hook
+**Responsibility:** Returns a refreshed permission token to the client.
+**Owns:** `attach_permission_token`, a `before_send` hook. It acts on 2xx responses only and sets `Cache-Control: no-store`.
+**Consumers:** `core/app.py` (runs on every response).
+
+### `app/api/guards/permissions/`: resource permissions
+**Responsibility:** Decides whether the authenticated user may perform a permission on a project or survey, and caches the decision as a signed token.
+**Owns:**
+- `guard.py`: `PermissionGuard(secret, sessions)`, the whole decision. Reads `opt["permission"]`, `opt["resource"]` and optional `opt["fresh"]`, the path IDs, the user, and the token header. Reuses a token that applies, otherwise opens a session and calls the repository. Raises `PermissionDeniedException` (403). Stores `request.state.permission` and `request.state.permission_token`.
+- `tokens.py`: `Grant` (the single permission model, with `applies_to`), `issue(grant, secret)` and `read(token, secret)` (HS256; issuer, audience, purpose, 300 s lifetime, maximum length), and the header name `HEADER`.
+- `repository.py`: `get_grant(session, auth0_user_id, project_id, survey_id)`. One query (a `UNION ALL` for surveys) selecting only `(user_id, permission name)` rows, built straight into a `Grant`. Project: the active membership's role permissions. Survey: those plus the survey role's permissions on that survey, which must belong to the project. Covered against real tables in `tests/test_permission_repository.py`.
+- `permission_set.py`: `PERMISSIONS`, every permission name grouped for routes. The `PermissionName` `Literal` itself lives in `app/models/schema/enums.py`, grouped by project, survey and submission. Routes use `PERMISSIONS.survey.view` and the like, never raw strings.
+
+**Consumers:** Routers built in `api/routes.py` (currently surveys). `core/container.py` constructs the guard. `api/before_send/permission_token.py` uses `tokens.HEADER`.
+**Contract:** The guard trusts `get_grant`, so it must return permissions for exactly the requested user, project, and survey, and check that the survey belongs to the project.
+**Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the session factory and open a second pool. A session is opened only on a token miss. A guarded route without `permission`/`resource` fails with 500.
+
+### `app/api/execution/`: request execution
+**Status:** Empty package. Reserved for execution coordination such as concurrent request work.
+
+### `app/features/health/`: liveness and readiness
+**Responsibility:** Infrastructure probes. It is also the reference for feature structure.
+**Owns:** `/health/live` (process check). `/health/ready` (queries both databases). `HealthStatus`. `DatabaseUnavailableError`.
+**Exposes:** A `router` that is public (`exclude_from_auth`).
+**Does not own:** Session creation (database config) and the 503 mapping (`api/errors.py`).
+**Structure:** `routes.py` → `service.py`, with `schemas.py` and `errors.py`. Features without queries have no repository.
+
+### `app/features/surveys/`: surveys (bare-bones)
+**Responsibility:** Survey operations within a project.
+**Owns:** `GET /projects/{project_id:int}/surveys/{survey_id:int}` (`survey:view`), `SurveyRead`, and a service that echoes the IDs until a survey table exists.
+**Exposes:** `routes`, a list of handlers. `api/routes.py` mounts them under the guarded router.
+
+### `app/core/settings.py`: configuration
+**Responsibility:** Typed, validated application configuration.
+**Owns:** `Settings`, read from `FLOWFORM_*` environment variables and `.env`. Validation of the Auth0 issuer, the permission signing secret, and the database URLs.
+**Exposes:** An immutable settings object. Secrets are `SecretStr`.
+**Consumers:** Everything that is configured at startup.
+
+### `app/core/errors.py`: common error base
+**Responsibility:** `ApplicationError`, the base class for expected application failures.
+**Does not own:** HTTP status mapping (`api/errors.py`).
+
+### `app/core/container.py`: instantiation
+**Responsibility:** Builds settings and every long-lived product the app consumes, once.
+**Owns:** `InstantiationCoordinator`: `settings`, the shared `httpx` client (`build_clients`), the core and response database configs, `build_guards()` (the `PermissionGuard`, given the permission secret and the plugin's core session maker), and `build_middlewares()`. `build_services()` is a placeholder. Also the module-level `lifespan`, which closes the HTTP client on shutdown.
+**Contract:** No network I/O during construction. Auth0 discovery and JWKS are fetched on first use. Database engines are disposed of by the SQLAlchemy plugin.
+
+### `app/database/config.py`: engines and sessions
+**Responsibility:** Configures the two databases and their sessions for Litestar.
+**Owns:** `database_configs()`, which returns the core and response `DatabaseConfig` pair. Dependency keys `core_engine`, `core_session`, `response_engine`, and `response_session`. Engine disposal on shutdown.
+**Exposes:** Named session dependencies for routes.
+**Does not own:** Transaction decisions. Services and workers own those.
+**Contract:** Core and response databases stay separate, and concurrent tasks never share one `AsyncSession`.
+
+### `app/models/orm/`: table mappings
+**Responsibility:** SQLAlchemy dataclass mappings (`MappedAsDataclass`). Columns are typed with the shared aliases from `app/models/schema/types.py` and `enums.py`.
+**Owns:**
+- `base.py`: `CoreBase`, `ResponseBase`, and `TimestampMixin` (`created_at`, `updated_at`).
+- `user.py`: `User` (keyed to Auth0 by `auth0_user_id`).
+- `permission.py`: `Permission` (one row per permission name).
+- `project.py`: `Project`, `ProjectRole`, `ProjectMembership`, `project_role_permissions`.
+- `survey.py`: `Survey`, `SurveyVersion`.
+- `survey_role.py`: `SurveyRole`, `SurveyMembershipRole`, `survey_role_permissions`.
+- `survey_link.py`: `SurveyLink`.
+
+**Contract:** New ORM modules must be imported in `app/models/orm/__init__.py` so Alembic autogeneration sees them. Only constraints SQLAlchemy needs live here; the SQL schema file is the source of truth. Some server defaults (`gen_random_bytes`, `gen_random_uuid`) are PostgreSQL-only.
+**Gaps:** `response_stores` and `project_participants` are not mapped, so `Survey.default_response_store_id` and `SurveyLink.assigned_participant_id` have no foreign keys or relationships yet. `ResponseBase` has no tables.
+
+
+### `app/models/schema/`: shared field types and vocabularies
+**Responsibility:** Field types shared by the ORM and API layers, so neither imports from the other.
+**Owns:**
+- `types.py`: PEP 695 `type` aliases built with `Annotated` and Pydantic constraints (`DatabaseId`, `Email`, `Slug`, `ProjectName`, `SurveyTitle`, `Timestamp`, and so on). Fields that mean the same thing share one type.
+- `limits.py`: `SHORT_TEXT` (100), `MEDIUM_TEXT` (255), `LONG_TEXT` (2,000). String types take their lengths from here.
+- `enums.py`: `Literal` value sets: those mirroring database CHECK constraints (statuses, visibilities, link types, presentation styles) and the permission names (`PermissionName`, `ProjectPermission`, `SurveyPermission`).
+
+**Contract:** Pydantic enforces the constraints when request models validate. SQLAlchemy ignores them: every ORM column declares its SQL type explicitly, and there is no `type_annotation_map`. Limits that must hold for every writer also need a database CHECK constraint.
+**Consumers:** Every ORM column. `api/guards/permissions/permission_set.py` re-exports the permission `Literal`s.
+### `app/database/migrations/`: schema history
+**Responsibility:** Alembic environment with independent `core` and `response` histories.
+**Owns:** `env.py`, `script.py.mako`, and the `core/` and `response/` version directories (both empty).
+**Commands:** `uv run alembic -n core|response upgrade head`.
+
+### `app/integrations/auth0.py`: Auth0 client
+**Responsibility:** Builds the Auth0 API client.
+**Owns:** `create_auth0_client()`, which configures domain, audience, and an `httpx`-backed fetch hook.
+**Exposes:** An `ApiClient` from the official Auth0 SDK. The SDK does discovery, JWKS caching, RS256 verification, and standard claim validation.
+**Does not own:** Application permissions and HTTP response construction.
+**Consumers:** The authentication middleware, which builds its client from settings and the coordinator's shared HTTP client.
+**Note:** This module is thin by design. Do not reimplement JWT verification here.
+
+
+### `app/integrations/observability.py`: logs and traces, correlated
+**Responsibility:** Configure the OpenTelemetry SDK and official instrumentors in one module.
+**Owns:** `configure_observability(settings, engines)`, returning plugin and lifespan lists (both empty when disabled). Enabled workers get a shared resource, global trace and log providers, batch OTLP/gRPC exporters, Litestar's `OpenTelemetryPlugin`, and one lifespan for SQLAlchemy, HTTPX and `LoggingInstrumentor`. Shutdown removes instrumentors and flushes providers. `audit_log` is a standard named Python logger.
+**Configuration:** `InstantiationCoordinator` passes `Settings` directly to the configurator and builds the app's plugin and lifespan lists. It configures ordinary stderr logging separately using `FLOWFORM_LOG_LEVEL`. `core/app.py` consumes these products without telemetry branching. `OTEL_SDK_DISABLED` defaults to true; service naming, exporters, sampling and limits use standard SDK environment variables. See `.env.example`.
+**Request tracing:** Method-only names avoid IDs in span names. Health/metrics paths and send/receive spans are excluded; readiness queries suppress instrumentation. There is no custom route-naming middleware.
+**Privacy:** Export is opt-in and has no application sanitization filter. URLs, client addresses, log messages, nested attributes, SQL literals and exception details may contain sensitive data. A privacy policy and reliable sanitization boundary are required before exporting real traffic.
+**Consumers:** `core/container.py`. Features use standard Python logging and `trace.get_tracer(__name__)`; the permission guard records `authorization.check`.
+**Deployment:** Alloy forwards OTLP logs to Loki and traces to Tempo. Exclude this app from Docker-log collection into Loki to avoid duplicates; Alloy configuration is outside this repository.
+**Lifecycle:** One initialization per worker, without another owner of global providers or instrumentors. Shutdown does not reset SDK globals; tests reset trace and logging globals explicitly. The SQLAlchemy instrumentor uses `skip_dep_check=True` because it declares `sqlalchemy < 2.1`; integration tests cover the locked 2.1 release.
+
+---
+
+## Not built yet
+
+| Area | Placeholder | Intended role |
+| --- | --- | --- |
+| Survey persistence, project features | `app/features/` | Repositories and real queries per `Claude.md` |
+| Shared capabilities | `app/capabilities/` | Encryption, token signing, email |
+| Shared queries | `app/repositories/` | Queries reused across features |
+| Shared models | `app/models/` | Transport-independent data structures beyond `orm` and `schema` |
+| Background workflows | `app/workers/` | Jobs, retries, queue handling |
+| Auth0 Management API, Valkey, KMS, SES | `app/integrations/` | Provider clients |
+
+## Drift from `Claude.md`
+

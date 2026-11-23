@@ -1,0 +1,98 @@
+
+{
+    "folders": [
+        {
+            "name": "FlowForm",
+            "path": ".."
+        }
+    ],
+    "settings": {
+        "workbench.colorCustomizations": {
+            "statusBar.background": "#be1635"
+        },
+        "markdownlint.config": {
+            "default": true,
+            "MD013": false,
+            "MD060": false
+        },
+        "python.analysis.exclude": [
+            "**/.git/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/__pycache__/**",
+            "**/.pytest_cache/**",
+            "**/.mypy_cache/**",
+            "**/.ruff_cache/**",
+            "**/.tox/**",
+            "**/.nox/**",
+            "**/htmlcov/**",
+            "**/node_modules/**",
+            "**/tools/mcp/**",
+            "**/on_hold/**",
+            "**/cdk.out/**"
+        ],
+        "python.analysis.ignore": [
+            "**/on_hold/**",
+            "**/cdk.out/**"
+        ],
+        "python-hover.diagnostics.enabled": false,
+        "python-hover.ui.showBadges": false,
+        "python-hover.ui.showCallouts": false,
+        "python.terminal.activateEnvironment": true,
+        "files.exclude": {
+            "**/.git": true,
+            "**/.svn": true,
+            "**/.hg": true,
+            "**/.DS_Store": true,
+            "**/Thumbs.db": true,
+            "**/__pycache__": true,
+            "**/.pytest_cache": true,
+            "**/.mypy_cache": true,
+            "**/.ruff_cache": true,
+            "**/.coverage": true,
+            "**/cdk.out": true,
+            ".docsys": true,
+            ".cloudflare": true,
+            ".cache": true
+        },
+        "files.watcherExclude": {
+            "**/.git/objects/**": true,
+            "**/.git/subtree-cache/**": true,
+            "**/.venv/**": true,
+            "**/venv/**": true,
+            "**/__pycache__/**": true,
+            "**/.pytest_cache/**": true,
+            "**/.mypy_cache/**": true,
+            "**/.ruff_cache/**": true,
+            "**/node_modules/**": true,
+            "**/cloud-init/**": true,
+            "**/on_hold/**": true,
+            "**/cdk.out/**": true
+        },
+        "search.exclude": {
+            "**/.venv": true,
+            "**/venv": true,
+            "**/__pycache__": true,
+            "**/.pytest_cache": true,
+            "**/.mypy_cache": true,
+            "**/.ruff_cache": true,
+            "**/node_modules": true,
+            "**/cloud-init/**": true,
+            "**/on_hold/**": true,
+            "**/cdk.out/**": true
+        },
+        "files.associations": {
+            "**/infra/deployment/proxmox/cloud-init/templates/*.yaml.tftpl": "terraform"
+        },
+        "cfnLint.ignoreTemplates": [
+            "**/cloud-init/*.template",
+            "**/cloud-init/**/*.template"
+        ],
+        "json.schemas": [
+            {
+                "fileMatch": [".mcp.json"],
+                "schema": {}
+            }
+        ]
+    }
+}

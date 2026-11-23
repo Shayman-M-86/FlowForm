@@ -5,16 +5,16 @@ from sqlalchemy import Connection, make_url, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.settings import Settings
-from app.database.orm import CoreBase, ResponseBase
+from app.models.orm import CoreBase, ResponseBase
 
 # BaseSettings reads required fields from the environment at runtime.
 settings = Settings()  # pyright: ignore[reportCallIssue]
 bind = context.config.config_ini_section
 if bind == "core":
-    database_url = settings.core_database_url.get_secret_value()
+    database_url = str(settings.core_database_url.get_secret_value())
     metadata = CoreBase.metadata
 elif bind == "response":
-    database_url = settings.response_database_url.get_secret_value()
+    database_url = str(settings.response_database_url.get_secret_value())
     metadata = ResponseBase.metadata
 else:
     raise ValueError("Choose a database with -n core or -n response.")

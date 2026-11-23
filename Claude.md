@@ -1,0 +1,196 @@
+FlowForm uses a feature-based modular monolith built with Litestar.
+
+The application is organized around API features, independent worker workflows, and reusable components. Each component owns its functionality, with shared abstractions introduced only when justified.
+
+The architecture prioritizes:
+- Local ownership: Keep functionality close to its primary consumer.
+- Minimal abstraction: Introduce classes, factories, and additional layers only when useful.
+- Explicit data access: Database operations and returned data structures should be predictable.
+- Reusable components: Extract common functionality without coupling it to a particular execution environment.
+- Framework conventions: Prefer Litestar's native mechanisms and performance optimizations.
+A dedicated domain layer is not required.
+Location: app/features/
+
+Features represent functional areas of the API. For example, surveys manages survey operations, while projects manages project operations.
+
+Each feature owns the components necessary to implement its functionality.
+Component	Responsibility
+routes.py	Declares Litestar endpoints and delegates to services.
+schemas.py	Defines endpoint-specific request and response models.
+service.py	Implements business logic and coordinates operations.
+repository.py	Defines database queries and persistence operations.
+errors.py	Defines feature-specific application errors.
+dependencies.py	Provides feature-specific dependency wiring when needed.
+Complex features may split services and repositories into subpackages.
+
+Features may reuse shared models and capabilities rather than duplicating functionality.
+
+Feature services own their business workflows and transaction coordination by default.
+Location: app/api/
+
+The API boundary owns Litestar application setup, HTTP transport, request execution, and reusable API-specific functionality.
+
+It includes routing, dependency injection, guards, middleware, error mapping, and request execution coordination.
+
+Litestar's native conventions and optimized mechanisms should be preferred wherever practical.
+Reusable HTTP-specific functionality belongs within the API boundary, even when it has complex dependencies.
+
+An API extension may contain its own services, repositories, caching, and dependency providers.
+
+For example:
+```
+api/
+├── guards/
+│   └── permissions.py
+├── execution/
+│   └── coordinator.py
+└── extensions/
+    └── authorization/
+        ├── service.py
+        ├── repository.py
+        ├── cache.py
+        ├── tokens.py
+        └── dependencies.py
+```
+The permission guard integrates with Litestar. The authorization extension handles permission resolution, token verification, and caching. The execution coordinator handles concurrent request execution where required.
+
+API extensions may use shared capabilities and integrations without becoming capabilities themselves.
+
+Distinction: API extensions are reusable within HTTP execution. Capabilities are independent of HTTP execution.
+Location: app/workers/
+
+Workers implement background, scheduled, and queue-driven workflows independently of API request execution.
+
+They manage job processing, retries, failures, and execution-scoped resources.
+
+Workers may reuse capabilities, repositories, and integrations but are not required to reuse API feature services.
+
+Worker-specific workflows and queue behaviour remain within the worker boundary.
+Location: app/capabilities/
+
+Capabilities provide reusable functionality that is not exclusive to one feature or execution environment.
+
+Examples include encryption, token signing, email delivery, and shared permission evaluation.
+
+A capability may be a simple function, a collection of functions, or an instantiated object with configured dependencies.
+
+Capabilities may use repositories, integrations, and other capabilities but remain independent of API and worker execution mechanisms.
+
+Functionality is extracted into a capability when genuine reuse or architectural independence justifies it.
+Locations: app/models/, app/core/errors.py, and feature-local schemas and errors.
+Shared models represent reusable data structures rather than endpoint-specific API contracts.
+
+For example, a shared SurveyDefinition may be incorporated into multiple request or response schemas without duplicating its definition.
+- app/models/ contains shared, transport-independent data structures.
+- Feature schemas.py defines request and response contracts.
+- app/database/models/ contains database table mappings.
+Separate representations are introduced only when their responsibilities or validation requirements differ.
+Errors are defined close to the component that understands them.
+- core/errors.py defines common application error types.
+- Feature errors.py defines feature-specific errors.
+- Repositories and integrations may translate recognized infrastructure failures.
+- api/errors.py maps application errors to HTTP responses.
+- Workers determine retry or failure behaviour.
+Feature services raise meaningful application errors rather than constructing HTTP responses.
+Locations: Feature-local repositories, app/repositories/, and app/database/.
+Repositories own explicit database queries and persistence operations.
+
+Feature-specific queries remain within their feature. Genuinely reusable queries may be extracted into shared repositories.
+
+Repositories return predictable, typed data structures and avoid implicit database operations such as lazy loading.
+
+Repositories receive database sessions rather than constructing database infrastructure.
+app/database/ manages database engines, session factories, transaction utilities, ORM mappings, and migrations.
+- Engines and session factories are initialized at application startup.
+- Database sessions are scoped to individual requests, jobs, or units of work.
+- Feature services and worker workflows own transaction decisions by default.
+- Repositories do not independently commit caller-owned transactions.
+- Concurrent database tasks must not share the same SQLAlchemy AsyncSession.
+- Core and response databases remain explicitly separated.
+Session lifecycle and transaction ownership are separate responsibilities.
+Location: app/integrations/
+
+Integrations provide communication with external systems such as AWS KMS, SES, Auth0, and Redis.
+
+They encapsulate provider-specific clients, configuration, communication, and error handling.
+
+Integrations do not contain application business logic.
+
+Configured clients are generally constructed during application startup and reused when safe for concurrent access.
+
+Capabilities, features, API extensions, and workers may consume integrations.
+Location: app/core/
+
+Core owns application configuration, dependency construction, and resource lifecycle management.
+FlowForm uses centralized dependency construction with Litestar dependency injection.
+- Core constructs long-lived services, capabilities, and infrastructure clients at startup.
+- Feature services receive shared dependencies through their constructors and are reused across requests.
+- Litestar injects existing service instances and request-scoped resources into routes.
+- Request-specific resources, such as database sessions and authorization contexts, are passed to service methods rather than stored on shared instances.
+- Workers reuse shared infrastructure but manage their own execution-scoped resources.
+Shared instances must be safe for concurrent use. Simple functionality may remain ordinary functions.
+```
+# core/container.py
+encryption = Encryption(kms_client)
+surveys = SurveyService(encryption)
+
+# features/surveys/service.py
+class SurveyService:
+    def __init__(self, encryption):
+        self.encryption = encryption
+
+    async def create(self, data, db):
+        ...
+
+# features/surveys/routes.py
+@post("/surveys")
+async def create_survey(
+    data: CreateSurveyRequest,
+    db: AsyncSession,
+    surveys: SurveyService,
+):
+    return await surveys.create(data, db)
+```
+The surveys dependency resolves to the existing service instance through a registered Litestar provider, while db is request-scoped.
+
+Configured dependencies are constructed once rather than repeatedly passed through unrelated layers.
+Location: app/observability/
+
+Observability provides application-wide logging, tracing, metrics, and instrumentation.
+
+Instrumentation is initialized during application startup and shared across API and worker processes.
+
+Features, capabilities, and workers may emit structured events or custom traces.
+
+Sensitive information, including credentials, encryption keys, and private survey responses, must not be exposed through telemetry.
+When adding functionality, place it according to its ownership and intended consumers.
+Functionality	Location
+API business operation	features/
+Shared HTTP functionality	api/
+Complex reusable API behaviour	api/extensions/
+Background workflow	workers/
+Reusable application functionality	capabilities/
+Feature-specific database query	Feature repository
+Shared database query	repositories/
+Shared data structure	models/
+External provider communication	integrations/
+Database infrastructure	database/
+Dependency construction and configuration	core/
+Application instrumentation	observability/
+Final convention: Organize code by responsibility and ownership. Keep implementation local by default, share functionality when justified, and avoid abstractions that do not provide practical value.
+
+## Implementation principles
+
+FlowForm prioritizes simple, direct implementations with predictable contracts and minimal defensive code.
+
+**Boundary validation:** External data is validated and converted into typed structures when entering the application. Internal components trust these established contracts without repeating type checks or null validation.
+
+**Exception propagation:** Exceptions propagate naturally. Catch exceptions only when recovery, meaningful translation, or cleanup is necessary. Expected application errors are mapped to HTTP responses centrally, while unexpected errors remain distinguishable from expected failures.
+
+**Typed interfaces:** Functions and services expose clear input and output types. Prefer typed models and explicit return contracts over unstructured dictionaries, optional values, and defensive runtime inspection.
+
+**Direct implementation:** Prefer ordinary functions, straightforward control flow, and existing framework mechanisms. Introduce additional layers, wrappers, protocols, factories, or helpers only when they provide a concrete benefit.
+
+**Eliminate complexity:** When implementation becomes repetitive or defensive, reconsider the underlying contracts and component responsibilities before introducing more code. Prefer removing the cause of complexity over hiding it behind abstractions.
+
+**Architectural freedom:** Existing implementation patterns are not constraints. Refactor or replace them when a simpler design better satisfies the architecture.

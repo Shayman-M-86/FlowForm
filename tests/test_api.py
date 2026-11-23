@@ -5,11 +5,10 @@ from litestar import get
 from litestar.di import NamedDependency
 from litestar.params import SkipValidation
 from litestar.testing import TestClient
-from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.app import create_app
+from app.core.app import create_app
 from app.core.settings import Settings
 
 
@@ -18,8 +17,8 @@ def test_liveness_and_readiness(tmp_path, health_settings):
     response_db = tmp_path / "response.db"
     settings = Settings(
         **health_settings,
-        core_database_url=SecretStr(f"sqlite+aiosqlite:///{core_db}"),
-        response_database_url=SecretStr(f"sqlite+aiosqlite:///{response_db}"),
+        core_database_url=f"sqlite+aiosqlite:///{core_db}",
+        response_database_url=f"sqlite+aiosqlite:///{response_db}",
     )
     with TestClient(create_app(settings)) as client:
         assert client.get("/health/live").json() == {"status": "ok"}
@@ -40,8 +39,8 @@ def test_readiness_failure_preserves_liveness(tmp_path, health_settings):
     missing_db = tmp_path / "missing" / "response.db"
     settings = Settings(
         **health_settings,
-        core_database_url=SecretStr("sqlite+aiosqlite:///:memory:"),
-        response_database_url=SecretStr(f"sqlite+aiosqlite:///{missing_db}"),
+        core_database_url="sqlite+aiosqlite:///:memory:",
+        response_database_url=f"sqlite+aiosqlite:///{missing_db}",
     )
     with TestClient(create_app(settings)) as client:
         response = client.get("/health/ready")
@@ -77,8 +76,8 @@ def test_request_sessions_are_distinct_and_require_explicit_commit(
 
     settings = Settings(
         **health_settings,
-        core_database_url=SecretStr(f"sqlite+aiosqlite:///{core_db}"),
-        response_database_url=SecretStr(f"sqlite+aiosqlite:///{response_db}"),
+        core_database_url=f"sqlite+aiosqlite:///{core_db}",
+        response_database_url=f"sqlite+aiosqlite:///{response_db}",
     )
     app = create_app(settings)
     app.register(transaction_probe)
