@@ -460,6 +460,7 @@ dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "auth0-api-python" },
+    { name = "flowform-cache" },
     { name = "httpx" },
     { name = "litestar", extra = ["standard"] },
     { name = "msgspec" },
@@ -489,6 +490,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1,<2" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "auth0-api-python", specifier = ">=1.0.0b11" },
+    { name = "flowform-cache", path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "litestar", extras = ["standard"], specifier = ">=2.24,<3" },
     { name = "msgspec", specifier = ">=0.22.0" },
@@ -509,6 +511,14 @@ dev = [
     { name = "opentelemetry-test-utils", specifier = ">=0.66b2" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
+]
+
+[[package]]
+name = "flowform-cache"
+version = "0.1.0"
+source = { path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl" }
+wheels = [
+    { filename = "flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:dbf546f0f4ec7d92ef255d5a6aaad87f75f4d6328a8fae7f2b7bf00fc11d3c5f" },
 ]
 
 [[package]]

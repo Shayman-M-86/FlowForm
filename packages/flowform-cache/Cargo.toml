@@ -1,0 +1,17 @@
+[package]
+name = "flowform-cache"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+pyo3 = "0.29"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

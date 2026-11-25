@@ -23,6 +23,7 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-logging>=0.66b2",
+    "flowform-cache",
 ]
 
 [dependency-groups]
@@ -37,3 +38,8 @@ select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+# Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust
+# toolchain. Rebuild it with packages/flowform-cache/build-wheel.sh.
+flowform-cache = { path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl" }

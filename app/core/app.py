@@ -17,6 +17,7 @@ def create_app(
     return Litestar(
         route_handlers=build_routes(coordinator.build_guards()),
         lifespan=coordinator.build_lifespans(),
+        dependencies=coordinator.build_dependencies(),
         logging_config=coordinator.build_logging_config(),
         middleware=coordinator.build_middlewares(),
         before_send=[attach_permission_token],

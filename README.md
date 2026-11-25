@@ -96,6 +96,26 @@ The guard first tries the permission token. If it is missing, invalid, or bound 
 
 After a successful lookup, a dedicated HS256 secret signs a permission token valid for five minutes. The token is bound to the authenticated user, project, optional survey, issuer, audience, and token purpose. Role changes can take up to five minutes to affect cached decisions. `tokens.py` only signs and verifies. The guard decides whether a verified grant applies to the request. Changing the permission secret invalidates existing permission tokens.
 
+## Shared key cache
+
+Every API worker on a host shares one in-memory cache for 32-byte keys, provided by the local [`flowform-cache`](packages/flowform-cache/README.md) package. Each worker opens its own handle during application startup, never in the app factory, so it is safe with `uvicorn --workers N`, gunicorn `--preload`, and `--reload`. A key set by one worker is readable by the others, for example after `uv run --env-file .env uvicorn app.core.app:create_app --factory --workers 4`.
+
+Handlers receive the worker's handle as the `key_cache` dependency:
+
+```python
+from flowform_cache import SharedKeyCache
+from litestar import get
+from litestar.di import NamedDependency
+from litestar.params import SkipValidation
+
+
+@get("/example", sync_to_thread=False)
+def example(key_cache: NamedDependency[SkipValidation[SharedKeyCache]]) -> None:
+    key = key_cache.get(f"tenant/{tenant_id}/survey/{survey_id}/key/{version}")
+```
+
+`get`, `set`, and `delete` are synchronous and never wait for a lock, so call them directly from async handlers. A miss, a busy slot, or a failed `set` is normal; fall back to the source of truth. `FLOWFORM_KEY_CACHE_NAME`, `FLOWFORM_KEY_CACHE_CAPACITY`, and `FLOWFORM_KEY_CACHE_DIRECTORY` configure it; workers share it only when all three match. Startup fails if an existing mapping has a different capacity or the directory is not private tmpfs. The cache is per host: workers on different machines or containers without a shared `/dev/shm` do not share it. In Docker, run all workers in one container or share an IPC namespace.
+
 Survey and project contracts, the permission query, Auth0 Management API operations, Valkey wiring, speculative execution, and worker jobs are future feature work.
 
 ## Observability

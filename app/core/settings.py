@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -37,6 +38,15 @@ class Settings(BaseSettings):
     permission_signing_secret: SecretStr = Field(min_length=32)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: list[str] = []
+    # Host-wide key cache shared by all workers (see app/integrations/key_cache.py).
+    # Workers share it only when name, capacity and directory match; use a
+    # distinct name per deployment on a shared host. A directory override must
+    # be a private (0700) tmpfs directory; the default is /dev/shm.
+    key_cache_name: str = Field(
+        default="flowform-api", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    )
+    key_cache_capacity: int = Field(default=10_000, ge=1, le=1_000_000)
+    key_cache_directory: Path | None = None
     # The standard OpenTelemetry switch, unprefixed. Other OTEL_* variables are
     # read by the OpenTelemetry SDK itself.
     otel_sdk_disabled: bool = Field(

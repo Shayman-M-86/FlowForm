@@ -12,15 +12,18 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from litestar import Litestar
 from litestar.enums import ScopeType
 from litestar.plugins.opentelemetry import OpenTelemetryConfig, OpenTelemetryPlugin
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from opentelemetry._logs import set_logger_provider
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -48,6 +51,12 @@ def configure_observability(
     traces.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
     trace.set_tracer_provider(traces)
 
+    meters = MeterProvider(
+        resource=resource,
+        metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter())],
+    )
+    metrics.set_meter_provider(meters)
+
     logs = LoggerProvider(resource=resource)
     logs.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
     set_logger_provider(logs)
@@ -60,9 +69,12 @@ def configure_observability(
             SQLAlchemyInstrumentor().instrument(
                 engines=[engine.sync_engine for engine in engines],
                 tracer_provider=traces,
+                meter_provider=meters,
                 skip_dep_check=True,
             )
-            HTTPXClientInstrumentor().instrument(tracer_provider=traces)
+            HTTPXClientInstrumentor().instrument(
+                tracer_provider=traces, meter_provider=meters
+            )
             # The official handler captures the emitting span's context itself.
             LoggingInstrumentor().instrument(set_logging_format=False)
             yield
@@ -71,11 +83,13 @@ def configure_observability(
             HTTPXClientInstrumentor().uninstrument()
             SQLAlchemyInstrumentor().uninstrument()
             logs.shutdown()
+            meters.shutdown()
             traces.shutdown()
 
     plugin = OpenTelemetryPlugin(
         OpenTelemetryConfig(
             tracer_provider=traces,
+            meter_provider=meters,
             # Method-only names avoid resource IDs before routing is resolved.
             scope_span_details_extractor=lambda scope: (
                 scope["method"] if scope["type"] == "http" else "HTTP",

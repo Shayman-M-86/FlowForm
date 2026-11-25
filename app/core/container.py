@@ -8,6 +8,7 @@ import httpx
 from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
 from litestar import Litestar
 from litestar.config.cors import CORSConfig
+from litestar.di import Provide
 from litestar.logging.config import LoggingConfig
 from litestar.middleware import DefineMiddleware
 from litestar.plugins import PluginProtocol
@@ -17,6 +18,7 @@ from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.core.settings import Settings
 from app.database.config import database_configs
+from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
 
 
@@ -46,7 +48,14 @@ class InstantiationCoordinator:
     def build_lifespans(
         self,
     ) -> list[Callable[[Litestar], AbstractAsyncContextManager[None]]]:
-        return [partial(lifespan, http=self.http), *self.telemetry_lifespans]
+        return [
+            partial(lifespan, http=self.http),
+            partial(key_cache_lifespan, settings=self.settings),
+            *self.telemetry_lifespans,
+        ]
+
+    def build_dependencies(self) -> dict[str, Provide]:
+        return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}
 
     def build_logging_config(self) -> LoggingConfig:
         return LoggingConfig(

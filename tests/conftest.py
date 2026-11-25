@@ -1,3 +1,7 @@
+import os
+import tempfile
+from pathlib import Path
+
 import pytest
 
 
@@ -14,3 +18,12 @@ def health_settings():
         "auth0_audience": "https://api.flowform.test",
         "permission_signing_secret": "test-only-permission-signing-key-32-bytes",
     }
+
+
+@pytest.fixture(autouse=True)
+def private_key_cache_directory(monkeypatch):
+    """Each test gets its own tmpfs cache directory instead of the shared default."""
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
+        os.chmod(directory, 0o700)
+        monkeypatch.setenv("FLOWFORM_KEY_CACHE_DIRECTORY", directory)
+        yield Path(directory)

@@ -10,20 +10,25 @@ from litestar.exceptions import PermissionDeniedException
 from litestar.params import SkipValidation
 from litestar.plugins.opentelemetry import OpenTelemetryPlugin
 from litestar.testing import TestClient
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from opentelemetry._logs import get_logger_provider
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.resources import SERVICE_NAME
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
-from opentelemetry.test.globals_test import reset_logging_globals, reset_trace_globals
+from opentelemetry.test.globals_test import (
+    reset_logging_globals,
+    reset_metrics_globals,
+    reset_trace_globals,
+)
 from opentelemetry.trace import SpanKind, StatusCode
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -56,17 +61,25 @@ def sdk_enabled(monkeypatch):
 
 @pytest.fixture
 def exporters(sdk_enabled, monkeypatch):
-    """Export spans and logs in memory, with fresh globals for each test."""
+    """Collect telemetry in memory, with fresh globals for each test."""
     spans, logs = InMemorySpanExporter(), InMemoryLogRecordExporter()
+    reader = InMemoryMetricReader()
     monkeypatch.setattr(
         "app.integrations.observability.OTLPSpanExporter", lambda: spans
     )
     monkeypatch.setattr("app.integrations.observability.OTLPLogExporter", lambda: logs)
+    monkeypatch.setattr("app.integrations.observability.OTLPMetricExporter", object)
+    monkeypatch.setattr(
+        "app.integrations.observability.PeriodicExportingMetricReader",
+        lambda _exporter: reader,
+    )
     reset_trace_globals()
     reset_logging_globals()
-    yield SimpleNamespace(spans=spans, logs=logs)
+    reset_metrics_globals()
+    yield SimpleNamespace(spans=spans, logs=logs, metrics=reader)
     reset_trace_globals()
     reset_logging_globals()
+    reset_metrics_globals()
 
 
 @pytest.fixture
@@ -167,6 +180,36 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
     assert probe.attributes["resource_type"] == "survey"
     assert len(exporters.logs.get_finished_logs()) == 3
     assert records["Third-party warning"].log_record.severity_text == "WARN"
+
+
+def test_basic_metrics_use_the_shared_resource_and_exclude_health(
+    traced_app, exporters
+):
+    @get("/metric-probe", opt={"exclude_from_auth": True})
+    async def probe() -> None:
+        pass
+
+    traced_app.register(probe)
+    with TestClient(traced_app) as client:
+        assert client.get("/metric-probe").status_code == 200
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/health/ready").status_code == 200
+        data = exporters.metrics.get_metrics_data()
+        assert data is not None
+        assert metrics.get_meter_provider().force_flush()
+        assert data.resource_metrics[0].resource is trace.get_tracer_provider().resource
+        durations = [
+            metric
+            for resource in data.resource_metrics
+            for scope in resource.scope_metrics
+            for metric in scope.metrics
+            if metric.name in {"http.server.duration", "http.server.request.duration"}
+        ]
+        assert durations
+        assert all(
+            sum(point.count for point in metric.data.data_points) == 1
+            for metric in durations
+        )
 
 
 def test_unhandled_exceptions_are_exported_as_errors(traced_app, exporters):
