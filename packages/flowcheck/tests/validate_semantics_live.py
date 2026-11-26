@@ -90,10 +90,10 @@ def setup(root, kind, variant):
         )
     elif kind == "guard":
         if variant != "corrected":
-            composition = root / "app/api/routes.py"
+            composition = root / ROUTES
             composition.write_text(
                 composition.read_text().replace(
-                    "guards=[permission_guard]", "guards=[]"
+                    "guards=[require_permission]", "guards=[]"
                 )
             )
         if variant == "necessary":
@@ -132,7 +132,6 @@ def main():
         SERVICE,
         ROUTES,
         "app/core/container.py",
-        "app/api/routes.py",
         "app/features/surveys/repository.py",
     ]
     originals = {

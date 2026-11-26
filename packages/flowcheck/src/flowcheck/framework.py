@@ -15,6 +15,7 @@ from flowcheck.semantic_model import (
 
 AUTH = "app.api.middleware.authentication.Auth0AuthenticationMiddleware"
 GUARD = "app.api.guards.permissions.guard.PermissionGuard"
+GUARD_ENTRY = "app.api.guards.permissions.guard.require_permission"
 GRANT = "app.api.guards.permissions.tokens.Grant"
 HTTP_DECORATORS = {
     f"litestar.{name}"
@@ -25,6 +26,7 @@ HTTP_DECORATORS = {
 # changed implementation loses the modeled guarantees until its contract is
 # reviewed. Astroid normalization excludes comments and formatting differences.
 SECURITY_CONTRACTS = {
+    GUARD_ENTRY: "1601e715b3d4dda83a0002878e26e7be2d026196c7e6ab3fc2f6f2829a7dd9df",
     f"{AUTH}.__init__": "08db4f425c5186f6e645b9ab580e5313e7370db48cc0f85b2ea2a1bb7e964299",
     f"{AUTH}.authenticate_request": "dbce475b0874439b8d083f9f3a2c4543947cc6563d4b8fdde7ed003efb762324",
     "app.integrations.auth0.auth0.create_auth0_client": "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
@@ -125,6 +127,15 @@ class Framework:
             "advanced_alchemy.extensions.litestar.SQLAlchemyPlugin",
         }:
             return self.object(symbol, "framework", args, kwargs, node, state, frame)
+        if symbol == "litestar.datastructures.State":
+            return self.e.fresh(
+                state,
+                node,
+                frame,
+                symbol,
+                "state",
+                fields=self.e.mapping(args[0], state) if args else {},
+            )
         if symbol == "app.core.settings.Settings":
             return self.e.fresh(
                 state,
@@ -397,14 +408,16 @@ class Framework:
                 "Application factory did not resolve to a Litestar configuration",
             )
             return
-        app_state = self.e.fresh(
-            self.e.base,
-            function,
-            frame,
-            "litestar.datastructures.State",
-            "state",
-            lifetime="application",
-        )
+        app_state = options.get("state", UNKNOWN)
+        if app_state == UNKNOWN:
+            app_state = self.e.fresh(
+                self.e.base,
+                function,
+                frame,
+                "litestar.datastructures.State",
+                "state",
+                lifetime="application",
+            )
         options["state"] = app_state
         for hook in self.e.contents(options.get("lifespan", UNKNOWN), self.e.base):
             target = self.fields(hook, self.e.base).get("arg0", hook)
@@ -633,6 +646,28 @@ class Framework:
         authorized = False
         for guard in guards:
             guard_type = self.symbol(guard, state)
+            if guard_type == GUARD_ENTRY:
+                if not self.contract([GUARD_ENTRY], function):
+                    continue
+                guard = self.fields(
+                    self.fields(app, state).get("state", UNKNOWN), state
+                ).get("permission_guard", UNKNOWN)
+                guard_type = self.symbol(guard, state)
+                if guard_type != GUARD:
+                    self.e.note(
+                        function,
+                        GUARD_ENTRY,
+                        "Application state permission_guard does not resolve to the configured PermissionGuard",
+                    )
+                    continue
+                self.entry(
+                    GUARD_ENTRY,
+                    context.name,
+                    "request",
+                    "authorization",
+                    function,
+                    path,
+                )
             if guard_type != GUARD:
                 self.e.note(function, guard_type, "Guard postconditions are unresolved")
                 self.e.invalidate([connection], state)

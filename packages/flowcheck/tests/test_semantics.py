@@ -23,9 +23,10 @@ def append(root, path, source):
 def route(root, body, parameters="data: SurveyRead", extra=""):
     (root / ROUTES).write_text(
         dedent(f"""
-        from litestar import Request, post
+        from litestar import Request, Router, post
         from litestar.di import NamedDependency
         from sqlalchemy.ext.asyncio import AsyncSession
+        from app.api.guards.permissions.guard import require_permission
         from app.features.surveys.schemas import SurveyRead
         from app.features.surveys import service
         from app.api.guards.permissions.permission_set import PERMISSIONS
@@ -33,7 +34,12 @@ def route(root, body, parameters="data: SurveyRead", extra=""):
         @post("/{{survey_id:int}}", opt={{"permission": PERMISSIONS.survey.view, "resource": "survey"}})
         async def semantic_route({parameters}):
             {body}
-        routes = [semantic_route]
+        router = Router(
+            path="/projects/{{project_id:int}}/surveys",
+            route_handlers=[semantic_route],
+            guards=[require_permission],
+            tags=["Surveys"],
+        )
     """)
     )
 
@@ -352,9 +358,9 @@ def test_guard_grant_propagates_and_plain_grant_annotation_proves_nothing(app_co
 
 
 def test_missing_guard_and_changed_security_contract_are_distinct(app_copy):
-    routes = app_copy / "app/api/routes.py"
+    routes = app_copy / ROUTES
     routes.write_text(
-        routes.read_text().replace("guards=[permission_guard]", "guards=[]")
+        routes.read_text().replace("guards=[require_permission]", "guards=[]")
     )
     assert len(findings(app_copy, "FF-R5-004")) == 1
     graph = Project(app_copy).execution()
@@ -364,6 +370,38 @@ def test_missing_guard_and_changed_security_contract_are_distinct(app_copy):
         if entry.symbol == "app.features.surveys.routes.get_survey"
     )
     assert survey.guarantees == ("authenticated identity",)
+
+
+@pytest.mark.parametrize("change", ["delegate", "application_state"])
+def test_permission_delegate_requires_reviewed_code_and_configured_state(
+    app_copy, change
+):
+    if change == "delegate":
+        source = app_copy / "app/api/guards/permissions/guard.py"
+        source.write_text(
+            source.read_text().replace(
+                "await permission_guard(connection, handler)", "return None"
+            )
+        )
+    else:
+        source = app_copy / "app/core/app.py"
+        source.write_text(
+            source.read_text().replace(
+                'state=State({"permission_guard": coordinator.build_guards()}),',
+                "state=State(),",
+            )
+        )
+    graph = Project(app_copy).execution()
+    survey = next(
+        entry
+        for entry in graph.entries
+        if entry.symbol == "app.features.surveys.routes.get_survey"
+    )
+    assert survey.guarantees == ("authenticated identity",)
+    assert any(
+        issue.target == "app.api.guards.permissions.guard.require_permission"
+        for issue in graph.coverage
+    )
 
 
 def test_modified_authentication_never_seeds_reviewed_guarantees(app_copy):
@@ -629,11 +667,14 @@ def test_native_authentication_bypasses_do_not_seed_identity(app_copy, bypass):
         source = app_copy / ROUTES
         source.write_text(
             source.read_text()
-            .replace("from litestar import get", "from litestar import get, options")
+            .replace(
+                "from litestar import Router, get",
+                "from litestar import Router, get, options",
+            )
             .replace("@get(", "@options(")
         )
     else:
-        source = app_copy / "app/api/routes.py"
+        source = app_copy / ROUTES
         source.write_text(
             source.read_text().replace("/projects/{project_id:int}/surveys", "/schema")
         )

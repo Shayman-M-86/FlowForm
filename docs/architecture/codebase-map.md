@@ -34,7 +34,7 @@ app/
 
 1. `app/core/app.py` declares the Litestar app from what `InstantiationCoordinator` (`core/container.py`) builds: settings, HTTP client, database configs, the permission guard, and middleware.
 2. `Auth0AuthenticationMiddleware` (`api/middleware`) verifies the bearer token and sets `request.user` to the subject. Routes with `opt={"exclude_from_auth": True}` and `/schema` skip it.
-3. Guarded routers carry the shared `PermissionGuard` (`api/guards/permissions`). It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
+3. Guarded routers register `require_permission` (`api/guards/permissions`), which delegates to the shared `PermissionGuard` in application state. It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
 4. The route handler delegates to the feature's service, which uses `core_session` or `response_session`.
 5. Application errors map to Problem Details responses in `app/api/errors.py`. The `attach_permission_token` hook adds a replacement permission token to 2xx responses.
 
@@ -46,11 +46,12 @@ app/
 **Responsibility:** Declares the Litestar application.
 **Owns:** `create_app()`. CORS, plugins, OpenAPI, logging, and registration of what the coordinator builds.
 **Exposes:** The `create_app` factory, which uvicorn runs with `--factory`.
-**Does not own:** Construction of settings, clients, databases, guards, or middleware (`core/container.py`), the route list (`api/routes.py`), business logic.
+**Does not own:** Construction of settings, clients, databases, guards, or middleware (`core/container.py`), the route list (`api/routers.py`), business logic.
 
-### `app/api/routes.py`: route composition
-**Responsibility:** Which routers exist and which guards protect them.
-**Owns:** `build_routes(permission_guard)`. Mounts feature route handlers, putting guarded features under a router that carries the guard.
+### `app/api/routers.py`: router composition
+**Responsibility:** Assembles the routers exposed by each feature.
+**Owns:** `routers`, a list of the router instances exported by features, registered directly on the application.
+**Does not own:** Feature URL prefixes, route grouping, tags, or guard attachment. These belong to each feature's `routes.py`.
 
 ### `app/api/errors.py`: HTTP error mapping
 **Responsibility:** Translates application errors into HTTP Problem Details responses.
@@ -79,7 +80,7 @@ app/
 - `repository.py`: `get_grant(session, auth0_user_id, project_id, survey_id)`. One query (a `UNION ALL` for surveys) selecting only `(user_id, permission name)` rows, built straight into a `Grant`. Project: the active membership's role permissions. Survey: those plus the survey role's permissions on that survey, which must belong to the project. Covered against real tables in `tests/test_permission_repository.py`.
 - `permission_set.py`: `PERMISSIONS`, every permission name grouped for routes. The `PermissionName` `Literal` itself lives in `app/models/schema/enums.py`, grouped by project, survey and submission. Routes use `PERMISSIONS.survey.view` and the like, never raw strings.
 
-**Consumers:** Routers built in `api/routes.py` (currently surveys). `core/container.py` constructs the guard. `api/before_send/permission_token.py` uses `tokens.HEADER`.
+**Consumers:** Feature-owned routers (currently surveys) register `require_permission`, which delegates to the shared guard in `connection.app.state.permission_guard`. `core/container.py` constructs that guard, and `core/app.py` stores it in application state. `api/before_send/permission_token.py` uses `tokens.HEADER`.
 **Contract:** The guard trusts `get_grant`, so it must return permissions for exactly the requested user, project, and survey, and check that the survey belongs to the project.
 **Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the session factory and open a second pool. A session is opened only on a token miss. A guarded route without `permission`/`resource` fails with 500.
 
@@ -96,7 +97,7 @@ app/
 ### `app/features/surveys/`: surveys (bare-bones)
 **Responsibility:** Survey operations within a project.
 **Owns:** `GET /projects/{project_id:int}/surveys/{survey_id:int}` (`survey:view`), `SurveyRead`, and a service that echoes the IDs until a survey table exists.
-**Exposes:** `routes`, a list of handlers. `api/routes.py` mounts them under the guarded router.
+**Exposes:** `router`, which owns the survey URL prefix, handlers, tags, and guard attachment. `api/routers.py` includes it directly.
 
 ### `app/core/settings.py`: configuration
 **Responsibility:** Typed, validated application configuration.

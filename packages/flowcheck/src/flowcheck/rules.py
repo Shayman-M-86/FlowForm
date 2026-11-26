@@ -3,7 +3,9 @@
 from astroid import nodes
 
 from flowcheck.model import Diagnostic, ordered
+from flowcheck.path_parameters import analyse_path_parameters
 from flowcheck.project import ASYNC_SESSIONS, FUNCTION, Project
+from flowcheck.route_validation import analyse_route_validation
 from flowcheck.semantic_rules import analyse_semantics
 
 CLIENTS = {
@@ -453,6 +455,8 @@ def analyse(project: Project) -> list[Diagnostic]:
 
     execution = project.execution()
     findings.extend(analyse_semantics(project, execution))
+    findings.extend(analyse_path_parameters(project, execution))
+    findings.extend(analyse_route_validation(project, execution))
     construction_contexts = {}
     for edge in execution.edges:
         if edge.kind in {"call", "await"}:

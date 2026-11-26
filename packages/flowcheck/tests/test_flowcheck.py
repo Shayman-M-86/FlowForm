@@ -535,11 +535,9 @@ def test_namespace_imports_and_boundary_contract(app_copy):
     # Real route delegates normally; Grant and verified JWT sub checks stay valid.
     findings = rules.analyse(project)
     assert findings == []
-    routes = (app_copy / "app/api/routes.py").read_text()
-    assert (
-        "guards=[permission_guard]" in routes
-        and "route_handlers=survey_routes" in routes
-    )
+    routes = (app_copy / "app/features/surveys/routes.py").read_text()
+    assert "guards=[require_permission]" in routes
+    assert "route_handlers=[get_survey]" in routes
 
 
 def test_syntax_and_provider_failures_are_analysis_errors(

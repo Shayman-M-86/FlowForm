@@ -36,6 +36,10 @@ def test_liveness_and_readiness(tmp_path, health_settings):
         assert "/health/live" in paths
         assert "/health/ready" in paths
         assert "parameters" not in paths["/health/ready"]["get"]
+        assert paths["/health/live"]["get"]["tags"] == ["Health"]
+        assert paths["/health/ready"]["get"]["tags"] == ["Health"]
+        survey = paths["/projects/{project_id}/surveys/{survey_id}"]["get"]
+        assert survey["tags"] == ["Surveys"]
 
 
 def test_readiness_failure_preserves_liveness(tmp_path, health_settings):

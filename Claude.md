@@ -32,6 +32,12 @@ The API boundary owns Litestar application setup, HTTP transport, request execut
 
 It includes routing, dependency injection, guards, middleware, error mapping, and request execution coordination.
 
+Each feature owns its router, URL prefix, route grouping, and OpenAPI tags.
+`app/api/routers.py` composes the feature routers without adding feature prefixes
+or tags. Features export declarative `Router` instances. Shared guards are
+constructed by core and stored in application state; guard callables registered
+on feature routers access them through the connection's application.
+
 Litestar's native conventions and optimized mechanisms should be preferred wherever practical.
 Reusable HTTP-specific functionality belongs within the API boundary, even when it has complex dependencies.
 

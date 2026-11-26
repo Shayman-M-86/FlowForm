@@ -8,6 +8,7 @@ import httpx
 from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
 from litestar import Litestar
 from litestar.config.cors import CORSConfig
+from litestar.datastructures import State
 from litestar.di import Provide
 from litestar.logging.config import LoggingConfig
 from litestar.middleware import DefineMiddleware
@@ -89,12 +90,15 @@ class InstantiationCoordinator:
     def build_services(self):
         pass
 
-    def build_guards(self) -> PermissionGuard:
+    def build_guards(self) -> dict[str, PermissionGuard]:
         # The plugin's cached session maker: guard sessions share its pool.
-        return PermissionGuard(
+        return {"permission_guard": PermissionGuard(
             self.settings.permission_signing_secret,
             self.core_db.create_session_maker(),
-        )
+        )}
+    
+    def build_state(self) -> State:
+        return State(self.build_guards())
 
     def build_middlewares(self) -> list[DefineMiddleware]:
         return [

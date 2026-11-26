@@ -79,6 +79,11 @@ See [the flowcheck guide](packages/flowcheck/README.md) for rules, justified
 suppressions and `[tool.flowcheck]` overrides, diagnostic output, regression
 enforcement, validation, and the limits of static inference.
 
+For editor underlines and Problems-panel entries, run **Tasks: Run Task →
+Flowcheck: Check Workspace** in VS Code/Cursor after saving your files. A
+manually triggered extension with detailed hovers is also available; see the
+[editor extension guide](packages/flowcheck-vscode/README.md) for installation.
+
 ## Authentication and authorization
 
 Litestar integration and permission logic are separate.
@@ -97,7 +102,7 @@ Application construction lives in `app/core/`. `app/core/app.py` declares the ap
 
 All database and authentication settings are required. Authentication applies to every route by default. Explicit public routes can declare `opt={"exclude_from_auth": True}`.
 
-Resource authorization uses one `PermissionGuard` instance, built at startup and attached to feature routers in `app/api/routes.py`. Routes declare what they need through `opt`:
+Each feature exports its own `Router` instance, including its URL prefix and tags. `app/api/routers.py` only collects those routers. Resource authorization uses the `require_permission` guard callable, which delegates to the startup-created `PermissionGuard` in application state. Routes declare what they need through `opt`:
 
 ```python
 @get(

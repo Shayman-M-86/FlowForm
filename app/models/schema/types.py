@@ -11,6 +11,8 @@ hold for every writer belong in a database CHECK constraint as well.
 
 from typing import Annotated, Any
 
+# flowcheck: ignore[FF-R3-001] routes ignore Pydantic constraints on path params, so each ID type declares its PathParameter beside the Pydantic one
+from litestar.params import PathParameter
 from pydantic import AwareDatetime, EmailStr, Field, StringConstraints
 
 from app.models.schema.limits import LONG_TEXT, MEDIUM_TEXT, SHORT_TEXT
@@ -26,6 +28,10 @@ def str_cons(max_length: int, pattern: str | None = None) -> StringConstraints:
 
 # Identifiers
 type DatabaseId = Annotated[int, Field(gt=0)]
+PathDatabaseId = Annotated[
+    DatabaseId,
+    PathParameter(gt=0),
+]
 type PublicId = Annotated[str, str_cons(SHORT_TEXT)]
 type Auth0UserId = Annotated[str, str_cons(MEDIUM_TEXT)]
 

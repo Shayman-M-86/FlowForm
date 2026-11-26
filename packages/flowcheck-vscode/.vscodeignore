@@ -1,0 +1,7 @@
+test/**
+dist/**
+.vscode/**
+**/*.vsix
+.vscode-test/**
+node_modules/**
+package-lock.json

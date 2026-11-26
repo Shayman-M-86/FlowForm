@@ -1,0 +1,46 @@
+{
+  "name": "flowcheck",
+  "displayName": "Flowcheck",
+  "description": "Show FlowForm architectural diagnostics in the editor on demand.",
+  "version": "0.1.0",
+  "publisher": "flowform",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Linters"],
+  "main": "./src/extension.js",
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "activationEvents": ["onCommand:flowcheck.checkWorkspace", "onCommand:flowcheck.clearDiagnostics", "onCommand:flowcheck.showOutput"],
+  "contributes": {
+    "commands": [
+      { "command": "flowcheck.checkWorkspace", "title": "Check Workspace", "category": "Flowcheck" },
+      { "command": "flowcheck.clearDiagnostics", "title": "Clear Diagnostics", "category": "Flowcheck" },
+      { "command": "flowcheck.showOutput", "title": "Show Output", "category": "Flowcheck" }
+    ],
+    "configuration": {
+      "title": "Flowcheck",
+      "properties": {
+        "flowcheck.pythonPath": {
+          "type": "string", "default": "", "scope": "resource",
+          "description": "Python executable containing Flowcheck. Defaults to the workspace .venv, then python3 (python on Windows). Supports ${workspaceFolder}."
+        },
+        "flowcheck.providers": {
+          "type": "string", "enum": ["none", "ruff", "pyright", "ruff,pyright"],
+          "default": "none", "scope": "resource",
+          "description": "Additional providers. The default runs Flowcheck's own checks; existing Ruff and Python extensions can report their own diagnostics."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:editor": "node test/run-editor.js",
+    "prepackage": "node -e \"require('node:fs').mkdirSync('dist', {recursive: true})\"",
+    "package": "npx --yes --package=@vscode/vsce@4.1.1 vsce package --no-dependencies --allow-missing-repository --skip-license --out dist/flowcheck-0.1.0.vsix"
+  },
+  "devDependencies": { "@vscode/test-electron": "3.1.0" }
+}

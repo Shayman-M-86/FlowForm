@@ -15,6 +15,9 @@ Everything request-specific comes from Litestar at call time:
 A guarded route without ``permission`` or ``resource`` fails with a server
 error instead of becoming public. ``"fresh": True`` ignores the cached token.
 
+Feature routers register ``require_permission``. It delegates to the shared
+``PermissionGuard`` stored in application state during application construction.
+
 On success the guard stores ``request.state.permission`` (the ``Grant``) and
 ``request.state.permission_token`` (a fresh token, or None when the cached one
 was reused).
@@ -38,6 +41,13 @@ type Resource = Literal["project", "survey"]
 AUTHZ = "flowform.authorization"
 
 tracer = trace.get_tracer(__name__)
+
+
+async def require_permission(
+    connection: ASGIConnection, handler: BaseRouteHandler
+) -> None:
+    permission_guard: PermissionGuard = connection.app.state.permission_guard
+    await permission_guard(connection, handler)
 
 
 class PermissionGuard:

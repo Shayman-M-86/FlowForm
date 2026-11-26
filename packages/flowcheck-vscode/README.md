@@ -1,0 +1,96 @@
+# Flowcheck for VS Code
+
+Run **Flowcheck: Check Workspace** from the Command Palette to show FlowForm
+architectural errors and warnings directly in Python files and the Problems
+panel. Hover over an underline for the rule, explanation, evidence and suggested
+action. Errors use the editor's error styling; warnings use its warning styling.
+
+Checks run when requested. Editing a Python analysis input clears old results
+throughout that workspace because another file's diagnostics may depend on it;
+run the command again to refresh. External changes and configuration changes
+also invalidate results. The extension never starts a check on save or typing.
+
+## Install
+
+First install the analyser in the FlowForm repository:
+
+```sh
+uv sync --locked --group flowcheck
+```
+
+In VS Code or Cursor, run **Extensions: Install from VSIX...** and select
+`packages/flowcheck-vscode/dist/flowcheck-0.1.0.vsix`. Open the repository folder,
+then run **Flowcheck: Check Workspace**. If using Remote SSH, WSL or a container,
+install the extension in that remote environment, alongside the repository and
+its Python environment.
+
+The Python executable defaults to `.venv/bin/python` on Linux/macOS and
+`.venv/Scripts/python.exe` on Windows. Set `flowcheck.pythonPath` for a different
+environment; `${workspaceFolder}` is supported. Set `flowcheck.providers` to
+`ruff`, `pyright` or `ruff,pyright` to include external providers. The default is
+`none`, avoiding duplicate reports alongside their existing editor extensions.
+
+The active editor selects the workspace in a multi-root window. With no active
+workspace document, the command asks which folder to check.
+
+## Commands and behavior
+
+- **Flowcheck: Check Workspace** checks all saved application files and replaces
+  that workspace's diagnostics. Modified analysis inputs require an explicit
+  **Save and Check** choice. Unrelated unsaved files are left alone.
+- **Flowcheck: Clear Diagnostics** removes Flowcheck findings and cancels running
+  checks. Other extensions' diagnostics are unaffected.
+- **Flowcheck: Show Output** displays the invocation, findings, coverage limits
+  and failures.
+
+A nonzero analyser status caused by architectural errors still produces inline
+diagnostics. Process, parsing and analysis failures produce an error notification;
+they are never displayed as a successful clean check. Partial semantic coverage
+appears in the completion message and Output, separately from code findings.
+The reported source location is underlined through the end of its line. Results
+are not persisted across editor reloads.
+
+The extension runs the existing Python CLI as a subprocess in a trusted
+workspace. It contains no analysis rules, runtime npm dependencies or language
+server, and it does not modify the application.
+
+## Task alternative
+
+The repository also includes a task requiring no extension installation:
+**Tasks: Run Task → Flowcheck: Check Workspace**. Save your changes first. Its
+problem matcher sends errors and warnings to the Problems panel and editor
+underlines. Run it again after fixing findings to refresh them.
+
+Use either the task or the extension command to avoid displaying the same
+finding twice. The extension additionally provides detailed hover evidence,
+explicit invalidation of stale results, cancellation and coverage reporting.
+
+## Development
+
+Node.js 22 or later is needed for development. The fast tests run without
+installing npm dependencies. From this directory:
+
+```sh
+npm test
+npm run package
+```
+
+To verify both paths in a real VS Code extension host:
+
+```sh
+npm ci --ignore-scripts
+npm run test:editor
+```
+
+The editor test downloads an isolated VS Code instance under `.vscode-test/`
+and uses a temporary application copy. On Linux without a display, run it with
+`xvfb-run -a npm run test:editor`.
+
+Packaging downloads the pinned official `@vscode/vsce` tool and writes the
+installable VSIX under `dist/`. It does not publish to a marketplace. The
+integration test runs the actual analyser on a temporary application copy,
+verifies both the editor adapter and task matcher, fixes the violation, and
+checks that the diagnostic disappears. The live checkout is not changed.
+
+Open this directory in VS Code and press F5 to launch a development extension
+host against the containing FlowForm repository.

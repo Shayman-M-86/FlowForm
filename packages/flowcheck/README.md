@@ -48,10 +48,12 @@ JSON output records the provider versions used.
 | `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | Error |
 | `FF-R3-003` | R3 | A repository commits a typed caller-provided `AsyncSession` | Error |
 | `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | Error |
+| `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | Error |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | Warning |
 | `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | Warning |
 | `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | Error |
+| `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | Error |
 | `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | Warning |
 | `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | Warning |
 | `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | Warning |
@@ -112,6 +114,43 @@ hash; after reviewing the implementation, record it in `SECURITY_CONTRACTS` in
 model is reviewed, so CI can surface it.
 
 ## Diagnostics and exit codes
+
+`FF-R3-005` flags manual request-validation guards such as
+`if not project_id: raise ValueError(...)` in mounted route bodies. It uses the
+mounted path (including router prefixes), explicitly marked query/header/cookie
+inputs, request-body data and known request parameter dictionaries. Local input
+aliases and built-in exception aliases are followed. The error points at the
+`raise` statement and includes the guard and input origins as evidence.
+Use framework parameter/schema constraints for input validation; business checks
+belong in services with centrally mapped application errors. Generic exceptions
+do not carry a client-error status and can become HTTP 500 responses.
+
+This rule does not ban deliberate Litestar HTTP exceptions or application error
+types, and it does not classify every unexpected failure as invalid input. It
+checks direct raises under input-dependent guards, without proving a branch is
+unreachable or inferring arbitrary validators hidden in helpers.
+
+VS Code/Cursor can show findings directly in the editor. Use the repository's
+**Flowcheck: Check Workspace** task, or install the manual-command extension
+described in the [editor extension guide](../flowcheck-vscode/README.md).
+
+`FF-R5-005` uses the semantic graph's mounted handler paths, including router
+prefixes. Each consumed URL parameter must use `FromPath[T]`,
+`Annotated[T, PathParameter(...)]`, or a resolvable assignment alias such as
+`PathDatabaseId = Annotated[DatabaseId, PathParameter(gt=0)]`. Import aliases,
+reexports and quoted annotations are supported. A matching name alone is
+insufficient; a named `type PathId = Annotated[...]` hides the native metadata in
+the supported Litestar 2.25 signature parser and is rejected when no effective
+outer path marker exists. `SkipValidation` on a path argument is also rejected.
+Unused URL slots, unmounted functions, query arguments and service arguments are
+outside this rule. Dynamic annotation factories are not evaluated; use an
+explicit native declaration or a justified suppression.
+
+This enforces the path annotation, not every possible value constraint.
+`FromPath[int]` declares an integer path parameter but does not imply `gt=0`.
+Pydantic constraints hidden in a shared alias are not promoted into Litestar
+validation guarantees, and the rule does not claim that a defensive branch is
+unreachable. Existing architecture checks still apply to where API aliases live.
 
 Every finding includes rule, root cause, provider, relative path, one-based line
 and column, enclosing symbol, message, evidence, severity, confidence,

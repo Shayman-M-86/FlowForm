@@ -5,7 +5,7 @@ from litestar.openapi import OpenAPIConfig
 from litestar.openapi.plugins import ScalarRenderPlugin
 
 from app.api.guards.permissions.before_send import attach_permission_token
-from app.api.routes import build_routes
+from app.api.routers import routers
 from app.core.container import InstantiationCoordinator
 from app.core.settings import Settings
 
@@ -15,7 +15,8 @@ def create_app(
 ) -> Litestar:
     coordinator = InstantiationCoordinator(settings)
     return Litestar(
-        route_handlers=build_routes(coordinator.build_guards()),
+        route_handlers=routers,
+        state=coordinator.build_state(),
         lifespan=coordinator.build_lifespans(),
         dependencies=coordinator.build_dependencies(),
         logging_config=coordinator.build_logging_config(),
