@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from typing import Any
 
 from litestar import get
 from litestar.di import NamedDependency
@@ -15,11 +16,13 @@ from app.core.settings import Settings
 def test_liveness_and_readiness(tmp_path, health_settings):
     core_db = tmp_path / "core.db"
     response_db = tmp_path / "response.db"
-    settings = Settings(
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    values: dict[str, Any] = {
         **health_settings,
-        core_database_url=f"sqlite+aiosqlite:///{core_db}",
-        response_database_url=f"sqlite+aiosqlite:///{response_db}",
-    )
+        "core_database_url": f"sqlite+aiosqlite:///{core_db}",
+        "response_database_url": f"sqlite+aiosqlite:///{response_db}",
+    }
+    settings = Settings(**values)
     with TestClient(create_app(settings)) as client:
         assert client.get("/health/live").json() == {"status": "ok"}
         assert not core_db.exists()
@@ -37,11 +40,13 @@ def test_liveness_and_readiness(tmp_path, health_settings):
 
 def test_readiness_failure_preserves_liveness(tmp_path, health_settings):
     missing_db = tmp_path / "missing" / "response.db"
-    settings = Settings(
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    values: dict[str, Any] = {
         **health_settings,
-        core_database_url="sqlite+aiosqlite:///:memory:",
-        response_database_url=f"sqlite+aiosqlite:///{missing_db}",
-    )
+        "core_database_url": "sqlite+aiosqlite:///:memory:",
+        "response_database_url": f"sqlite+aiosqlite:///{missing_db}",
+    }
+    settings = Settings(**values)
     with TestClient(create_app(settings)) as client:
         response = client.get("/health/ready")
 
@@ -74,12 +79,13 @@ def test_request_sessions_are_distinct_and_require_explicit_commit(
             await core_session.execute(text("INSERT INTO probe VALUES ('core')"))
         await response_session.execute(text("INSERT INTO probe VALUES ('response')"))
 
-    settings = Settings(
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    values: dict[str, Any] = {
         **health_settings,
-        core_database_url=f"sqlite+aiosqlite:///{core_db}",
-        response_database_url=f"sqlite+aiosqlite:///{response_db}",
-    )
-    app = create_app(settings)
+        "core_database_url": f"sqlite+aiosqlite:///{core_db}",
+        "response_database_url": f"sqlite+aiosqlite:///{response_db}",
+    }
+    app = create_app(Settings(**values))
     app.register(transaction_probe)
     with TestClient(app) as client:
         assert client.get("/transaction-probe").status_code == 200

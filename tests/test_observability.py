@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -16,7 +17,9 @@ from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.resources import SERVICE_NAME
 from opentelemetry.sdk.trace import TracerProvider
@@ -44,12 +47,14 @@ SECRET_PARAMETER = "s3cr3t-value"
 
 
 def make_settings(health_settings, **overrides):
-    return Settings(
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    values: dict[str, Any] = {
         **health_settings,
-        core_database_url="sqlite+aiosqlite:///:memory:",
-        response_database_url="sqlite+aiosqlite:///:memory:",
+        "core_database_url": "sqlite+aiosqlite:///:memory:",
+        "response_database_url": "sqlite+aiosqlite:///:memory:",
         **overrides,
-    )
+    }
+    return Settings(**values)
 
 
 @pytest.fixture
@@ -196,8 +201,12 @@ def test_basic_metrics_use_the_shared_resource_and_exclude_health(
         assert client.get("/health/ready").status_code == 200
         data = exporters.metrics.get_metrics_data()
         assert data is not None
-        assert metrics.get_meter_provider().force_flush()
-        assert data.resource_metrics[0].resource is trace.get_tracer_provider().resource
+        meter_provider = metrics.get_meter_provider()
+        tracer_provider = trace.get_tracer_provider()
+        assert isinstance(meter_provider, MeterProvider)
+        assert isinstance(tracer_provider, TracerProvider)
+        assert meter_provider.force_flush()
+        assert data.resource_metrics[0].resource is tracer_provider.resource
         durations = [
             metric
             for resource in data.resource_metrics
@@ -245,7 +254,9 @@ def test_configuration_comes_from_standard_environment_variables(
     with TestClient(app):
         provider = trace.get_tracer_provider()
         assert isinstance(provider, TracerProvider)
-        assert provider.resource is get_logger_provider().resource
+        logger_provider = get_logger_provider()
+        assert isinstance(logger_provider, LoggerProvider)
+        assert provider.resource is logger_provider.resource
         assert provider.resource.attributes[SERVICE_NAME] == service_name
         assert provider.resource.attributes["deployment.environment.name"] == "test"
         assert "TraceIdRatioBased{0.25}" in provider.sampler.get_description()
@@ -307,9 +318,12 @@ def test_authorization_span_records_only_low_cardinality_outcomes(
     guard = PermissionGuard(
         SecretStr("test-only-permission-signing-key-32-bytes"), async_sessionmaker()
     )
-    handler = SimpleNamespace(opt={"permission": "survey:view", "resource": "survey"})
+    # Duck-typed stand-ins for the Litestar handler and connection.
+    handler: Any = SimpleNamespace(
+        opt={"permission": "survey:view", "resource": "survey"}
+    )
 
-    def connection():
+    def connection() -> Any:
         return SimpleNamespace(
             user="auth0|actor",
             path_params={"project_id": 42, "survey_id": 43},

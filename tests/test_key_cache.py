@@ -1,5 +1,6 @@
 import multiprocessing
 import os
+from typing import Any
 
 import pytest
 from flowform_cache import SharedKeyCache
@@ -34,12 +35,14 @@ def write_key(
 
 
 def build_app(base_settings: dict, **overrides) -> Litestar:
-    settings = Settings(
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    values: dict[str, Any] = {
         **base_settings,
-        core_database_url="sqlite+aiosqlite:///:memory:",
-        response_database_url="sqlite+aiosqlite:///:memory:",
+        "core_database_url": "sqlite+aiosqlite:///:memory:",
+        "response_database_url": "sqlite+aiosqlite:///:memory:",
         **overrides,
-    )
+    }
+    settings = Settings(**values)
     app = create_app(settings)
     app.register(read_key)
     app.register(write_key)

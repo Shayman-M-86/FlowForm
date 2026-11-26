@@ -2,12 +2,14 @@ import asyncio
 import json
 from itertools import count
 from time import time
+from typing import Any
 
 import httpx
 import jwt
 import pytest
 from auth0_api_python import VerifyAccessTokenError
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 from litestar import Request, Router, get
 from litestar.exceptions import ClientException
 from litestar.params import FromPath
@@ -66,7 +68,7 @@ def jwks(key):
         "keys": [
             {
                 "kid": "current",
-                **json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())),
+                **json.loads(RSAAlgorithm.to_jwk(key.public_key())),
             }
         ]
     }
@@ -85,10 +87,14 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
         return httpx.Response(200, json=jwks(key))
 
     async def run():
+        # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+        values: dict[str, Any] = {
+            "core_database_url": "sqlite+aiosqlite:///:memory:",
+            "response_database_url": "sqlite+aiosqlite:///:memory:",
+            "auth0_issuer": ISSUER,
+        }
         settings = Settings(
-            core_database_url="sqlite+aiosqlite:///:memory:",
-            response_database_url="sqlite+aiosqlite:///:memory:",
-            auth0_issuer=ISSUER,
+            **values,
             auth0_audience=AUDIENCE,
             permission_signing_secret=SecretStr(SECRET),
         )
@@ -145,6 +151,7 @@ def configured_client(monkeypatch, key):
 
         calls = 0
         allowed = True
+        provider: dict[str, bool]
 
         async def get_grant(self, session, subject, project_id, survey_id):
             self.calls += 1
@@ -160,14 +167,19 @@ def configured_client(monkeypatch, key):
     monkeypatch.setattr(
         "app.api.guards.permissions.repository.get_grant", lookup.get_grant
     )
+    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
+    # _env_file is a pydantic-settings init option outside the field signature.
+    values: dict[str, Any] = {
+        "_env_file": None,
+        "auth0_issuer": ISSUER,
+        "core_database_url": "sqlite+aiosqlite:///:memory:",
+        "response_database_url": "sqlite+aiosqlite:///:memory:",
+    }
     settings = Settings(
-        _env_file=None,
-        auth0_issuer=ISSUER,
+        **values,
         auth0_audience=AUDIENCE,
         permission_signing_secret=SecretStr(SECRET),
         cors_origins=["https://app.flowform.test"],
-        core_database_url="sqlite+aiosqlite:///:memory:",
-        response_database_url="sqlite+aiosqlite:///:memory:",
     )
     calls = []
 

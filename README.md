@@ -62,6 +62,23 @@ uv run ruff format --check .
 uv run python -m pytest
 ```
 
+Architecture-aware analysis follows the ownership and lifecycle principles in
+`Claude.md`. Install its optional dependency group and run from the repository root:
+
+```sh
+uv sync --locked --group flowcheck
+uv run --group flowcheck flowcheck check
+uv run --group flowcheck flowcheck diff --format json
+uv run --group flowcheck flowcheck diff --base main
+uv run --group flowcheck flowcheck graph --format json
+uv run --group flowcheck flowcheck contracts
+uv run --group flowcheck python -m pytest
+```
+
+See [the flowcheck guide](packages/flowcheck/README.md) for rules, justified
+suppressions and `[tool.flowcheck]` overrides, diagnostic output, regression
+enforcement, validation, and the limits of static inference.
+
 ## Authentication and authorization
 
 Litestar integration and permission logic are separate.

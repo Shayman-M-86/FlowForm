@@ -32,14 +32,21 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+flowcheck = [
+    "flowcheck",
+]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/flowcheck/tests"]
 
 [tool.uv.sources]
 # Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust
 # toolchain. Rebuild it with packages/flowform-cache/build-wheel.sh.
 flowform-cache = { path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl" }
+flowcheck = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/flowcheck"]
