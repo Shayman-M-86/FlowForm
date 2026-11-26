@@ -1,7 +1,5 @@
 """Shared semantic facts against FlowForm's real wiring and controlled changes."""
 
-from textwrap import dedent
-
 import pytest
 
 pytest.importorskip("flowcheck")
@@ -9,39 +7,12 @@ pytest.importorskip("flowcheck")
 from flowcheck.cli import main, report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
+from support import append, shared_service  # noqa: E402, F401
+from support import semantic_route as route  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 SERVICE = "app/features/surveys/service.py"
 ROUTES = "app/features/surveys/routes.py"
-
-
-def append(root, path, source):
-    file = root / path
-    file.write_text(file.read_text() + "\n" + dedent(source))
-
-
-def route(root, body, parameters="data: SurveyRead", extra=""):
-    (root / ROUTES).write_text(
-        dedent(f"""
-        from litestar import Request, Router, post
-        from litestar.di import NamedDependency
-        from sqlalchemy.ext.asyncio import AsyncSession
-        from app.api.guards.permissions.guard import require_permission
-        from app.features.surveys.schemas import SurveyRead
-        from app.features.surveys import service
-        from app.api.guards.permissions.permission_set import PERMISSIONS
-        {extra}
-        @post("/{{survey_id:int}}", opt={{"permission": PERMISSIONS.survey.view, "resource": "survey"}})
-        async def semantic_route({parameters}):
-            {body}
-        router = Router(
-            path="/projects/{{project_id:int}}/surveys",
-            route_handlers=[semantic_route],
-            guards=[require_permission],
-            tags=["Surveys"],
-        )
-    """)
-    )
 
 
 def findings(root, rule):
@@ -180,27 +151,6 @@ def test_same_service_called_by_raw_route_does_not_assume_global_guarantee(app_c
     """,
     )
     assert not findings(app_copy, "FF-R5-001")
-
-
-def shared_service(root, source):
-    append(root, SERVICE, source)
-    container = root / "app/core/container.py"
-    text = container.read_text()
-    text = text.replace(
-        "self.http = self.build_clients()",
-        "self.http = self.build_clients()\n        self.surveys = SurveyService()",
-    )
-    text = text.replace(
-        'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-        'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(self.provide_surveys, sync_to_thread=False)}',
-    )
-    text = text.replace(
-        "    def build_services(self):",
-        "    def provide_surveys(self):\n        return self.surveys\n\n    def build_services(self):",
-    )
-    container.write_text(
-        text + "\nfrom app.features.surveys.service import SurveyService\n"
-    )
 
 
 def test_unannotated_session_escapes_through_helper_and_container_alias(app_copy):

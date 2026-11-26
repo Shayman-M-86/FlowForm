@@ -7,11 +7,15 @@ foundation and acceptance criteria for extending it.
 
 ## Implemented foundation
 
-`execution.py` evaluates supported source patterns into symbolic objects and
-path states. `framework.py` derives contexts and bindings from `create_app`,
+`semantic/execution.py` evaluates supported source patterns into symbolic
+objects and path states. Library and framework calls are modeled by registered
+call models (`semantic/calls.py`, `semantic/libraries.py`).
+`semantic/flowform.py` derives contexts and bindings from `create_app`,
 coordinator builders, registered lifespans, routers, middleware, guards,
-`Provide` declarations and Advanced Alchemy configuration. `semantic_model.py`
-holds shared graph records; `semantic_rules.py` consumes those facts.
+`Provide` declarations and Advanced Alchemy configuration. `semantic/model.py`
+holds shared graph records, including the typed `EventKind` facts. The
+interpreter records only facts with their execution lifetime and phase; the
+checks in `checks/` subscribe to event kinds and decide what is a violation.
 
 The consumers detect cross-call model revalidation and equivalent reads,
 indirect resource retention, cached providers capturing execution-scoped
@@ -45,7 +49,7 @@ validation or authorization.
 
 Authentication and guard success use reviewed postcondition models of the
 existing FlowForm implementations. Their normalized Astroid source hashes are
-recorded in `framework.py`; comments and formatting do not affect them. A changed
+recorded in `semantic/contracts.py`; comments and formatting do not affect them. A changed
 implementation withholds its old guarantees and reports the affected contract
 until reviewed. `flowcheck contracts` lists each contract's status and prints the
 current hash of a changed one, ready to record after review. Registration, route options and resource bindings still come

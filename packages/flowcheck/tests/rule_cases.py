@@ -1,0 +1,525 @@
+"""Every rule's four configurations: one incorrect variant, plus corrected and
+legitimately necessary variants that must not introduce the finding.
+
+A variant is source appended to ``target`` or a function editing the copied
+application. ``test_registry`` requires a case for every registered analysis
+rule, so a new rule cannot land without one.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from support import (
+    CONTAINER,
+    ROUTES,
+    SERVICE,
+    append,
+    path_route,
+    replace,
+    semantic_route,
+    shared_service,
+    validation_route,
+)
+
+Variant = str | Callable[[Path], None]
+
+
+@dataclass(frozen=True)
+class Case:
+    rule: str
+    target: str  # where the incorrect variant's finding must be reported
+    bad: Variant
+    clean: tuple[Variant, ...]
+    providers: tuple[str, ...] = ()
+
+
+def unchanged(root: Path) -> None:
+    """The application as it is: the corrected configuration."""
+
+
+# Semantic scenarios -----------------------------------------------------------
+
+
+def retention(body):
+    def apply(root):
+        shared_service(
+            root,
+            "class SurveyService:\n    def __init__(self):\n        self.context = {}\n"
+            "    async def submit(self, session):\n        stash(self.context, session)\n"
+            "def stash(context, value):\n    alias = context\n    " + body + "\n",
+        )
+        semantic_route(
+            root,
+            "return await surveys.submit(core_session)",
+            "surveys: NamedDependency[service.SurveyService], core_session: NamedDependency[AsyncSession]",
+        )
+
+    return apply
+
+
+def cached_provider(provider, cached):
+    def apply(root):
+        append(
+            root,
+            SERVICE,
+            "class RequestService:\n    def __init__(self, session):\n        self.session = session\n"
+            "def provide_request_service(core_session):\n    return RequestService(core_session)\n",
+        )
+        replace(
+            root,
+            CONTAINER,
+            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
+            f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide({provider}, use_cache={cached}, sync_to_thread=False)}}',
+            "\nfrom app.features.surveys.service import provide_request_service\n",
+        )
+        semantic_route(root, "return None", "surveys: NamedDependency[object]")
+
+    return apply
+
+
+def cache_in_constructor(root):
+    replace(
+        root,
+        CONTAINER,
+        "self.http = self.build_clients()",
+        "self.http = self.build_clients()\n        self.cache = SharedKeyCache('probe', 64)",
+        "\nfrom flowform_cache import SharedKeyCache\n",
+    )
+
+
+def grant_lookup(body):
+    def apply(root):
+        append(
+            root,
+            SERVICE,
+            "from app.api.guards.permissions import repository\n"
+            "async def submit(grant, session):\n    " + body + "\n",
+        )
+        semantic_route(
+            root,
+            "return await service.submit(request.state.permission, core_session)",
+            "request: Request, core_session: NamedDependency[AsyncSession]",
+        )
+
+    return apply
+
+
+def unguarded(root):
+    replace(root, ROUTES, "guards=[require_permission]", "guards=[]")
+
+
+def unguarded_without_permission(root):
+    unguarded(root)
+    replace(
+        root,
+        ROUTES,
+        'opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},',
+        "",
+    )
+
+
+def validation(body):
+    return lambda root: validation_route(root, body)
+
+
+def path_parameters(project, survey):
+    return lambda root: path_route(root, project, survey)
+
+
+CASES = [
+    Case(
+        "FF-R1-001",
+        SERVICE,
+        bad="""
+        def probe(data):
+            return process(data)
+        def process(data):
+            return execute(data)
+        def execute(data):
+            return str(data)
+    """,
+        clean=(
+            """
+        def probe(data):
+            return str(data)
+    """,
+            """
+        def probe(data):
+            return process(data)
+        def process(data):
+            return execute(data.strip())
+        def execute(data):
+            return str(data)
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R2-001",
+        SERVICE,
+        bad="""
+        import httpx
+        async def probe():
+            return httpx.AsyncClient()
+    """,
+        clean=(
+            """
+        import httpx
+        async def probe(client: httpx.AsyncClient):
+            return client
+    """,
+            """
+        class RequestData:
+            pass
+        def probe():
+            return RequestData()
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R2-002",
+        SERVICE,
+        bad="""
+        from sqlalchemy.ext.asyncio import AsyncSession
+        class ProbeService:
+            def retain(self, session: AsyncSession):
+                self.session = session
+    """,
+        clean=(
+            """
+        from sqlalchemy.ext.asyncio import AsyncSession
+        class ProbeService:
+            def use(self, session: AsyncSession):
+                return session
+    """,
+            """
+        class ProbeService:
+            def retain(self, label: str):
+                self.label = label
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R3-001",
+        "app/capabilities/probe.py",
+        bad="""
+        from app.api.guards.permissions import tokens
+        value = tokens.HEADER
+    """,
+        clean=(
+            """
+        from app.models.schema.types import DatabaseId
+        value: DatabaseId = 1
+    """,
+            """
+        from app.integrations.auth0.auth0 import create_auth0_client
+        factory = create_auth0_client
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R3-002",
+        SERVICE,
+        bad="""
+        from app.api.guards.permissions import tokens
+        def probe(token, secret):
+            return tokens.read(token, secret)
+    """,
+        clean=(
+            """
+        def probe(grant):
+            return grant.user_id
+    """,
+            """
+        from app.api.guards.permissions.tokens import Grant
+        def probe(grant: Grant):
+            return grant.permissions
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R3-003",
+        "app/features/surveys/repository.py",
+        bad="""
+        async def probe(session: AsyncSession):
+            await session.commit()
+    """,
+        clean=(
+            """
+        async def probe(session: AsyncSession):
+            await session.flush()
+    """,
+            """
+        class Message:
+            def commit(self):
+                return None
+        def probe(message: Message):
+            message.commit()
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R3-004",
+        SERVICE,
+        bad="""
+        from litestar.exceptions import HTTPException
+        def probe():
+            raise HTTPException(status_code=400)
+    """,
+        clean=(
+            """
+        from app.core.errors import AppError
+        def probe():
+            raise AppError()
+    """,
+            """
+        class HTTPException(Exception):
+            pass
+        def probe():
+            raise HTTPException()
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R4-001",
+        SERVICE,
+        bad="""
+        from app.features.surveys import repository
+        async def normalize_probe(session, survey_id):
+            unused = await repository.get(session, survey_id)
+            return str(survey_id).strip()
+    """,
+        clean=(
+            """
+        def normalize_probe(value):
+            return value.strip()
+    """,
+            """
+        from app.features.surveys import repository
+        async def normalize_probe(session, survey_id):
+            survey = await repository.get(session, survey_id)
+            return survey.title.strip()
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R5-001",
+        SERVICE,
+        bad="""
+        def probe(raw):
+            data = SurveyRead.model_validate(raw)
+            return SurveyRead.model_validate(data)
+    """,
+        clean=(
+            """
+        def probe(raw):
+            return SurveyRead.model_validate(raw)
+    """,
+            """
+        def probe(raw):
+            data = SurveyRead.model_validate(raw)
+            data.id = 2
+            return SurveyRead.model_validate(data)
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R6-001",
+        SERVICE,
+        bad="""
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            first = await repository.get(session, survey_id)
+            second = await repository.get(session, survey_id)
+            return first, second
+    """,
+        clean=(
+            """
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            first = await repository.get(session, survey_id)
+            return first, first
+    """,
+            """
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            first = await repository.get(session, survey_id)
+            await session.refresh(first)
+            second = await repository.get(session, survey_id)
+            return first, second
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "FF-R7-001",
+        SERVICE,
+        bad="""
+        def probe(raw):
+            data = SurveyRead.model_validate(raw)
+            return SurveyRead(**data.model_dump())
+    """,
+        clean=(
+            """
+        def probe(raw):
+            return SurveyRead.model_validate(raw)
+    """,
+            """
+        def probe(raw):
+            data = SurveyRead.model_validate(raw)
+            return SurveyRead(**data.model_dump(exclude_none=True))
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "ruff/TRY203",
+        SERVICE,
+        bad="""
+        def probe(value):
+            try:
+                return int(value)
+            except Exception:
+                raise
+    """,
+        clean=(
+            """
+        def probe(value):
+            return int(value)
+    """,
+            """
+        def probe(value):
+            try:
+                return int(value)
+            except ValueError as exc:
+                raise RuntimeError("invalid value") from exc
+    """,
+        ),
+        providers=tuple(["ruff"]),
+    ),
+    Case(
+        "FF-R9-001",
+        SERVICE,
+        bad="""
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            survey = await repository.get(session, survey_id)
+            questions = await repository.get_questions(session, survey_id)
+            settings = await repository.get_settings(session, survey_id)
+            return survey, questions, settings
+    """,
+        clean=(
+            """
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            return await repository.get(session, survey_id)
+    """,
+            """
+        from app.features.surveys import repository
+        async def probe(session, survey_id):
+            survey = await repository.get(session, survey_id)
+            questions = await repository.get_questions(session, survey.id)
+            settings = await repository.get_settings(session, survey.id)
+            return survey, questions, settings
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        "pyright/reportUnnecessaryIsInstance",
+        SERVICE,
+        bad="""
+        def probe(data: SurveyRead):
+            if not isinstance(data.id, int):
+                raise TypeError("invalid id")
+            return data
+    """,
+        clean=(
+            """
+        def probe(data: SurveyRead):
+            return data
+    """,
+            """
+        def probe(value: object):
+            if not isinstance(value, int):
+                raise TypeError("invalid id")
+            return value
+    """,
+        ),
+        providers=tuple(["pyright"]),
+    ),
+    Case(
+        "FF-R2-003",
+        SERVICE,
+        bad=retention("alias['session'] = value"),
+        clean=(
+            retention("return value"),
+            retention("alias['label'] = 'request processed'"),
+        ),
+    ),
+    Case(
+        "FF-R2-004",
+        SERVICE,
+        bad=cached_provider("provide_request_service", True),
+        clean=(
+            cached_provider("provide_request_service", False),
+            cached_provider("provide_key_cache", True),
+        ),
+    ),
+    Case(
+        "FF-R2-005",
+        CONTAINER,
+        bad=cache_in_constructor,
+        clean=(unchanged,),
+    ),
+    Case(
+        "FF-R3-005",
+        ROUTES,
+        bad=validation(
+            "if not project_id or not survey_id:\n    raise ValueError('invalid input')\nreturn {}"
+        ),
+        clean=(
+            validation("return {}"),
+            validation(
+                "if not project_id:\n    raise ValidationException('invalid input')\nreturn {}"
+            ),
+        ),
+    ),
+    Case(
+        "FF-R5-002",
+        SERVICE,
+        bad=grant_lookup(
+            "return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)"
+        ),
+        clean=(
+            grant_lookup("return grant"),
+            grant_lookup(
+                "return await repository.get_grant(session, grant.sub, 999, grant.survey_id)"
+            ),
+        ),
+    ),
+    Case(
+        "FF-R5-004",
+        ROUTES,
+        bad=unguarded,
+        clean=(unchanged, unguarded_without_permission),
+    ),
+    Case(
+        "FF-R5-005",
+        ROUTES,
+        bad=path_parameters("int", "PathDatabaseId"),
+        clean=(
+            path_parameters("PathDatabaseId", "PathDatabaseId"),
+            path_parameters("FromPath[int]", "Annotated[int, PathParameter(gt=0)]"),
+        ),
+    ),
+]

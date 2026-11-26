@@ -1,21 +1,27 @@
 """Bounded symbolic execution of the ordinary patterns used by FlowForm.
 
 This interprets Astroid nodes into semantic facts; it never executes Python from
-the application. Native framework behavior is modeled in framework.py.
+the application. Library and framework calls are modeled by the registry in
+calls.py (libraries.py, flowform.py); FlowForm's composition by flowform.py.
 """
 
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from astroid import nodes
 
-from flowcheck.framework import HTTP_DECORATORS, Framework
-from flowcheck.project import FUNCTION, Project
-from flowcheck.semantic_model import (
+from flowcheck import architecture as a
+from flowcheck import vocabulary as v
+from flowcheck.semantic import libraries  # noqa: F401  (registers call models)
+from flowcheck.semantic.calls import CALLS, Call
+from flowcheck.semantic.flowform import FlowFormApplication
+from flowcheck.semantic.model import (
     UNKNOWN,
     Context,
     Coverage,
     Edge,
     Event,
+    EventKind,
     ExecutionGraph,
     Facts,
     Frame,
@@ -26,19 +32,14 @@ from flowcheck.semantic_model import (
     State,
     Value,
 )
+from flowcheck.syntax import FUNCTION
 
-# Decorators whose effects are modeled elsewhere or do not change call semantics.
-TRANSPARENT_DECORATORS = HTTP_DECORATORS | {
-    "typing.override",
-    "contextlib.asynccontextmanager",
-    "contextlib.contextmanager",
-    "builtins.property",
-    "functools.cached_property",
-}
+if TYPE_CHECKING:
+    from flowcheck.project import Project
 
 
 class Execution:
-    def __init__(self, project: Project):
+    def __init__(self, project: "Project"):
         self.project = project
         self.graph = ExecutionGraph()
         self.serial = 0
@@ -48,7 +49,7 @@ class Execution:
         self.visited: set[str] = set()
         self.startup_types: set[str] = set()
         self.base = State()
-        self.framework = Framework(self)
+        self.app = FlowFormApplication(self)
 
     def source(self, node) -> Source:
         module = node.root().name
@@ -132,6 +133,15 @@ class Execution:
             if all(obj.authorization for obj in objects)
             else (),
         )
+
+    def fields(self, value: Value, state: State) -> dict[str, Value]:
+        """The live field map of a single-identity value, else a scratch dict."""
+        if len(value.refs) == 1:
+            return state.heap[next(iter(value.refs))].fields
+        return {}
+
+    def symbol(self, value: Value, state: State) -> str:
+        return value.symbol or next(iter(self.facts(value, state).types), "")
 
     @staticmethod
     def constant(value) -> Value:
@@ -306,8 +316,7 @@ class Execution:
                 function = self.project.functions[f"{obj.type_name}.{attr}"]
                 decorators = function.decorators.nodes if function.decorators else []
                 if any(
-                    self.project.resolve(decorator)
-                    in {"builtins.property", "functools.cached_property"}
+                    self.project.resolve(decorator) in v.PROPERTY_DECORATORS
                     for decorator in decorators
                 ):
                     results.append(
@@ -570,7 +579,7 @@ class Execution:
                 state.heap[ref].fields[key] = value
         self.retention(owner, value, target, state, frame)
 
-    def retention(self, owner, value, node, state, frame, kind="retention"):
+    def retention(self, owner, value, node, state, frame, kind=EventKind.RETENTION):
         for shared_ref, obj in sorted(state.heap.items()):
             if obj.lifetime != "application":
                 continue
@@ -610,11 +619,13 @@ class Execution:
                                     retained.origin.describe(),
                                 ]
                             ),
+                            lifetime=frame.context.lifetime,
+                            phase=frame.context.phase,
                         )
                     )
                     return
 
-    def record(self, kind, target, args, node, state, frame, **options):
+    def record(self, kind: EventKind, target, args, node, state, frame, **options):
         self.graph.events.append(
             Event(
                 kind,
@@ -624,6 +635,8 @@ class Execution:
                 frame.context.name,
                 tuple(self.facts(value, state) for value in args),
                 frame.trace,
+                lifetime=frame.context.lifetime,
+                phase=frame.context.phase,
                 **options,
             )
         )
@@ -651,14 +664,14 @@ class Execution:
                 phase=frame.context.phase,
             )
         )
-        modeled = self.framework.call(target, args, kwargs, node, state, frame)
+        modeled = CALLS.model(Call(self, target, args, kwargs, node, state, frame))
         if modeled is not None:
             return modeled
         symbol = target.symbol
         model = symbol.removesuffix(".model_validate")
         if symbol.endswith(".model_validate") and self.project.is_model(model):
             self.record(
-                "validation",
+                EventKind.VALIDATION,
                 model,
                 args,
                 node,
@@ -713,11 +726,9 @@ class Execution:
                 self.project.is_value_type(symbol)
             ):
                 self.startup_types.add(symbol)
-            elif (
-                frame.context.lifetime in {"request", "job"}
-                and symbol in self.startup_types
-            ):
-                self.record("construction", symbol, args, node, state, frame)
+            elif symbol in self.startup_types:
+                # A startup-owned class constructed again in another context.
+                self.record(EventKind.CONSTRUCTION, symbol, args, node, state, frame)
             cls = self.project.classes[symbol]
             for statement in cls.body:
                 if (
@@ -735,16 +746,8 @@ class Execution:
                     initializer.qname(), [value, *args], kwargs, state, frame, node
                 )
             return value
-        parts = symbol.split(".")
-        repository = symbol.startswith("app.") and any(
-            part in {"repository", "repositories"} for part in parts[:-1]
-        )
-        if repository:
-            leaf = parts[-1]
-            read = leaf in {"get", "find", "fetch", "load"} or leaf.startswith(
-                ("get_", "find_", "fetch_", "load_")
-            )
-            if read and "or_create" not in leaf:
+        if a.is_repository_symbol(symbol):
+            if a.is_repository_read(symbol):
                 key = (
                     symbol,
                     tuple(self.key(value) for value in args),
@@ -759,7 +762,9 @@ class Execution:
                     previous.result.refs & self.reachable(frame.env.values(), state)
                 ):
                     previous = None
-                self.record("read", symbol, args, node, state, frame, previous=previous)
+                self.record(
+                    EventKind.READ, symbol, args, node, state, frame, previous=previous
+                )
                 result = self.fresh(
                     state,
                     node,
@@ -768,11 +773,9 @@ class Execution:
                     proof=(*frame.trace, self.source(node).describe()),
                 )
                 state.reads[key] = Read(result, self.source(node), frame.trace)
-                self.framework.permission_lookup(
-                    symbol, args, kwargs, node, state, frame
-                )
+                self.app.permission_lookup(symbol, args, kwargs, node, state, frame)
                 return result
-            self.record("write", symbol, args, node, state, frame)
+            self.record(EventKind.WRITE, symbol, args, node, state, frame)
             self.invalidate([*args, *kwargs.values()], state)
             for obj in state.heap.values():
                 obj.authorization = None
@@ -797,17 +800,7 @@ class Execution:
             return self.invoke(
                 symbol, args, kwargs, state, frame, node, captures=target.captures
             )
-        if symbol in {
-            "str",
-            "int",
-            "bool",
-            "len",
-            "isinstance",
-            "builtins.str",
-            "builtins.int",
-            "builtins.len",
-            "builtins.isinstance",
-        }:
+        if symbol in v.PURE_BUILTINS:
             return UNKNOWN
         self.note(
             node,
@@ -852,7 +845,7 @@ class Execution:
             expression = (
                 decorator.func if isinstance(decorator, nodes.Call) else decorator
             )
-            if self.project.resolve(expression) not in TRANSPARENT_DECORATORS:
+            if self.project.resolve(expression) not in v.TRANSPARENT_DECORATORS:
                 self.note(node, name, "Decorator effects are unresolved")
                 self.invalidate(
                     [*args, *kwargs.values(), *(value for _, value in captures)], state
@@ -1104,7 +1097,7 @@ class Execution:
         return normal()
 
     def build(self) -> ExecutionGraph:
-        self.framework.build()
+        self.app.build()
         # Uncalled free functions are context-free roots. An annotation alone
         # never seeds a validated DTO, request lifetime or authorization fact.
         incoming = {
@@ -1117,9 +1110,7 @@ class Execution:
                 name in self.visited
                 or name in incoming
                 or isinstance(function.parent, nodes.ClassDef)
-                or not name.startswith(
-                    ("app.features.", "app.capabilities.", "app.workers.")
-                )
+                or not name.startswith(a.UNBOUND_ROOT_PACKAGES)
             ):
                 continue
             context = Context(name, "unknown", "unbound")
@@ -1139,5 +1130,5 @@ class Execution:
         return self.graph
 
 
-def build_execution(project: Project) -> ExecutionGraph:
+def build_execution(project: "Project") -> ExecutionGraph:
     return Execution(project).build()

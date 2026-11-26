@@ -14,28 +14,11 @@ from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
 from litestar import Litestar, get  # noqa: E402
 from litestar.params import PathParameter  # noqa: E402
+from support import path_route as route  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 ROUTES = "app/features/surveys/routes.py"
 RULE = "FF-R5-005"
-
-
-def route(root, project="PathDatabaseId", survey="PathDatabaseId", extra="", other=""):
-    project_arg = "project_id" + (f": {project}" if project else "")
-    survey_arg = "survey_id" + (f": {survey}" if survey else "")
-    (root / ROUTES).write_text(
-        dedent(f"""
-        from typing import Annotated, TypeAlias
-        from litestar import Router, get
-        from litestar.params import FromPath, FromQuery, FromHeader, PathParameter, QueryParameter, SkipValidation
-        from app.models.schema.types import DatabaseId, PathDatabaseId
-        {extra}
-        @get("/surveys/{{survey_id:int}}")
-        async def example({project_arg}, {survey_arg}{other}) -> dict:
-            return {{"project": project_id, "survey": survey_id}}
-        router = Router("/projects/{{project_id:int}}", route_handlers=[example])
-        """)
-    )
 
 
 def findings(root):

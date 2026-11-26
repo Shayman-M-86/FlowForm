@@ -7,10 +7,11 @@ import pytest
 
 pytest.importorskip("flowcheck")
 
-from flowcheck import framework, providers  # noqa: E402
+from flowcheck import providers  # noqa: E402
 from flowcheck.cli import main, report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
+from flowcheck.semantic import contracts  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 SERVICE = "app/features/surveys/service.py"
@@ -135,7 +136,7 @@ def test_contracts_report_changed_security_models(app_copy, capsys):
     }
     changed = rows["app.api.guards.permissions.tokens.read"]
     assert changed["status"] == "changed"
-    assert changed["reviewed"] == framework.SECURITY_CONTRACTS[changed["symbol"]]
+    assert changed["reviewed"] == contracts.SECURITY_CONTRACTS[changed["symbol"]]
 
 
 def test_same_module_logger_is_modeled(app_copy):

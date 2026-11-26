@@ -13,6 +13,7 @@ from complexipy import code_complexity
 
 from flowcheck.model import Diagnostic
 from flowcheck.project import Project
+from flowcheck.registry import METRICS
 
 
 def run_json(command: list[str], root: Path, allowed=(0, 1)) -> dict | list:
@@ -238,19 +239,16 @@ def types(project: Project) -> list[Diagnostic]:
 def metrics(
     project: Project, findings: list[Diagnostic], paths: set[str]
 ) -> dict[str, int]:
+    """Cognitive complexity plus the registry's root-cause counts."""
+    scoped = [d for d in findings if d.path in paths]
     return {
         "cognitive_complexity": sum(
             code_complexity(project.sources[module]).complexity
             for module, path in project.paths.items()
             if path in paths
         ),
-        "redundant_operations": sum(
-            d.root_cause == "R6" for d in findings if d.path in paths
-        ),
-        "architectural_violations": sum(
-            d.root_cause == "R3" for d in findings if d.path in paths
-        ),
-        "potentially_unnecessary_abstractions": sum(
-            d.root_cause == "R1" for d in findings if d.path in paths
-        ),
+        **{
+            name: sum(d.root_cause in causes for d in scoped)
+            for name, causes in METRICS.items()
+        },
     }

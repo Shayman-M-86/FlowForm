@@ -18,6 +18,7 @@ uv run --group flowcheck flowcheck diff                  # only what this change
 uv run --group flowcheck flowcheck diff --base main --format json
 uv run --group flowcheck flowcheck graph --format json   # semantic execution graph
 uv run --group flowcheck flowcheck contracts             # reviewed security models
+uv run --group flowcheck flowcheck rules                 # the rule registry as a table
 ```
 
 `diff` compares the final working tree (staged, unstaged and relevant untracked
@@ -36,6 +37,7 @@ JSON output records the provider versions used.
 
 ## Rules
 
+<!-- flowcheck:rules:start -->
 | Rule | Root cause | Detection | Severity |
 | --- | --- | --- | --- |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | Warning |
@@ -59,6 +61,12 @@ JSON output records the provider versions used.
 | `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | Warning |
 | `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | Warning |
 | `FF-S-002` | — | An inline suppression no longer matches any finding | Warning |
+<!-- flowcheck:rules:end -->
+
+Provider diagnostics keep their own identifiers:
+
+| Rule | Root cause | Detection | Severity |
+| --- | --- | --- | --- |
 | `ruff/…` | — | The repository's own Ruff selection | Error, from Ruff |
 | `ruff/TRY203`, `ruff/C4…`, `ruff/PIE…` | R8 / R7 / — | Rules flowcheck adds to the repository selection: useless re-raise, unnecessary comprehensions, misc. smells | Warning, from Ruff |
 | `pyright/…` | — | Ordinary type errors | Error, from Pyright |
@@ -110,8 +118,8 @@ models pinned by source hash (see [Guarantees and limits](#guarantees-and-limits
 Changing that code never blocks: the guarantees are withheld and a coverage note
 appears. `flowcheck contracts` shows which models changed and prints each new
 hash; after reviewing the implementation, record it in `SECURITY_CONTRACTS` in
-[framework.py](src/flowcheck/framework.py). The command exits 1 until every
-model is reviewed, so CI can surface it.
+[semantic/contracts.py](src/flowcheck/semantic/contracts.py). The command exits
+1 until every model is reviewed, so CI can surface it.
 
 ## Diagnostics and exit codes
 
@@ -192,10 +200,85 @@ A shared semantic execution layer follows the actual application factory,
 router composition, provider declarations and overrides, startup-owned instances,
 registered lifespans and explicit worker `__main__` runners. Bound arguments,
 return identities, object/container aliases, closures, awaited calls, branches
-and exception paths share one state model. The semantic rules consume those
-facts; structural rules use the AST and import graph. The
+and exception paths share one state model. The interpreter records neutral
+facts (constructions, reads, validations, retentions, route security) with their
+execution lifetime and phase; checks decide which facts are violations.
+Structural checks use the AST and import graph. The
 [semantic analysis guide](../../docs/AI%20code%20quality%20tooling/Semantic-analysis.md)
 describes the supported patterns and framework contracts.
+
+### Layout
+
+| Layer | Modules | Owns |
+| --- | --- | --- |
+| Rules | [registry.py](src/flowcheck/registry.py), [checks/](src/flowcheck/checks/) | Rule metadata and checks, one module per root cause |
+| Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, building diagnostics, rule interactions |
+| Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, boundaries and symbols; library symbol catalogs |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py) | Astroid/Grimp project model and shared syntax helpers |
+| Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
+| Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions, configuration, Ruff/Pyright, metrics, diff |
+
+The engine visits imports, functions, their calls, mounted handlers and
+semantic event groups once each, and hands every subject to the checks that
+subscribed to it. It turns each hit into a diagnostic from the rule's declared
+metadata, then applies declared interactions: a rule that `supersedes` another
+removes that rule's finding at the same line, and a primary check replaces a
+`fallback` check's identical finding (for example, semantic FF-R6-001 over the
+straight-line scan).
+
+## Adding or changing a rule
+
+1. **Vocabulary first.** If the rule needs a new symbol, layer or convention,
+   add it to [vocabulary.py](src/flowcheck/vocabulary.py) (third-party symbols)
+   or [architecture.py](src/flowcheck/architecture.py) (FlowForm layers,
+   boundaries and owned symbols). A new import boundary is only a
+   `Boundary(...)` entry; FF-R3-001 enforces it with no code change.
+2. **Declare and check.** In the `checks/` module for the root cause, declare
+   the rule once and attach one or more checks:
+
+   ```python
+   HTTP_ERROR_IN_BUSINESS = rule(
+       "FF-R3-004",
+       root_cause="R3",
+       severity="error",
+       detection="Feature business logic constructs a recognized Litestar HTTP exception",
+       message="Feature business logic constructs an HTTP error.",
+       suggestion="Raise an application error and map it centrally in api/errors.py.",
+   )
+
+
+   @HTTP_ERROR_IN_BUSINESS.check(CallSite)
+   def http_error_in_business(call, ctx):
+       if a.is_feature_business(call.module) and call.target in v.HTTP_EXCEPTIONS:
+           yield hit(call.node, f"Resolved exception: {call.target}")
+   ```
+
+   | Subject | Receives | Use for |
+   | --- | --- | --- |
+   | `ImportSite` | one resolved import statement | dependency boundaries |
+   | `FunctionSite` | each function | shape of a function body |
+   | `CallSite` | each direct call with its resolved target | forbidden calls or constructions |
+   | `Handler` | each actually mounted route with its full path and parameters | request-boundary rules |
+   | `EventKind.X` | the semantic events of kind X at one line and target, one per modeled invocation | cross-call data flow and lifetimes |
+
+   `hit(node, *evidence, message=..., suggestion=..., severity=...)` overrides
+   the declared defaults for one finding; a lower severity also lowers the
+   confidence. `ctx.project`, `ctx.arch`, `ctx.execution` and `ctx.memo(...)`
+   share facts between checks. Use `fallback=True` for a structural check that
+   only covers code the semantic model cannot reach, and `supersedes=(...)` when
+   one rule's proof makes another rule's report redundant.
+3. **Need a new semantic fact?** Add an `EventKind`, and record it from a call
+   model (`@CALLS.symbol(...)`, `@CALLS.method(...)` in
+   [semantic/libraries.py](src/flowcheck/semantic/libraries.py)) or from
+   [semantic/flowform.py](src/flowcheck/semantic/flowform.py). Record what
+   happened and in which context, never whether it is allowed.
+4. **Add a case** to [tests/rule_cases.py](tests/rule_cases.py): an incorrect
+   variant plus corrected and justified variants. Then regenerate the table
+   above with `flowcheck rules` and paste it between the markers.
+
+`tests/test_registry.py` fails when a rule lacks a check or a case, or when the
+table is out of date. Configuration, suppressions, metrics, JSON output and the
+editor integration pick up a declared rule automatically.
 
 `diff` reads immutable temporary snapshots without changing the index, branch
 or checkout, and analyses both revisions in full before selecting scope. Scope
@@ -251,9 +334,11 @@ uv run --group flowcheck python packages/flowcheck/tests/validate_semantics_live
 ```
 
 The tests copy the actual application, preserve its routing and guard
-composition, and initialize an isolated Git repository. Each scenario family
-exercises a deliberately incorrect implementation, its correction, a justified
-variant, and introduced-diagnostic reporting through Git. Further tests cover
+composition, and initialize an isolated Git repository. Every rule has a case in
+[rule_cases.py](tests/rule_cases.py): a deliberately incorrect implementation
+must introduce the finding through `flowcheck diff`, and its correction and a
+justified variant must not. [test_registry.py](tests/test_registry.py) checks
+the registry, the generated documentation and the engine's rule interactions. Further tests cover
 read invalidation, custom validators, cross-module consumers, line movement,
 existing/resolved findings, staged/unstaged/untracked/deleted/renamed files,
 ignored files, complexity deltas, analysis failures, suppressions and project

@@ -1,0 +1,174 @@
+"""The analysis engine: visit each subject once, dispatch to subscribed checks.
+
+Order of visits: imports, functions (each followed by its calls), mounted
+handlers, then semantic events grouped by kind, source line and target. The
+engine turns every ``Hit`` into a ``Diagnostic`` using the rule's declared
+metadata, then applies declared rule interactions:
+
+* ``supersedes``: a rule's finding removes findings of the superseded rules
+  reported at the same path and line.
+* ``fallback``: where a primary check reports the same finding (same
+  location, symbol, rule, source expression and severity) as a fallback
+  check, the primary report replaces it.
+"""
+
+from collections import defaultdict
+from functools import cached_property
+
+from astroid import nodes
+
+from flowcheck import registry
+from flowcheck.architecture import Architecture
+from flowcheck.model import Diagnostic, ordered
+from flowcheck.registry import Check, Hit
+from flowcheck.semantic.model import EventKind
+from flowcheck.sites import CallSite, FunctionSite, Handler, ImportSite
+
+
+class Context:
+    """Shared, lazily computed facts available to every check."""
+
+    def __init__(self, project):
+        self.project = project
+        self.arch = Architecture(project)
+        self._memo: dict = {}
+
+    @cached_property
+    def execution(self):
+        return self.project.execution()
+
+    def memo(self, key, factory):
+        """Cache a derived fact for this analysis (e.g. per function)."""
+        if key not in self._memo:
+            self._memo[key] = factory()
+        return self._memo[key]
+
+    @cached_property
+    def call_edges(self) -> dict[tuple[str, int], list]:
+        """Execution call/await edges by (path, line)."""
+        edges = defaultdict(list)
+        for edge in self.execution.edges:
+            if edge.kind in {"call", "await"}:
+                edges[(edge.source.path, edge.source.line)].append(edge)
+        return edges
+
+
+def import_sites(project):
+    for module in sorted(project.modules):
+        imports = list(
+            project.modules[module].nodes_of_class((nodes.Import, nodes.ImportFrom))
+        )
+        for imported in sorted(project.graph.find_modules_directly_imported_by(module)):
+            for detail in project.graph.get_import_details(
+                importer=module, imported=imported
+            ):
+                node = next(
+                    (item for item in imports if item.lineno == detail["line_number"]),
+                    None,
+                )
+                if node:
+                    yield ImportSite(module, imported, node)
+
+
+def handlers(project, graph):
+    for entry in graph.entries:
+        if entry.phase != "handler":
+            continue
+        function = project.functions.get(entry.symbol)
+        if function is not None:
+            yield Handler(entry, function)
+
+
+def event_groups(graph):
+    groups = defaultdict(list)
+    for event in graph.events:
+        groups[(event.kind, event.source.path, event.source.line, event.target)].append(
+            event
+        )
+    return sorted(groups.items(), key=lambda item: item[0])
+
+
+def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
+    rule = check.rule
+    node = hit.node
+    severity = hit.severity or rule.severity
+    if hit.location is not None:
+        path, line, symbol = hit.location.path, hit.location.line, hit.location.symbol
+    else:
+        module = node.root().name
+        scope = node.scope()
+        name = hit.symbol or (
+            scope.qname() if hasattr(scope, "qname") else getattr(scope, "name", "")
+        )
+        path = project.paths[module]
+        line = node.lineno or 1
+        symbol = name.removeprefix(module + ".")
+    return Diagnostic(
+        rule=rule.id,
+        root_cause=rule.root_cause,
+        path=path,
+        line=line,
+        column=(node.col_offset or 0) + 1,
+        symbol=symbol,
+        message=hit.message or rule.message,
+        evidence=hit.evidence,
+        severity=severity,
+        confidence=rule.confidence_for(severity),
+        suggestion=hit.suggestion or rule.suggestion,
+        anchor=node.as_string() if hit.anchor is None else hit.anchor,
+    )
+
+
+def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnostic]]:
+    ctx = Context(project)
+    subscribed: dict[object, list[Check]] = defaultdict(list)
+    for check in registry.checks() if checks is None else checks:
+        subscribed[check.subject].append(check)
+    reports: list[tuple[Check, Diagnostic]] = []
+
+    def dispatch(subject, *arguments):
+        for check in subscribed.get(subject, ()):
+            for hit in check.function(*arguments, ctx) or ():
+                reports.append((check, diagnostic(project, check, hit)))
+
+    if ImportSite in subscribed:
+        for site in import_sites(project):
+            dispatch(ImportSite, site)
+    if FunctionSite in subscribed or CallSite in subscribed:
+        for name, function in project.functions.items():
+            site = FunctionSite(name, function, function.root().name)
+            dispatch(FunctionSite, site)
+            if CallSite in subscribed:
+                for call in project.calls[name]:
+                    dispatch(CallSite, CallSite(call, site, project.resolve(call.func)))
+    if Handler in subscribed:
+        for handler in handlers(project, ctx.execution):
+            dispatch(Handler, handler)
+    if any(isinstance(subject, EventKind) for subject in subscribed):
+        for (kind, *_), events in event_groups(ctx.execution):
+            dispatch(kind, events)
+    return reports
+
+
+def resolve(reports: list[tuple[Check, Diagnostic]]) -> list[Diagnostic]:
+    """Apply declared rule interactions, remove duplicates and order findings."""
+    rules = registry.rules()
+    superseded: dict[str, set[tuple[str, int]]] = defaultdict(set)
+    for check, finding in reports:
+        for other in rules[finding.rule].supersedes:
+            superseded[other].add((finding.path, finding.line))
+    kept: dict[tuple, tuple[bool, Diagnostic]] = {}
+    for check, finding in reports:
+        if (finding.path, finding.line) in superseded.get(finding.rule, ()):
+            continue
+        key = (finding.line, finding.column, *finding.identity())
+        primary = not check.fallback
+        if key in kept and kept[key][0] and not primary:
+            continue
+        kept[key] = (primary, finding)
+    return ordered([finding for _, finding in kept.values()])
+
+
+def analyse(project) -> list[Diagnostic]:
+    """Every flowcheck finding for the project, before policy is applied."""
+    return resolve(run(project))

@@ -7,12 +7,16 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
 
-from flowcheck import git, policy, providers, rules
-from flowcheck.framework import contract_status
+from flowcheck import git, policy, providers, registry, rules
 from flowcheck.model import Diagnostic, ordered
 from flowcheck.project import Project
+from flowcheck.semantic.contracts import contract_status
 
-CONTRACTS_FILE = "packages/flowcheck/src/flowcheck/framework.py"
+CONTRACTS_FILE = "packages/flowcheck/src/flowcheck/semantic/contracts.py"
+TABLE_HEADER = (
+    "| Rule | Root cause | Detection | Severity |",
+    "| --- | --- | --- | --- |",
+)
 
 
 def analyse_all(
@@ -49,6 +53,12 @@ def analyse(root: Path, selected: list[str]):
 def report(
     root: Path, command: str, base: str, selected: list[str]
 ) -> tuple[dict, int]:
+    if command == "rules":
+        return {
+            "schema_version": 1,
+            "command": "rules",
+            "rules": [item.to_dict() for item in registry.rules().values()],
+        }, 0
     if command == "graph":
         return {
             "schema_version": 1,
@@ -128,6 +138,10 @@ def report(
 
 
 def display(result: dict) -> None:
+    if result["command"] == "rules":
+        for line in (*TABLE_HEADER, *registry.documentation_table()):
+            print(line)
+        return
     if result["command"] == "graph":
         for entry in result["entries"]:
             print(
@@ -185,7 +199,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Architecture-aware static analysis for FlowForm"
     )
-    parser.add_argument("command", choices=["check", "diff", "graph", "contracts"])
+    parser.add_argument(
+        "command", choices=["check", "diff", "graph", "contracts", "rules"]
+    )
     parser.add_argument(
         "--base", default="HEAD", help="Compare against this commit (diff only)"
     )

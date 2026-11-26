@@ -9,12 +9,17 @@ from textwrap import dedent
 
 from flowcheck import git
 from flowcheck.cli import report
-from test_flowcheck import CASES, REPO_SOURCE, REPOSITORY, write_variant
+from rule_cases import CASES
+from test_flowcheck import REPO_SOURCE, REPOSITORY, write_variant
+
+# Cases expressed as appended source; validate_semantics_live.py covers the
+# scenario-builder cases that edit several files.
+APPENDED = [case for case in CASES if isinstance(case.bad, str)]
 
 
 def main():
     root = REPOSITORY
-    touched = {target for _, target, *_ in CASES} | {
+    touched = {case.target for case in APPENDED} | {
         "app/core/container.py",
         "app/features/surveys/repository.py",
     }
@@ -31,14 +36,14 @@ def main():
             container.read_text()
             + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
         )
-        for rule, target, bad, good, necessary, selected in CASES:
+        for case in APPENDED:
+            rule, target, selected = case.rule, case.target, list(case.providers)
             path = root / target
             original = path.read_bytes() if path.exists() else None
             prefix = original.decode() if original is not None else ""
             for label, source in (
-                ("incorrect", bad),
-                ("corrected", good),
-                ("necessary", necessary),
+                ("incorrect", case.bad),
+                *zip(("corrected", "necessary"), case.clean),
             ):
                 write_variant(root, target, prefix, source)
                 result, _ = report(root, "diff", "HEAD", selected)

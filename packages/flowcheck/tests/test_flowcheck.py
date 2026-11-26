@@ -11,9 +11,10 @@ import pytest
 
 pytest.importorskip("flowcheck")
 
-from flowcheck import git, providers, rules  # noqa: E402
+from flowcheck import git, providers, registry, rules  # noqa: E402
 from flowcheck.cli import main, report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
+from rule_cases import CASES  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SERVICE = "app/features/surveys/service.py"
@@ -30,311 +31,6 @@ async def get_questions(session: AsyncSession, survey_id: int):
 async def get_settings(session: AsyncSession, survey_id: int):
     return await session.get(Survey, survey_id)
 """
-
-# rule, target, bad, corrected, legitimately necessary variant, providers.
-CASES = [
-    (
-        "FF-R1-001",
-        SERVICE,
-        """
-        def probe(data):
-            return process(data)
-        def process(data):
-            return execute(data)
-        def execute(data):
-            return str(data)
-    """,
-        """
-        def probe(data):
-            return str(data)
-    """,
-        """
-        def probe(data):
-            return process(data)
-        def process(data):
-            return execute(data.strip())
-        def execute(data):
-            return str(data)
-    """,
-        [],
-    ),
-    (
-        "FF-R2-001",
-        SERVICE,
-        """
-        import httpx
-        async def probe():
-            return httpx.AsyncClient()
-    """,
-        """
-        import httpx
-        async def probe(client: httpx.AsyncClient):
-            return client
-    """,
-        """
-        class RequestData:
-            pass
-        def probe():
-            return RequestData()
-    """,
-        [],
-    ),
-    (
-        "FF-R2-002",
-        SERVICE,
-        """
-        from sqlalchemy.ext.asyncio import AsyncSession
-        class ProbeService:
-            def retain(self, session: AsyncSession):
-                self.session = session
-    """,
-        """
-        from sqlalchemy.ext.asyncio import AsyncSession
-        class ProbeService:
-            def use(self, session: AsyncSession):
-                return session
-    """,
-        """
-        class ProbeService:
-            def retain(self, label: str):
-                self.label = label
-    """,
-        [],
-    ),
-    (
-        "FF-R3-001",
-        "app/capabilities/probe.py",
-        """
-        from app.api.guards.permissions import tokens
-        value = tokens.HEADER
-    """,
-        """
-        from app.models.schema.types import DatabaseId
-        value: DatabaseId = 1
-    """,
-        """
-        from app.integrations.auth0.auth0 import create_auth0_client
-        factory = create_auth0_client
-    """,
-        [],
-    ),
-    (
-        "FF-R3-002",
-        SERVICE,
-        """
-        from app.api.guards.permissions import tokens
-        def probe(token, secret):
-            return tokens.read(token, secret)
-    """,
-        """
-        def probe(grant):
-            return grant.user_id
-    """,
-        """
-        from app.api.guards.permissions.tokens import Grant
-        def probe(grant: Grant):
-            return grant.permissions
-    """,
-        [],
-    ),
-    (
-        "FF-R3-003",
-        "app/features/surveys/repository.py",
-        """
-        async def probe(session: AsyncSession):
-            await session.commit()
-    """,
-        """
-        async def probe(session: AsyncSession):
-            await session.flush()
-    """,
-        """
-        class Message:
-            def commit(self):
-                return None
-        def probe(message: Message):
-            message.commit()
-    """,
-        [],
-    ),
-    (
-        "FF-R3-004",
-        SERVICE,
-        """
-        from litestar.exceptions import HTTPException
-        def probe():
-            raise HTTPException(status_code=400)
-    """,
-        """
-        from app.core.errors import AppError
-        def probe():
-            raise AppError()
-    """,
-        """
-        class HTTPException(Exception):
-            pass
-        def probe():
-            raise HTTPException()
-    """,
-        [],
-    ),
-    (
-        "FF-R4-001",
-        SERVICE,
-        """
-        from app.features.surveys import repository
-        async def normalize_probe(session, survey_id):
-            unused = await repository.get(session, survey_id)
-            return str(survey_id).strip()
-    """,
-        """
-        def normalize_probe(value):
-            return value.strip()
-    """,
-        """
-        from app.features.surveys import repository
-        async def normalize_probe(session, survey_id):
-            survey = await repository.get(session, survey_id)
-            return survey.title.strip()
-    """,
-        [],
-    ),
-    (
-        "FF-R5-001",
-        SERVICE,
-        """
-        def probe(raw):
-            data = SurveyRead.model_validate(raw)
-            return SurveyRead.model_validate(data)
-    """,
-        """
-        def probe(raw):
-            return SurveyRead.model_validate(raw)
-    """,
-        """
-        def probe(raw):
-            data = SurveyRead.model_validate(raw)
-            data.id = 2
-            return SurveyRead.model_validate(data)
-    """,
-        [],
-    ),
-    (
-        "FF-R6-001",
-        SERVICE,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            first = await repository.get(session, survey_id)
-            second = await repository.get(session, survey_id)
-            return first, second
-    """,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            first = await repository.get(session, survey_id)
-            return first, first
-    """,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            first = await repository.get(session, survey_id)
-            await session.refresh(first)
-            second = await repository.get(session, survey_id)
-            return first, second
-    """,
-        [],
-    ),
-    (
-        "FF-R7-001",
-        SERVICE,
-        """
-        def probe(raw):
-            data = SurveyRead.model_validate(raw)
-            return SurveyRead(**data.model_dump())
-    """,
-        """
-        def probe(raw):
-            return SurveyRead.model_validate(raw)
-    """,
-        """
-        def probe(raw):
-            data = SurveyRead.model_validate(raw)
-            return SurveyRead(**data.model_dump(exclude_none=True))
-    """,
-        [],
-    ),
-    (
-        "ruff/TRY203",
-        SERVICE,
-        """
-        def probe(value):
-            try:
-                return int(value)
-            except Exception:
-                raise
-    """,
-        """
-        def probe(value):
-            return int(value)
-    """,
-        """
-        def probe(value):
-            try:
-                return int(value)
-            except ValueError as exc:
-                raise RuntimeError("invalid value") from exc
-    """,
-        ["ruff"],
-    ),
-    (
-        "FF-R9-001",
-        SERVICE,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            survey = await repository.get(session, survey_id)
-            questions = await repository.get_questions(session, survey_id)
-            settings = await repository.get_settings(session, survey_id)
-            return survey, questions, settings
-    """,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            return await repository.get(session, survey_id)
-    """,
-        """
-        from app.features.surveys import repository
-        async def probe(session, survey_id):
-            survey = await repository.get(session, survey_id)
-            questions = await repository.get_questions(session, survey.id)
-            settings = await repository.get_settings(session, survey.id)
-            return survey, questions, settings
-    """,
-        [],
-    ),
-    (
-        "pyright/reportUnnecessaryIsInstance",
-        SERVICE,
-        """
-        def probe(data: SurveyRead):
-            if not isinstance(data.id, int):
-                raise TypeError("invalid id")
-            return data
-    """,
-        """
-        def probe(data: SurveyRead):
-            return data
-    """,
-        """
-        def probe(value: object):
-            if not isinstance(value, int):
-                raise TypeError("invalid id")
-            return value
-    """,
-        ["pyright"],
-    ),
-]
 
 
 @pytest.fixture
@@ -373,51 +69,64 @@ def write_variant(root, target, original, source):
     path.write_text(original + "\n" + dedent(source))
 
 
-@pytest.mark.parametrize(
-    "rule,target,bad,good,necessary,selected", CASES, ids=[case[0] for case in CASES]
-)
-def test_four_configurations(app_copy, rule, target, bad, good, necessary, selected):
-    path = app_copy / target
-    original = path.read_text() if path.exists() else ""
-    write_variant(app_copy, target, original, bad)
-    result, code = report(app_copy, "diff", "HEAD", selected)
+def apply_variant(root, target, variant):
+    if callable(variant):
+        variant(root)
+    else:
+        path = root / target
+        write_variant(root, target, path.read_text() if path.exists() else "", variant)
+
+
+def reset(root):
+    git.git(root, "checkout", "-q", "--", ".")
+    git.git(root, "clean", "-fdq")
+
+
+def expected_root_cause(rule):
+    if rule == "ruff/TRY203":
+        return "R8"
+    if rule.startswith("pyright/"):
+        return "R5"
+    return registry.rules()[rule].root_cause
+
+
+@pytest.mark.parametrize("case", CASES, ids=[case.rule for case in CASES])
+def test_four_configurations(app_copy, case):
+    """The incorrect variant introduces the finding; corrections do not."""
+    path = app_copy / case.target
+    original_lines = len(path.read_text().splitlines()) if path.exists() else 0
+    apply_variant(app_copy, case.target, case.bad)
+    result, code = report(app_copy, "diff", "HEAD", list(case.providers))
     introduced = [
         finding
         for finding in result["diagnostics"]["introduced"]
-        if finding["rule"] == rule
+        if finding["rule"] == case.rule
     ]
     assert introduced, result
-    assert introduced[0]["path"] == target
-    assert introduced[0]["line"] > len(original.splitlines())
+    assert introduced[0]["path"] == case.target
+    if isinstance(case.bad, str):
+        assert introduced[0]["line"] > original_lines
     assert introduced[0]["evidence"] and introduced[0]["suggestion"]
-    assert introduced[0]["root_cause"] == (
-        "R8"
-        if rule == "ruff/TRY203"
-        else "R5"
-        if rule.startswith("pyright/")
-        else rule.split("-")[1]
-    )
+    assert introduced[0]["root_cause"] == expected_root_cause(case.rule)
     assert code == int(
         any(f["severity"] == "error" for f in result["diagnostics"]["introduced"])
     )
-    for variant in (good, necessary):
-        write_variant(app_copy, target, original, variant)
-        project = Project(app_copy)
-        findings = rules.analyse(project)
-        for provider in selected:
-            findings.extend(
-                providers.lint(project)
-                if provider == "ruff"
-                else providers.types(project)
-            )
-        assert not [finding for finding in findings if finding.rule == rule], findings
+    for variant in case.clean:
+        reset(app_copy)
+        apply_variant(app_copy, case.target, variant)
+        result, _ = report(app_copy, "diff", "HEAD", list(case.providers))
+        assert not [
+            finding
+            for finding in result["diagnostics"]["introduced"]
+            if finding["rule"] == case.rule
+        ], result
 
 
 def test_existing_resolved_line_shifts_and_new_copies(app_copy):
     case = CASES[1]
     path = app_copy / SERVICE
     original = path.read_text()
-    write_variant(app_copy, SERVICE, original, case[2])
+    write_variant(app_copy, SERVICE, original, case.bad)
     git.git(app_copy, "add", "app")
     git.git(
         app_copy,
@@ -432,12 +141,12 @@ def test_existing_resolved_line_shifts_and_new_copies(app_copy):
     path.write_text("\n\n# line shift\n" + path.read_text())
     result, code = report(app_copy, "diff", "HEAD", [])
     assert code == 0
-    assert any(f["rule"] == case[0] for f in result["diagnostics"]["existing"])
+    assert any(f["rule"] == case.rule for f in result["diagnostics"]["existing"])
     assert not result["diagnostics"]["introduced"]
-    write_variant(app_copy, SERVICE, original, case[3])
+    write_variant(app_copy, SERVICE, original, case.clean[0])
     result, code = report(app_copy, "diff", "HEAD", [])
     assert code == 0
-    assert any(f["rule"] == case[0] for f in result["diagnostics"]["resolved"])
+    assert any(f["rule"] == case.rule for f in result["diagnostics"]["resolved"])
 
 
 def test_cross_module_delegation_and_affected_consumers(app_copy):
@@ -660,9 +369,9 @@ def test_duplicate_findings_are_matched_as_multisets(app_copy):
     case = CASES[1]
     path = app_copy / SERVICE
     original = path.read_text()
-    write_variant(app_copy, SERVICE, original, case[2])
+    write_variant(app_copy, SERVICE, original, case.bad)
     before = rules.analyse(Project(app_copy))
-    finding = next(d for d in before if d.rule == case[0])
+    finding = next(d for d in before if d.rule == case.rule)
     compared = git.compare([finding], [finding, finding])
     assert len(compared["existing"]) == 1 and len(compared["introduced"]) == 1
     promoted = git.compare([replace(finding, severity="warning")], [finding])

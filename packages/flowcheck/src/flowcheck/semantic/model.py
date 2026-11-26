@@ -1,6 +1,12 @@
-"""Facts shared by FlowForm execution discovery and semantic rule consumers."""
+"""Facts shared by FlowForm execution discovery and semantic rule consumers.
+
+The interpreter records *facts* -- what was constructed, read, validated or
+retained, in which execution context. It never decides that something is a
+violation; checks subscribe to an ``EventKind`` and apply rule policy.
+"""
 
 from dataclasses import asdict, dataclass, field, replace
+from enum import StrEnum
 
 from astroid import nodes
 
@@ -142,9 +148,34 @@ class Edge:
     phase: str = "unknown"
 
 
+class EventKind(StrEnum):
+    """Every fact the interpreter records; checks subscribe to these."""
+
+    # A modeled shared dependency (infrastructure client, engine, cache, or an
+    # application class core/ constructs) is constructed in some context.
+    CONSTRUCTION = "construction"
+    # A repository read; ``previous`` is an equivalent read still available.
+    READ = "read"
+    WRITE = "write"
+    # A direct AsyncSession operation.
+    DATABASE = "database"
+    # Pydantic model_validate on a model type; inputs[0] is the argument.
+    VALIDATION = "validation"
+    DUMP = "dump"
+    # An application-owned object retains an execution-scoped value.
+    RETENTION = "retention"
+    # A cached dependency provider retains its returned object graph.
+    CACHED_REQUEST = "cached_request"
+    # A mounted route's declared permission and attached guards.
+    ROUTE_SECURITY = "route_security"
+    # A core permission lookup; ``detail`` holds the evidence of an already
+    # established authorization for the same subject and resource, if any.
+    PERMISSION_LOOKUP = "permission_lookup"
+
+
 @dataclass(frozen=True)
 class Event:
-    kind: str
+    kind: EventKind
     node: nodes.NodeNG
     source: Source
     target: str
@@ -154,6 +185,8 @@ class Event:
     owner: Facts = Facts()
     previous: Read | None = None
     detail: str = ""
+    lifetime: str = "unknown"
+    phase: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -196,10 +229,12 @@ class ExecutionGraph:
             "edges": [asdict(item) for item in self.edges],
             "operations": [
                 {
-                    "kind": item.kind,
+                    "kind": str(item.kind),
                     "source": asdict(item.source),
                     "target": item.target,
                     "context": item.context,
+                    "lifetime": item.lifetime,
+                    "phase": item.phase,
                     "inputs": [asdict(fact) for fact in item.inputs],
                     "owner": asdict(item.owner),
                     "trace": item.trace,

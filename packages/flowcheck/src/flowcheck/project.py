@@ -10,23 +10,9 @@ import astroid
 import grimp
 from astroid import nodes
 
-FUNCTION = (nodes.FunctionDef, nodes.AsyncFunctionDef)
-ASYNC_SESSIONS = frozenset(
-    {
-        "sqlalchemy.ext.asyncio.AsyncSession",
-        "sqlalchemy.ext.asyncio.session.AsyncSession",
-    }
-)
-MODELS = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
-VALUE_TYPES = MODELS | {
-    "builtins.BaseException",
-    "builtins.Exception",
-    "enum.Enum",
-    "enum.IntEnum",
-    "enum.StrEnum",
-    "enum.Flag",
-    "enum.IntFlag",
-}
+from flowcheck import architecture as a
+from flowcheck import vocabulary as v
+from flowcheck.syntax import FUNCTION, parameters
 
 
 @contextmanager
@@ -93,7 +79,7 @@ class Project:
 
     def execution(self):
         if self._execution is None:
-            from flowcheck.execution import build_execution
+            from flowcheck.semantic.execution import build_execution
 
             self._execution = build_execution(self)
         return self._execution
@@ -209,11 +195,11 @@ class Project:
         return self._ancestors[qualified]
 
     def is_model(self, qualified: str) -> bool:
-        return bool(self.ancestors(qualified) & MODELS)
+        return bool(self.ancestors(qualified) & v.MODELS)
 
     def is_value_type(self, qualified: str) -> bool:
         """Models, errors and enums are data, never startup-owned dependencies."""
-        return bool(self.ancestors(qualified) & VALUE_TYPES)
+        return bool(self.ancestors(qualified) & v.VALUE_TYPES)
 
     def has_custom_validation(self, qualified: str, seen=frozenset()) -> bool:
         cls = self.classes.get(qualified)
@@ -231,10 +217,7 @@ class Project:
                         if isinstance(decorator, nodes.Call)
                         else decorator
                     )
-                    if self.resolve(target) in {
-                        "pydantic.field_validator",
-                        "pydantic.model_validator",
-                    }:
+                    if self.resolve(target) in v.PYDANTIC_VALIDATORS:
                         return True
         return any(
             self.has_custom_validation(self.resolve(base), seen | {qualified})
@@ -245,32 +228,24 @@ class Project:
         return expected in self.ancestors(actual)
 
     def operation(self, call) -> str | None:
+        """'database' or 'external' when a call performs I/O, else None."""
         target = self.resolve(call.func)
-        parts = target.split(".")
-        if target.startswith("app.") and any(
-            part in {"repository", "repositories"} for part in parts[:-1]
-        ):
+        if a.is_repository_symbol(target):
             return "database"
-        if target.startswith("app.integrations."):
+        if a.is_integration(target):
             return "external"
         if isinstance(call.func, nodes.Attribute):
             receiver = call.func.expr
             if isinstance(receiver, nodes.Name):
                 function = call.scope()
                 if isinstance(function, FUNCTION):
-                    arguments = function.args.arguments
-                    annotations = [
-                        *function.args.posonlyargs_annotations,
-                        *function.args.annotations,
-                        *function.args.kwonlyargs_annotations,
-                    ]
-                    for argument, annotation in zip(arguments, annotations):
+                    for argument, annotation in parameters(function):
                         if argument.name != receiver.name or annotation is None:
                             continue
                         typ = self.resolve(annotation)
-                        if typ in ASYNC_SESSIONS:
+                        if typ in v.ASYNC_SESSIONS:
                             return "database"
-                        if typ in {"httpx.AsyncClient", "httpx.Client"}:
+                        if typ in v.HTTP_CLIENTS:
                             return "external"
         return None
 

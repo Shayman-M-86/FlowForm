@@ -14,10 +14,32 @@ import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from flowcheck.model import RULES, Diagnostic
+from flowcheck import registry
+from flowcheck.model import Diagnostic
 
 SUPPRESSION = re.compile(r"#\s*flowcheck:\s*ignore\[([^\]]*)\](.*)$")
 PROVIDER_PREFIXES = ("ruff/", "pyright/")
+
+UNJUSTIFIED = registry.rule(
+    "FF-S-001",
+    root_cause=None,
+    severity="warning",
+    confidence="confirmed",
+    kind="policy",
+    detection="An inline suppression has no reason or names an unknown rule; it is not applied",
+    message="Suppression has no justification and is not applied.",
+    suggestion="Add the reason after the rule list, e.g. `# flowcheck: ignore[FF-R3-001] reason`.",
+)
+STALE = registry.rule(
+    "FF-S-002",
+    root_cause=None,
+    severity="warning",
+    confidence="confirmed",
+    kind="policy",
+    detection="An inline suppression no longer matches any finding",
+    message="Suppression no longer matches a finding.",
+    suggestion="Remove the stale suppression so it cannot hide a future regression.",
+)
 
 
 @dataclass(frozen=True)
@@ -35,7 +57,7 @@ class Suppression:
 
 
 def known(rule: str) -> bool:
-    return rule in RULES or rule.startswith(PROVIDER_PREFIXES)
+    return rule in registry.suppressible() or rule.startswith(PROVIDER_PREFIXES)
 
 
 def load(root: Path) -> Policy:
@@ -79,19 +101,19 @@ def suppressions(path: str, source: str) -> list[Suppression]:
     return found
 
 
-def diagnostic(item: Suppression, rule: str, message: str, suggestion: str):
+def diagnostic(item: Suppression, rule, message=None, suggestion=None):
     return Diagnostic(
-        rule=rule,
-        root_cause=None,
+        rule=rule.id,
+        root_cause=rule.root_cause,
         path=item.path,
         line=item.line,
         column=1,
         symbol="<suppression>",
-        message=message,
+        message=message or rule.message,
         evidence=(f"flowcheck: ignore[{', '.join(item.rules)}] {item.reason}".strip(),),
-        severity="warning",
-        confidence="confirmed",
-        suggestion=suggestion,
+        severity=rule.severity,
+        confidence=rule.confidence_for(rule.severity),
+        suggestion=suggestion or rule.suggestion,
         anchor=",".join(item.rules),
     )
 
@@ -114,19 +136,12 @@ def apply(
             continue
         for item in suppressions(project.paths[module], source):
             if not item.reason:
-                notes.append(
-                    diagnostic(
-                        item,
-                        "FF-S-001",
-                        "Suppression has no justification and is not applied.",
-                        "Add the reason after the rule list, e.g. `# flowcheck: ignore[FF-R3-001] reason`.",
-                    )
-                )
+                notes.append(diagnostic(item, UNJUSTIFIED))
             elif unknown := [rule for rule in item.rules if not known(rule)]:
                 notes.append(
                     diagnostic(
                         item,
-                        "FF-S-001",
+                        UNJUSTIFIED,
                         f"Suppression names unknown rules {unknown} and is not applied.",
                         "Use the exact rule id reported by flowcheck.",
                     )
@@ -159,9 +174,8 @@ def apply(
                 notes.append(
                     diagnostic(
                         item,
-                        "FF-S-002",
+                        STALE,
                         f"Suppression no longer matches a finding: {', '.join(stale)}.",
-                        "Remove the stale suppression so it cannot hide a future regression.",
                     )
                 )
     return [*remaining, *notes], suppressed

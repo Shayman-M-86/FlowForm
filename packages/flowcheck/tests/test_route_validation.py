@@ -1,7 +1,5 @@
 """Mounted routes must not translate input guards into generic server errors."""
 
-from textwrap import dedent, indent
-
 import pytest
 
 pytest.importorskip("flowcheck")
@@ -10,32 +8,11 @@ from flowcheck import git  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
+from support import validation_route as route  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 ROUTES = "app/features/surveys/routes.py"
 RULE = "FF-R3-005"
-
-
-def route(
-    root,
-    body,
-    parameters="project_id: PathDatabaseId, survey_id: PathDatabaseId",
-    extra="",
-):
-    source = dedent("""
-        from litestar import Router, Request, get
-        from litestar.params import FromPath, FromQuery, FromHeader, FromCookie
-        from litestar.exceptions import ValidationException, NotFoundException
-        from app.models.schema.types import PathDatabaseId
-        from app.features.surveys.schemas import SurveyRead
-        from app.features.health.errors import DatabaseUnavailableError
-    """)
-    source += dedent(extra) + "\n"
-    source += '@get("/{survey_id:int}")\n'
-    source += f"async def example({parameters}) -> dict:\n"
-    source += indent(dedent(body).strip() + "\n", "    ")
-    source += '\nrouter = Router("/projects/{project_id:int}/surveys", route_handlers=[example])\n'
-    (root / ROUTES).write_text(source)
 
 
 def findings(root):
