@@ -1,5 +1,6 @@
 const { pythonPath, runFlowcheck } = require('./runner');
 const { diagnosticEntries, isInput } = require('./diagnostics');
+const { suppressionFixes } = require('./suppressions');
 
 function createExtension(vscode, context, run = runFlowcheck) {
   const output = vscode.window.createOutputChannel('Flowcheck');
@@ -110,7 +111,43 @@ function createExtension(vscode, context, run = runFlowcheck) {
     });
   }
 
+  // Quick fixes: suppress a finding with a justified flowcheck comment.
+  const suppressionActions = {
+    provideCodeActions(document, _range, codeActionContext) {
+      const actions = [];
+      const seen = new Set();
+      for (const diagnostic of codeActionContext.diagnostics) {
+        if (diagnostic.source !== 'Flowcheck') continue;
+        for (const fix of suppressionFixes(document, diagnostic)) {
+          if (seen.has(fix.title)) continue;
+          seen.add(fix.title);
+          const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+          action.diagnostics = [diagnostic];
+          if (fix.kind === 'insert') {
+            action.edit = new vscode.WorkspaceEdit();
+            action.edit.insert(document.uri, new vscode.Position(fix.line, fix.character), fix.text);
+          } else {
+            action.command = { title: fix.title, command: 'flowcheck.insertSuppression',
+              arguments: [document.uri, fix.line, fix.character, fix.prefix, fix.suffix] };
+          }
+          actions.push(action);
+        }
+      }
+      return actions;
+    },
+  };
+
+  async function insertSuppression(uri, line, character, prefix, suffix) {
+    const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    // The reason is required, so it is a selected placeholder to type over.
+    const snippet = new vscode.SnippetString().appendText(prefix).appendPlaceholder('reason').appendText(suffix);
+    return editor.insertSnippet(snippet, new vscode.Position(line, character));
+  }
+
   context.subscriptions.push(output, diagnostics,
+    vscode.languages.registerCodeActionsProvider({ language: 'python', scheme: 'file' }, suppressionActions,
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
+    vscode.commands.registerCommand('flowcheck.insertSuppression', insertSuppression),
     vscode.commands.registerCommand('flowcheck.checkWorkspace', checkWorkspace),
     vscode.commands.registerCommand('flowcheck.showOutput', () => output.show()),
     vscode.commands.registerCommand('flowcheck.clearDiagnostics', () => {

@@ -237,9 +237,14 @@ def test_namespace_imports_and_boundary_contract(app_copy):
             "app.api.middleware.authentication"
         )
     )
-    # Real route delegates normally; Grant and verified JWT sub checks stay valid.
+    # Real route delegates normally; Grant and verified JWT sub checks stay valid:
+    # no lifecycle, validation or route-boundary findings. (Other rules, such as
+    # unused code, legitimately report this fixture's own helpers.)
     findings = rules.analyse(project)
-    assert findings == []
+    boundary_rules = {"FF-R3-002", "FF-R3-003", "FF-R3-004", "FF-R3-005"}
+    assert [
+        f for f in findings if f.root_cause in {"R2", "R5"} or f.rule in boundary_rules
+    ] == []
     routes = (app_copy / "app/features/surveys/routes.py").read_text()
     assert "guards=[require_permission]" in routes
     assert "route_handlers=[get_survey]" in routes

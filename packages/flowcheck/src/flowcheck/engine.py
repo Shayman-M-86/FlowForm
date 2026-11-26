@@ -1,7 +1,8 @@
 """The analysis engine: visit each subject once, dispatch to subscribed checks.
 
-Order of visits: imports, functions (each followed by its calls), mounted
-handlers, then semantic events grouped by kind, source line and target. The
+Order of visits: modules, imports, functions (each followed by its calls),
+mounted handlers, then semantic events grouped by kind, source line and
+target. A rule's checks only see subjects in files its ``paths`` select. The
 engine turns every ``Hit`` into a ``Diagnostic`` using the rule's declared
 metadata, then applies declared rule interactions:
 
@@ -15,15 +16,23 @@ metadata, then applies declared rule interactions:
 from collections import defaultdict
 from functools import cached_property
 
-from astroid import nodes
-
+from flowcheck import architecture as a
 from flowcheck import registry
 from flowcheck.architecture import Architecture
+from flowcheck.effects import Effects
 from flowcheck.graphs import Graphs
 from flowcheck.model import Diagnostic, ordered
 from flowcheck.registry import Check, Hit
 from flowcheck.semantic.model import EventKind
-from flowcheck.sites import CallSite, FunctionSite, Handler, ImportSite
+from flowcheck.sites import (
+    CallSite,
+    FunctionSite,
+    Handler,
+    ImportSite,
+    ModuleSite,
+    ProjectSite,
+    import_sites,
+)
 
 
 class Context:
@@ -37,6 +46,11 @@ class Context:
     @cached_property
     def execution(self):
         return self.project.execution()
+
+    @cached_property
+    def effects(self):
+        """Which functions are provably free of side effects (see effects.py)."""
+        return Effects(self.project)
 
     @cached_property
     def graph(self):
@@ -64,23 +78,6 @@ class Context:
         return edges
 
 
-def import_sites(project):
-    for module in sorted(project.modules):
-        imports = list(
-            project.modules[module].nodes_of_class((nodes.Import, nodes.ImportFrom))
-        )
-        for imported in sorted(project.graph.find_modules_directly_imported_by(module)):
-            for detail in project.graph.get_import_details(
-                importer=module, imported=imported
-            ):
-                node = next(
-                    (item for item in imports if item.lineno == detail["line_number"]),
-                    None,
-                )
-                if node:
-                    yield ImportSite(module, imported, node)
-
-
 def handlers(project, graph):
     for entry in graph.entries:
         if entry.phase != "handler":
@@ -97,6 +94,19 @@ def event_groups(graph):
             event
         )
     return sorted(groups.items(), key=lambda item: item[0])
+
+
+def located(project, item) -> str:
+    """The repository-relative file a subject is in."""
+    if isinstance(item, list):  # a group of semantic events
+        return item[0].source.path if item else ""
+    if isinstance(item, ModuleSite):
+        return item.path
+    if isinstance(item, ProjectSite):
+        return ""
+    if isinstance(item, Handler):
+        return project.paths.get(item.function.root().name, "")
+    return project.paths.get(getattr(item, "module", ""), "")
 
 
 def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
@@ -137,12 +147,34 @@ def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnos
     for check in registry.checks() if checks is None else checks:
         subscribed[check.subject].append(check)
     reports: list[tuple[Check, Diagnostic]] = []
+    in_scope: dict[tuple[str, str], bool] = {}
+
+    def applies(check: Check, item) -> bool:
+        """Whether the subject's file is within the rule's declared paths."""
+        patterns = check.rule.paths
+        if not patterns:
+            return True
+        path = located(project, item)
+        key = (check.rule.id, path)
+        if key not in in_scope:
+            in_scope[key] = bool(path) and a.matches(path, patterns)
+        return in_scope[key]
 
     def dispatch(subject, *arguments):
         for check in subscribed.get(subject, ()):
+            if not applies(check, arguments[0]):
+                continue
             for hit in check.function(*arguments, ctx) or ():
                 reports.append((check, diagnostic(project, check, hit)))
 
+    if ProjectSite in subscribed:
+        dispatch(ProjectSite, ProjectSite(project))
+    if ModuleSite in subscribed:
+        for module in sorted(project.modules):
+            dispatch(
+                ModuleSite,
+                ModuleSite(module, project.paths[module], project.modules[module]),
+            )
     if ImportSite in subscribed:
         for site in import_sites(project):
             dispatch(ImportSite, site)

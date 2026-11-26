@@ -59,7 +59,10 @@ flowcheck = [
 
 [tool.ruff.lint]
 # S: security checks (Bandit's rules, run by Ruff).
-select = ["E4", "E7", "E9", "F", "I", "S"]
+# PLC0415: imports belong at the top of a module. A genuine exception (special
+# runtime configuration) needs `# noqa: PLC0415` with the reason.
+# B018: an expression statement that does nothing (almost always a mistake).
+select = ["E4", "E7", "E9", "F", "I", "S", "PLC0415", "B018"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, and use fixed fake secrets.

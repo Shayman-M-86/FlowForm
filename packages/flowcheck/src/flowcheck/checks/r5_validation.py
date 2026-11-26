@@ -1,5 +1,6 @@
 """R5: redundant validation and authorization, and missing boundary guarantees."""
 
+from flowcheck import architecture as a
 from flowcheck import vocabulary as v
 from flowcheck.checks.support import event_hit
 from flowcheck.parameters import annotation
@@ -43,6 +44,7 @@ PATH_ANNOTATION = rule(
     "FF-R5-005",
     root_cause="R5",
     severity="error",
+    paths=a.patterns("routes"),
     detection="A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation",
     message="Path parameter requires an effective Litestar path annotation.",
     suggestion="Use FromPath[T], Annotated[T, PathParameter(...)], or an assignment alias such as PathDatabaseId = Annotated[DatabaseId, PathParameter(gt=0)].",

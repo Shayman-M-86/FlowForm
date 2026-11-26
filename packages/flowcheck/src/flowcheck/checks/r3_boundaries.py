@@ -1,27 +1,22 @@
-"""R3: execution-boundary and responsibility violations."""
+"""R3: execution-boundary and responsibility violations.
+
+Structural rules (who may import what, cycles, shape) are declared in
+``architecture.toml``; this module holds the R3 rules that need code."""
 
 from astroid import nodes
 
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
-from flowcheck.graphs import type_checking_only
 from flowcheck.parameters import annotation
 from flowcheck.registry import Location, hit, rule
-from flowcheck.sites import CallSite, Handler, ImportSite
+from flowcheck.sites import CallSite, Handler
 from flowcheck.syntax import FUNCTION, definition
 
-BOUNDARY_IMPORT = rule(
-    "FF-R3-001",
-    root_cause="R3",
-    severity="error",
-    detection="Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/workers/HTTP mechanisms",
-    message="Dependency crosses an execution boundary.",
-    suggestion="Keep execution-specific wiring in api/ or workers/; extract only shared functionality.",
-)
 PERMISSION_IN_BUSINESS = rule(
     "FF-R3-002",
     root_cause="R3",
     severity="error",
+    paths=a.feature_business_paths(),
     detection="Feature business logic calls permission resolution or verification in the existing API permission modules",
     message="Permission resolution or verification occurs in feature business logic.",
     suggestion="Perform the check in the attached permission guard and pass the required context.",
@@ -38,67 +33,27 @@ HTTP_ERROR_IN_BUSINESS = rule(
     "FF-R3-004",
     root_cause="R3",
     severity="error",
+    paths=a.feature_business_paths(),
     detection="Feature business logic constructs a recognized Litestar HTTP exception",
     message="Feature business logic constructs an HTTP error.",
-    suggestion="Raise an application error and map it centrally in api/errors.py.",
+    suggestion="Raise a subclass of an error category in app/core/errors.py (NotFoundError, ConflictError, RejectedError, UnavailableError); app/api/errors.py turns it into the response.",
 )
 MANUAL_ROUTE_VALIDATION = rule(
     "FF-R3-005",
     root_cause="R3",
     severity="error",
+    paths=a.patterns("routes"),
     detection="A mounted route guards request input and explicitly raises a generic built-in exception",
     message="Route performs manual request validation by raising a generic exception; a generic exception can surface as HTTP 500.",
-    suggestion="Use Litestar parameter constraints or request-schema validators for input validation. Put business checks in the service and raise an application error with a central HTTP mapping.",
+    suggestion="Use Litestar parameter constraints or request-schema validators for input validation. Put business checks in the service and raise a subclass of an error category from app/core/errors.py (for example RejectedError).",
 )
-
-IMPORT_CYCLE = rule(
-    "FF-R3-006",
-    root_cause="R3",
-    severity="warning",
-    detection="Runtime imports form a cycle between two features, or between modules",
-    message="Runtime imports form a cycle.",
-    suggestion="Break the cycle: move what both sides need into a shared model or capability, or invert one dependency. TYPE_CHECKING imports do not count.",
-)
-
-
-@BOUNDARY_IMPORT.check(ImportSite)
-def boundary_import(site, ctx):
-    boundary = a.boundary(site.module)
-    if boundary and any(a.inside(site.imported, layer) for layer in boundary.forbids):
-        yield hit(
-            site.node, f"{site.module} imports {site.imported}", symbol="<module>"
-        )
-
-
-@IMPORT_CYCLE.check(ImportSite)
-def import_cycle(site, ctx):
-    graphs = ctx.graph
-    if type_checking_only(site.node):
-        return
-    source, target = a.feature_of(site.module), a.feature_of(site.imported)
-    if source and target and source < target:
-        cycle = graphs.cycle(graphs.features, source, target)
-        if cycle:
-            yield hit(
-                site.node,
-                "Features depend on each other: " + " -> ".join(cycle),
-                f"{site.module} imports {site.imported}",
-                message="Two features import each other.",
-                symbol="<module>",
-            )
-            return
-    # One report per module cycle: at the imports of its first module.
-    component = graphs.module_cycle(site.module)
-    if site.imported in component and site.module == min(component):
-        cycle = graphs.cycle(graphs.imports, site.module, site.imported)
-        yield hit(site.node, "Import cycle: " + " -> ".join(cycle), symbol="<module>")
 
 
 @PERMISSION_IN_BUSINESS.check(CallSite)
 def permission_in_business(call, ctx):
     # Grant data and permission constants are ordinary typed inputs; only calls
     # performing permission resolution or verification count.
-    if a.is_feature_business(call.module) and a.is_permission_operation(call.target):
+    if a.is_permission_operation(call.target):
         yield hit(
             call.node,
             f"Call resolves to {call.target}",
@@ -120,7 +75,7 @@ def repository_commit(call, ctx):
 
 @HTTP_ERROR_IN_BUSINESS.check(CallSite)
 def http_error_in_business(call, ctx):
-    if a.is_feature_business(call.module) and call.target in v.HTTP_EXCEPTIONS:
+    if call.target in v.HTTP_EXCEPTIONS:
         yield hit(call.node, f"Resolved exception: {call.target}")
 
 

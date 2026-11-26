@@ -28,7 +28,7 @@ function report(overrides = {}) {
 }
 
 function harness(root) {
-  const h = { commands: new Map(), items: new Map(), documents: new Map(), errors: [], infos: [], logs: [], watchers: [], progress: [] };
+  const h = { commands: new Map(), items: new Map(), documents: new Map(), errors: [], infos: [], logs: [], watchers: [], progress: [], snippets: [] };
   const edits = event(), folders = event(), config = event();
   h.edits = edits;
   h.config = config;
@@ -42,6 +42,17 @@ function harness(root) {
   class Diagnostic {
     constructor(range, message, severity) { Object.assign(this, { range, message, severity }); }
   }
+  class Position { constructor(line, character) { Object.assign(this, { line, character }); } }
+  class CodeAction { constructor(title, kind) { Object.assign(this, { title, kind }); } }
+  class WorkspaceEdit {
+    constructor() { this.inserts = []; }
+    insert(uri, position, text) { this.inserts.push({ uri, position, text }); }
+  }
+  class SnippetString {
+    constructor() { this.value = ''; }
+    appendText(text) { this.value += text.replace(/[$}\\]/g, '\\$&'); return this; }
+    appendPlaceholder(text) { this.value += `\${1:${text}}`; return this; }
+  }
   function document(uri) {
     if (!h.documents.has(uri.fsPath)) {
       const text = fs.readFileSync(uri.fsPath, 'utf8');
@@ -53,11 +64,14 @@ function harness(root) {
     return h.documents.get(uri.fsPath);
   }
   h.vscode = {
-    Range, Diagnostic, DiagnosticSeverity: { Error: 0, Warning: 1 },
+    Range, Diagnostic, Position, CodeAction, WorkspaceEdit, SnippetString,
+    DiagnosticSeverity: { Error: 0, Warning: 1 }, CodeActionKind: { QuickFix: 'quickfix' },
     ProgressLocation: { Notification: 15 },
     RelativePattern: class { constructor(base, pattern) { Object.assign(this, { base, pattern }); } },
     Uri: { file: fsPath => ({ fsPath, scheme: 'file' }) },
-    languages: { createDiagnosticCollection: () => ({
+    languages: {
+      registerCodeActionsProvider: (selector, provider) => { h.codeActions = provider; return { dispose }; },
+      createDiagnosticCollection: () => ({
       set: (uri, items) => h.items.set(uri.fsPath, items), delete: uri => h.items.delete(uri.fsPath),
       clear: () => h.items.clear(), dispose,
     }) },
@@ -92,6 +106,8 @@ function harness(root) {
         return fn({}, { onCancellationRequested: cancel.subscribe });
       },
       showWorkspaceFolderPick: async () => h.vscode.workspace.workspaceFolders[0],
+      showTextDocument: async doc => ({ document: doc,
+        insertSnippet: async (snippet, position) => { h.snippets.push({ doc, snippet: snippet.value, position }); return true; } }),
     },
   };
   h.context = { subscriptions: [] };

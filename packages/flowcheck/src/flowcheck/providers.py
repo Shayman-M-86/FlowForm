@@ -14,7 +14,6 @@ import json
 import subprocess
 import sys
 import tempfile
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,10 +21,12 @@ from typing import Any
 from astroid import nodes
 from complexipy import code_complexity
 
-from flowcheck import registry
+from flowcheck import locality, registry
+from flowcheck.graphs import runtime_imports
 from flowcheck.model import Diagnostic
 from flowcheck.project import Project
 from flowcheck.registry import METRICS, Rule
+from flowcheck.settings import pyrefly_environment, tool_settings
 
 
 def provided(provider: str, code: str, root_cause: str, detection: str) -> Rule:
@@ -195,13 +196,6 @@ def relative(project: Project, file: str) -> str | None:
         return None
 
 
-def tool_settings(project: Project, tool: str) -> dict[str, Any]:
-    pyproject = project.root / "pyproject.toml"
-    if not pyproject.exists():
-        return {}
-    return tomllib.loads(pyproject.read_text()).get("tool", {}).get(tool, {})
-
-
 # Ruff --------------------------------------------------------------------------
 
 
@@ -249,20 +243,6 @@ def parse_ruff(project: Project, result) -> list[Diagnostic]:
 
 
 # Pyrefly -----------------------------------------------------------------------
-
-
-def pyrefly_environment(project: Project) -> str:
-    """Pyrefly settings shared by the provider and the type server: the
-    repository's import roots and the interpreter running flowcheck."""
-    search = tool_settings(project, "pyrefly").get("search-path", ["."])
-    # JSON strings and arrays are valid TOML values.
-    return "\n".join(
-        [
-            f"search-path = {json.dumps([str(project.root / item) for item in search])}",
-            f"python-interpreter-path = {json.dumps(sys.executable)}",
-            "",
-        ]
-    )
 
 
 def pyrefly_configuration(project: Project) -> str:
@@ -430,9 +410,10 @@ def collect(name: str, project: Project) -> list[Diagnostic]:
 def metrics(
     project: Project, findings: list[Diagnostic], paths: set[str]
 ) -> dict[str, int]:
-    """Cognitive complexity plus the registry's root-cause counts."""
+    """Cognitive complexity, the registry's root-cause counts and import locality."""
     scoped = [d for d in findings if d.path in paths]
     return {
+        **locality.metrics(project, runtime_imports(project), paths),
         "cognitive_complexity": sum(
             code_complexity(project.sources[module]).complexity
             for module, path in project.paths.items()

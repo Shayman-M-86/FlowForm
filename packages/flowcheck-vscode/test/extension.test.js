@@ -171,3 +171,54 @@ test('interpreter paths with spaces use workspace expansion and a local venv', t
   assert.equal(isInput(root, path.join(root, 'README.md')), false);
   assert.equal(isInput(root, path.join(root, '../other/app/service.py')), false);
 });
+
+// Quick fixes ---------------------------------------------------------------
+
+async function quickFixes(t, source, line, rule = 'FF-R8-001', diagnosticSource = 'Flowcheck') {
+  const root = fixture(t), h = harness(root);
+  const file = path.join(root, 'app/service.py');
+  fs.writeFileSync(file, source);
+  createExtension(h.vscode, h.context, async () => report());
+  t.after(h.dispose);
+  const document = await h.vscode.workspace.openTextDocument(h.vscode.Uri.file(file));
+  const diagnostic = new h.vscode.Diagnostic(new h.vscode.Range(line, 4, line, 9), 'message', 1);
+  diagnostic.source = diagnosticSource;
+  diagnostic.code = rule;
+  const actions = h.codeActions.provideCodeActions(document, diagnostic.range, { diagnostics: [diagnostic] });
+  return { h, actions, document };
+}
+
+test('offers inline and above-line suppressions that ask for a reason', async t => {
+  const { h, actions } = await quickFixes(t, 'class Box:\n    def size(self):\n        return 1\n', 1);
+  assert.deepEqual(actions.map(a => a.title), [
+    'Flowcheck: suppress FF-R8-001 on this line',
+    'Flowcheck: suppress FF-R8-001 on the line above',
+  ]);
+  assert.ok(actions.every(a => a.kind === 'quickfix' && a.diagnostics.length === 1));
+  for (const action of actions) await h.commands.get(action.command.command)(...action.command.arguments);
+  assert.deepEqual(h.snippets.map(s => [s.position.line, s.position.character, s.snippet]), [
+    [1, 19, '  # flowcheck: ignore[FF-R8-001] ${1:reason}'],
+    [1, 0, '    # flowcheck: ignore[FF-R8-001] ${1:reason}\n'],
+  ]);
+});
+
+test('extends an existing suppression instead of adding a second one', async t => {
+  const inline = await quickFixes(t, 'value = make()  # flowcheck: ignore[FF-R2-001] startup only\n', 0);
+  assert.deepEqual(inline.actions.map(a => a.title), ['Flowcheck: add FF-R8-001 to the existing suppression']);
+  assert.deepEqual(inline.actions[0].edit.inserts.map(i => [i.position.line, i.position.character, i.text]),
+    [[0, 45, ', FF-R8-001']]);
+
+  const above = await quickFixes(t, '# flowcheck: ignore[FF-R2-001] startup only\nvalue = make()\n', 1);
+  assert.deepEqual(above.actions[0].edit.inserts.map(i => [i.position.line, i.position.character, i.text]),
+    [[0, 29, ', FF-R8-001']]);
+
+  const already = await quickFixes(t, 'value = make()  # flowcheck: ignore[FF-R8-001] kept on purpose\n', 0);
+  assert.deepEqual(already.actions, []);
+});
+
+test('skips the inline fix after a line continuation and ignores other tools', async t => {
+  const continued = await quickFixes(t, 'total = 1 + \\\n    2\n', 0);
+  assert.deepEqual(continued.actions.map(a => a.title), ['Flowcheck: suppress FF-R8-001 on the line above']);
+  const other = await quickFixes(t, 'value = 1\n', 0, 'F401', 'Ruff');
+  assert.deepEqual(other.actions, []);
+});

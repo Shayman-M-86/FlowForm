@@ -47,6 +47,40 @@ PURE_BUILTINS = frozenset(
         "builtins.isinstance",
     }
 )
+# Builtins that only compute a value from their arguments (effects.py).
+PURE_FUNCTIONS = frozenset(
+    f"builtins.{name}"
+    for name in (
+        "abs",
+        "all",
+        "any",
+        "bool",
+        "dict",
+        "divmod",
+        "enumerate",
+        "float",
+        "frozenset",
+        "hash",
+        "int",
+        "isinstance",
+        "issubclass",
+        "len",
+        "list",
+        "max",
+        "min",
+        "pow",
+        "range",
+        "repr",
+        "reversed",
+        "round",
+        "set",
+        "sorted",
+        "str",
+        "sum",
+        "tuple",
+        "zip",
+    )
+)
 PROPERTY_DECORATORS = frozenset({"builtins.property", "functools.cached_property"})
 LOG_METHODS = frozenset(
     {"debug", "info", "warning", "error", "exception", "critical", "log"}

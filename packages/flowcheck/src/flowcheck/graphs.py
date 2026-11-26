@@ -73,24 +73,7 @@ class Graphs:
 
     @cached_property
     def imports(self) -> nx.DiGraph:
-        project = self.project
-        graph = nx.DiGraph()
-        graph.add_nodes_from(project.modules)
-        for importer, tree in project.modules.items():
-            runtime_lines = {
-                node.lineno
-                for node in tree.nodes_of_class((nodes.Import, nodes.ImportFrom))
-                if not type_checking_only(node)
-            }
-            for imported in project.graph.find_modules_directly_imported_by(importer):
-                if imported not in project.modules:
-                    continue
-                details = project.graph.get_import_details(
-                    importer=importer, imported=imported
-                )
-                if any(item["line_number"] in runtime_lines for item in details):
-                    graph.add_edge(importer, imported)
-        return graph
+        return runtime_imports(self.project)
 
     @cached_property
     def features(self) -> nx.DiGraph:
@@ -184,6 +167,27 @@ class Graphs:
             except Exception:  # astroid inference can fail on exotic bases
                 return "overrides an unresolved base"
         return ""
+
+
+def runtime_imports(project) -> nx.DiGraph:
+    """Imports between app modules that execute (``TYPE_CHECKING`` ones don't)."""
+    graph = nx.DiGraph()
+    graph.add_nodes_from(project.modules)
+    for importer, tree in project.modules.items():
+        runtime_lines = {
+            node.lineno
+            for node in tree.nodes_of_class((nodes.Import, nodes.ImportFrom))
+            if not type_checking_only(node)
+        }
+        for imported in project.graph.find_modules_directly_imported_by(importer):
+            if imported not in project.modules:
+                continue
+            details = project.graph.get_import_details(
+                importer=importer, imported=imported
+            )
+            if any(item["line_number"] in runtime_lines for item in details):
+                graph.add_edge(importer, imported)
+    return graph
 
 
 def owner(node) -> str:

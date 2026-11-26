@@ -27,7 +27,8 @@ its Python environment.
 The Python executable defaults to `.venv/bin/python` on Linux/macOS and
 `.venv/Scripts/python.exe` on Windows. Set `flowcheck.pythonPath` for a different
 environment; `${workspaceFolder}` is supported. Set `flowcheck.providers` to
-`ruff`, `pyright` or `ruff,pyright` to include external providers. The default is
+`ruff`, `pyrefly`, `pyright` or `ruff,pyrefly,pyright` to include FlowCheck's
+allowlisted provider diagnostics. The default is
 `none`, avoiding duplicate reports alongside their existing editor extensions.
 
 The active editor selects the workspace in a multi-root window. With no active
@@ -42,6 +43,13 @@ workspace document, the command asks which folder to check.
   checks. Other extensions' diagnostics are unaffected.
 - **Flowcheck: Show Output** displays the invocation, findings, coverage limits
   and failures.
+- **Quick Fix** (the light bulb, or `Ctrl+.`) on a Flowcheck finding offers to
+  suppress it with `# flowcheck: ignore[RULE] reason`, either at the end of the
+  reported line or on its own line above it. The comment is inserted with
+  `reason` selected: Flowcheck ignores a suppression without one. If a
+  suppression already applies at that place, the rule is added to its list
+  instead of adding a second comment. Editing the file clears the workspace's
+  findings until the next check, as for any edit.
 
 A nonzero analyser status caused by architectural errors still produces inline
 diagnostics. Process, parsing and analysis failures produce an error notification;
@@ -52,7 +60,7 @@ are not persisted across editor reloads.
 
 The extension runs the existing Python CLI as a subprocess in a trusted
 workspace. It contains no analysis rules, runtime npm dependencies or language
-server, and it does not modify the application.
+server, and it changes the application only when you apply a quick fix.
 
 ## Task alternative
 

@@ -170,3 +170,43 @@ def test_contracts_report_changed_security_models(app_copy, capsys):
 def test_same_module_logger_is_modeled(app_copy):
     unresolved = Project(app_copy).execution().summary()["unresolved"]
     assert not [item for item in unresolved if item["target"].startswith("logger.")]
+
+
+def test_path_overrides_apply_only_to_matching_files(app_copy, capsys):
+    append(
+        app_copy,
+        "app/features/surveys/routes.py",
+        "def leftover_helper():\n    return 1\n",
+    )
+    pyproject = app_copy / "pyproject.toml"
+
+    def configure(text):
+        pyproject.write_text(text)
+        return check(app_copy)[0]
+
+    base = '[[tool.flowcheck.paths]]\nmatch = {match}\n{key} = ["FF-R3-009"]\n'
+    assert "FF-R3-009" not in configure(
+        base.format(match='["app/features/surveys/**"]', key="ignore")
+    )
+    assert "FF-R3-009" in configure(
+        base.format(match='["app/integrations/**"]', key="ignore")
+    )
+    downgraded = configure(base.format(match='["app/features/**"]', key="warn"))
+    assert downgraded["FF-R3-009"]["severity"] == "warning"
+    excluded = configure(
+        base.format(match='["app/features/**", "!app/features/surveys/**"]', key="warn")
+    )
+    assert excluded["FF-R3-009"]["severity"] == "error"
+
+    pyproject.write_text('[[tool.flowcheck.paths]]\nignore = ["FF-R3-009"]\n')
+    arguments = [
+        "check",
+        "--root",
+        str(app_copy),
+        "--providers",
+        "none",
+        "--format",
+        "json",
+    ]
+    assert main(arguments) == 2
+    assert "match" in json.loads(capsys.readouterr().out)["error"]

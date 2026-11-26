@@ -32,6 +32,8 @@ from urllib.parse import unquote, urlparse
 
 from astroid import nodes
 
+from flowcheck.settings import pyrefly_environment
+
 if TYPE_CHECKING:
     from flowcheck.project import Project
 
@@ -184,8 +186,6 @@ class TypeServer:
             self._failure = exc
 
     def _launch(self) -> None:
-        from flowcheck.providers import pyrefly_environment
-
         directory = tempfile.TemporaryDirectory(prefix="flowcheck-typeserver-")
         config = Path(directory.name) / "pyrefly.toml"
         config.write_text(pyrefly_environment(self.project))

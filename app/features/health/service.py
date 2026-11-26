@@ -20,6 +20,7 @@ async def check_databases(
             with suppress_instrumentation():
                 async with asyncio.timeout(2), session.begin():
                     await session.execute(text("SELECT 1"))
-        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+
+        except (SQLAlchemyError, OSError) as exc:
             logger.warning("Readiness check failed", extra={"database": name})
             raise DatabaseUnavailableError from exc

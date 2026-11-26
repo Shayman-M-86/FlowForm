@@ -17,9 +17,21 @@ uv run --group flowcheck flowcheck check                 # every finding in app/
 uv run --group flowcheck flowcheck diff                  # only what this change introduces
 uv run --group flowcheck flowcheck diff --base main --format json
 uv run --group flowcheck flowcheck graph --format json   # semantic execution graph
+uv run --group flowcheck flowcheck visualize             # interactive diagram: flowcheck-graph.html
+uv run --group flowcheck flowcheck locality              # import distances by domain and chain
+uv run --group flowcheck flowcheck architecture          # declared rules and what they match
 uv run --group flowcheck flowcheck contracts             # reviewed security models
 uv run --group flowcheck flowcheck rules                 # the rule registry as a table
 ```
+
+`visualize` writes one HTML page (choose the file with `--output`). Its
+**Execution** view shows, per route, startup, lifespan hook or worker, the
+functions that run, the libraries they call and the semantic events they
+record, coloured by lifetime, with findings on the functions they belong to.
+Its **Modules** view shows runtime imports coloured by layer, with import
+cycles marked. Click a node for its location, contexts and findings. The page
+loads Cytoscape.js from a CDN and embeds the analysis, so it opens directly
+from disk in a browser (not in VS Code's preview).
 
 `diff` compares the final working tree (staged, unstaged and relevant untracked
 Python files) against HEAD or `--base`. `--base main` uses that commit's tree,
@@ -39,32 +51,38 @@ JSON output records the provider versions used.
 ## Rules
 
 <!-- flowcheck:rules:start -->
-| Rule | Root cause | Detection | Severity |
-| --- | --- | --- | --- |
-| `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | Warning |
-| `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | Error |
-| `FF-R2-002` | R2 | A core-constructed shared class stores a typed `AsyncSession` method parameter on itself | Error |
-| `FF-R2-003` | R2 | An application-owned object retains execution-scoped resources or context through calls, fields or container aliases | Error for sessions/connections; warning for identity/authorization data |
-| `FF-R2-004` | R2 | A cached provider retains an execution-scoped resource in its returned object graph | Error |
-| `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | Error |
-| `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/workers/HTTP mechanisms | Error |
-| `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | Error |
-| `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | Error |
-| `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | Error |
-| `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | Error |
-| `FF-R3-006` | R3 | Runtime imports form a cycle between two features, or between modules | Warning |
-| `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | Warning |
-| `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | Warning |
-| `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | Warning |
-| `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | Error |
-| `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | Error |
-| `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | Warning |
-| `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | Warning |
-| `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | Warning |
-| `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | Warning |
-| `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | Warning |
-| `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | Warning |
-| `FF-S-002` | — | An inline suppression no longer matches any finding | Warning |
+| Rule | Root cause | Detection | Applies to | Severity |
+| --- | --- | --- | --- | --- |
+| `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
+| `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
+| `FF-R2-002` | R2 | A core-constructed shared class stores a typed `AsyncSession` method parameter on itself | all of `app/` | Error |
+| `FF-R2-003` | R2 | An application-owned object retains execution-scoped resources or context through calls, fields or container aliases | all of `app/` | Error for sessions/connections; warning for identity/authorization data |
+| `FF-R2-004` | R2 | A cached provider retains an execution-scoped resource in its returned object graph | all of `app/` | Error |
+| `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | all of `app/` | Error |
+| `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms | all of `app/` | Error |
+| `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not `app/features/*/routes.py` | Error |
+| `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | all of `app/` | Error |
+| `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | `app/features/**`, not `app/features/*/routes.py` | Error |
+| `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | `app/features/*/routes.py` | Error |
+| `FF-R3-006` | R3 | Runtime imports form a cycle between modules, or between two features | all of `app/` | Warning |
+| `FF-R3-007` | R3 | A file in a feature package has none of the feature roles | all of `app/` | Error |
+| `FF-R3-008` | R3 | A feature package lacks a routes module | all of `app/` | Error |
+| `FF-R3-009` | R3 | A routes module defines a top-level function that is not a route handler | `app/features/*/routes.py` | Error |
+| `FF-R3-010` | R3 | A feature's routes module is imported by anything but the API router registry | all of `app/` | Error |
+| `FF-R3-011` | R3 | A feature's schemas are imported from outside that feature | all of `app/` | Error |
+| `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | all of `app/` | Warning |
+| `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |
+| `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | all of `app/` | Warning |
+| `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | all of `app/` | Error |
+| `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | `app/features/*/routes.py` | Error |
+| `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | all of `app/` | Warning |
+| `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | all of `app/` | Warning |
+| `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | all of `app/` | Warning |
+| `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | all of `app/` | Warning |
+| `FF-R8-002` | R8 | A call whose result is discarded, to a function with no side effects, so the call does nothing | all of `app/` | Warning |
+| `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | all of `app/` | Warning |
+| `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | all of `app/` | Warning |
+| `FF-S-002` | — | An inline suppression no longer matches any finding | all of `app/` | Warning |
 <!-- flowcheck:rules:end -->
 
 ### Provider allowlist
@@ -77,62 +95,62 @@ can, and Pyright runs only for the redundancy checks Pyrefly has no equivalent
 for, with its own type checking switched off.
 
 <!-- flowcheck:providers:start -->
-| Rule | Root cause | Detection | Severity |
-| --- | --- | --- | --- |
-| `pyrefly/redundant-cast` | R5 | A `cast` to the type the value already has | Warning |
-| `pyrefly/unnecessary-type-conversion` | R7 | `str(x)` where `x` is a `str` | Warning |
-| `pyrefly/unreachable` | R8 | Code after an unconditional exit | Warning |
-| `pyrefly/unreachable-except-clause` | R8 | An `except` an earlier one covers | Warning |
-| `pyright/reportAssertAlwaysTrue` | R8 | An assertion that can never fail | Warning |
-| `pyright/reportUnnecessaryComparison` | R5 | A comparison that is always decided | Warning |
-| `pyright/reportUnnecessaryContains` | R5 | An `in` test that is always decided | Warning |
-| `pyright/reportUnnecessaryIsInstance` | R5 | An `isinstance` the type guarantees | Warning |
-| `ruff/C400` | R7 | Unnecessary generator passed to `list()` | Warning |
-| `ruff/C401` | R7 | Unnecessary generator passed to `set()` | Warning |
-| `ruff/C402` | R7 | Unnecessary generator passed to `dict()` | Warning |
-| `ruff/C403` | R7 | Unnecessary list comprehension passed to `set()` | Warning |
-| `ruff/C404` | R7 | Unnecessary list comprehension passed to `dict()` | Warning |
-| `ruff/C405` | R7 | Unnecessary list or tuple literal passed to `set()` | Warning |
-| `ruff/C406` | R7 | Unnecessary list or tuple literal passed to `dict()` | Warning |
-| `ruff/C408` | R7 | Unnecessary `dict()`, `list()` or `tuple()` call | Warning |
-| `ruff/C409` | R7 | Unnecessary literal passed to `tuple()` | Warning |
-| `ruff/C410` | R7 | Unnecessary literal passed to `list()` | Warning |
-| `ruff/C411` | R7 | Unnecessary `list()` around a list comprehension | Warning |
-| `ruff/C413` | R7 | Unnecessary `list()` or `reversed()` around `sorted()` | Warning |
-| `ruff/C414` | R7 | Unnecessary inner conversion inside another conversion | Warning |
-| `ruff/C415` | R7 | Unnecessary subscript reversal before an ordering call | Warning |
-| `ruff/C416` | R7 | Unnecessary comprehension that only copies its iterable | Warning |
-| `ruff/C417` | R7 | Unnecessary `map()` with a lambda | Warning |
-| `ruff/C418` | R7 | Unnecessary dict literal or comprehension in `dict()` | Warning |
-| `ruff/C419` | R7 | Unnecessary list comprehension in `any()` or `all()` | Warning |
-| `ruff/C420` | R7 | Unnecessary dict comprehension for a constant value | Warning |
-| `ruff/FURB132` | R8 | A membership check before `set.remove()`; use `discard()` | Warning |
-| `ruff/FURB136` | R8 | A conditional expression reimplementing `min()`/`max()` | Warning |
-| `ruff/FURB187` | R7 | A reversed copy assigned back instead of `reverse()` | Warning |
-| `ruff/FURB192` | R7 | A full `sorted()` only to take the min or max | Warning |
-| `ruff/PERF101` | R7 | An iterable cast to `list()` only to be iterated | Warning |
-| `ruff/PERF102` | R7 | `.items()` iterated when only keys or values are used | Warning |
-| `ruff/PERF402` | R7 | A list copied element by element in a loop | Warning |
-| `ruff/PIE790` | R8 | An unnecessary `pass` or `...` placeholder | Warning |
-| `ruff/PIE794` | R8 | A class field defined twice | Warning |
-| `ruff/PIE800` | R7 | An unnecessary `**` spread of a dict literal | Warning |
-| `ruff/PIE804` | R7 | Keyword arguments passed through an unnecessary dict | Warning |
-| `ruff/PIE807` | R8 | A lambda that reimplements a builtin such as `list` | Warning |
-| `ruff/PIE808` | R8 | An unnecessary `0` start passed to `range()` | Warning |
-| `ruff/RET501` | R8 | An explicit `return None` where nothing is returned | Warning |
-| `ruff/RET504` | R8 | A variable assigned only to be returned | Warning |
-| `ruff/SIM103` | R8 | An `if` returning `True`/`False` instead of the condition | Warning |
-| `ruff/SIM110` | R8 | A loop that reimplements `any()` or `all()` | Warning |
-| `ruff/SIM118` | R7 | Membership tested against `dict.keys()` instead of the dict | Warning |
-| `ruff/SIM208` | R8 | A double negation | Warning |
-| `ruff/SIM210` | R8 | `True if x else False` instead of `bool(x)` | Warning |
-| `ruff/SIM211` | R8 | `False if x else True` instead of `not x` | Warning |
-| `ruff/SIM222` | R8 | An `or` whose result is always true | Warning |
-| `ruff/SIM223` | R8 | An `and` whose result is always false | Warning |
-| `ruff/SIM401` | R8 | An `if`/`else` that reimplements `dict.get()` | Warning |
-| `ruff/SIM910` | R8 | `dict.get(key, None)` with a redundant default | Warning |
-| `ruff/SIM911` | R7 | `zip(d.keys(), d.values())` instead of `d.items()` | Warning |
-| `ruff/TRY203` | R8 | A `try`/`except` that only re-raises | Warning |
+| Rule | Root cause | Detection | Applies to | Severity |
+| --- | --- | --- | --- | --- |
+| `pyrefly/redundant-cast` | R5 | A `cast` to the type the value already has | all of `app/` | Warning |
+| `pyrefly/unnecessary-type-conversion` | R7 | `str(x)` where `x` is a `str` | all of `app/` | Warning |
+| `pyrefly/unreachable` | R8 | Code after an unconditional exit | all of `app/` | Warning |
+| `pyrefly/unreachable-except-clause` | R8 | An `except` an earlier one covers | all of `app/` | Warning |
+| `pyright/reportAssertAlwaysTrue` | R8 | An assertion that can never fail | all of `app/` | Warning |
+| `pyright/reportUnnecessaryComparison` | R5 | A comparison that is always decided | all of `app/` | Warning |
+| `pyright/reportUnnecessaryContains` | R5 | An `in` test that is always decided | all of `app/` | Warning |
+| `pyright/reportUnnecessaryIsInstance` | R5 | An `isinstance` the type guarantees | all of `app/` | Warning |
+| `ruff/C400` | R7 | Unnecessary generator passed to `list()` | all of `app/` | Warning |
+| `ruff/C401` | R7 | Unnecessary generator passed to `set()` | all of `app/` | Warning |
+| `ruff/C402` | R7 | Unnecessary generator passed to `dict()` | all of `app/` | Warning |
+| `ruff/C403` | R7 | Unnecessary list comprehension passed to `set()` | all of `app/` | Warning |
+| `ruff/C404` | R7 | Unnecessary list comprehension passed to `dict()` | all of `app/` | Warning |
+| `ruff/C405` | R7 | Unnecessary list or tuple literal passed to `set()` | all of `app/` | Warning |
+| `ruff/C406` | R7 | Unnecessary list or tuple literal passed to `dict()` | all of `app/` | Warning |
+| `ruff/C408` | R7 | Unnecessary `dict()`, `list()` or `tuple()` call | all of `app/` | Warning |
+| `ruff/C409` | R7 | Unnecessary literal passed to `tuple()` | all of `app/` | Warning |
+| `ruff/C410` | R7 | Unnecessary literal passed to `list()` | all of `app/` | Warning |
+| `ruff/C411` | R7 | Unnecessary `list()` around a list comprehension | all of `app/` | Warning |
+| `ruff/C413` | R7 | Unnecessary `list()` or `reversed()` around `sorted()` | all of `app/` | Warning |
+| `ruff/C414` | R7 | Unnecessary inner conversion inside another conversion | all of `app/` | Warning |
+| `ruff/C415` | R7 | Unnecessary subscript reversal before an ordering call | all of `app/` | Warning |
+| `ruff/C416` | R7 | Unnecessary comprehension that only copies its iterable | all of `app/` | Warning |
+| `ruff/C417` | R7 | Unnecessary `map()` with a lambda | all of `app/` | Warning |
+| `ruff/C418` | R7 | Unnecessary dict literal or comprehension in `dict()` | all of `app/` | Warning |
+| `ruff/C419` | R7 | Unnecessary list comprehension in `any()` or `all()` | all of `app/` | Warning |
+| `ruff/C420` | R7 | Unnecessary dict comprehension for a constant value | all of `app/` | Warning |
+| `ruff/FURB132` | R8 | A membership check before `set.remove()`; use `discard()` | all of `app/` | Warning |
+| `ruff/FURB136` | R8 | A conditional expression reimplementing `min()`/`max()` | all of `app/` | Warning |
+| `ruff/FURB187` | R7 | A reversed copy assigned back instead of `reverse()` | all of `app/` | Warning |
+| `ruff/FURB192` | R7 | A full `sorted()` only to take the min or max | all of `app/` | Warning |
+| `ruff/PERF101` | R7 | An iterable cast to `list()` only to be iterated | all of `app/` | Warning |
+| `ruff/PERF102` | R7 | `.items()` iterated when only keys or values are used | all of `app/` | Warning |
+| `ruff/PERF402` | R7 | A list copied element by element in a loop | all of `app/` | Warning |
+| `ruff/PIE790` | R8 | An unnecessary `pass` or `...` placeholder | all of `app/` | Warning |
+| `ruff/PIE794` | R8 | A class field defined twice | all of `app/` | Warning |
+| `ruff/PIE800` | R7 | An unnecessary `**` spread of a dict literal | all of `app/` | Warning |
+| `ruff/PIE804` | R7 | Keyword arguments passed through an unnecessary dict | all of `app/` | Warning |
+| `ruff/PIE807` | R8 | A lambda that reimplements a builtin such as `list` | all of `app/` | Warning |
+| `ruff/PIE808` | R8 | An unnecessary `0` start passed to `range()` | all of `app/` | Warning |
+| `ruff/RET501` | R8 | An explicit `return None` where nothing is returned | all of `app/` | Warning |
+| `ruff/RET504` | R8 | A variable assigned only to be returned | all of `app/` | Warning |
+| `ruff/SIM103` | R8 | An `if` returning `True`/`False` instead of the condition | all of `app/` | Warning |
+| `ruff/SIM110` | R8 | A loop that reimplements `any()` or `all()` | all of `app/` | Warning |
+| `ruff/SIM118` | R7 | Membership tested against `dict.keys()` instead of the dict | all of `app/` | Warning |
+| `ruff/SIM208` | R8 | A double negation | all of `app/` | Warning |
+| `ruff/SIM210` | R8 | `True if x else False` instead of `bool(x)` | all of `app/` | Warning |
+| `ruff/SIM211` | R8 | `False if x else True` instead of `not x` | all of `app/` | Warning |
+| `ruff/SIM222` | R8 | An `or` whose result is always true | all of `app/` | Warning |
+| `ruff/SIM223` | R8 | An `and` whose result is always false | all of `app/` | Warning |
+| `ruff/SIM401` | R8 | An `if`/`else` that reimplements `dict.get()` | all of `app/` | Warning |
+| `ruff/SIM910` | R8 | `dict.get(key, None)` with a redundant default | all of `app/` | Warning |
+| `ruff/SIM911` | R7 | `zip(d.keys(), d.values())` instead of `d.items()` | all of `app/` | Warning |
+| `ruff/TRY203` | R8 | A `try`/`except` that only re-raises | all of `app/` | Warning |
 <!-- flowcheck:providers:end -->
 
 Provider findings are warnings: they point at suspected waste, not broken
@@ -175,8 +193,91 @@ warn = ["FF-R3-004"]    # report, but never block
 ignore = ["FF-R9-001"]  # do not report
 ```
 
+**Some folders.** Repeat a `[[tool.flowcheck.paths]]` table for each part of
+the repository that needs different treatment. `match` takes
+repository-relative patterns (`*` is one directory level, `**` any depth, a
+leading `!` excludes); `ignore` and `warn` work as above, only for findings in
+matching files:
+
+```toml
+[[tool.flowcheck.paths]]
+match = ["app/integrations/**"]
+ignore = ["FF-R8-001"]
+
+[[tool.flowcheck.paths]]
+match = ["app/features/**", "!app/features/surveys/**"]
+warn = ["FF-R3-009"]
+```
+
 Unknown rule ids are a configuration error (exit 2) rather than a silent no-op.
 Changing this configuration makes `diff` analyse the full application.
+
+## Declared architecture
+
+Where code lives and who may import what is declared, not programmed, in
+[architecture.toml](src/flowcheck/architecture.toml). It holds the role of
+every file (`app/features/*/routes.py` is `routes`, the first matching pattern
+wins) and the structural rules. Each `[[rule]]` is an ordinary rule
+(suppressions, per-folder overrides, this README's table) made of constraints:
+
+```toml
+[[rule]]
+id = "FF-R3-011"
+severity = "error"
+detection = "A feature's schemas are imported from outside that feature"
+message = "A feature's schemas are its own request and response contracts."
+suggestion = "Keep the schema inside its feature, or move a shared shape to app/models."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**"]
+  allowed_consumers = ["app/features/{feature}/**"]
+```
+
+Patterns are repository-relative: `*` is one directory level, `**` any depth,
+`{name}` captures one level and the same constraint can reuse it, and a leading
+`!` excludes. A constraint selects files (`target`, `exclude`, `group_by` a
+captured name) and restricts them with a small set of primitives:
+
+| Primitive | Meaning |
+| --- | --- |
+| `allowed_consumers`, `forbidden_consumers` | who may, or may not, import the target |
+| `min_consumers`, `max_consumers` | how many distinct importers each group may have |
+| `allowed_dependencies`, `forbidden_dependencies` | what the target may, or may not, import (app file patterns, or package names without a `/`, such as `litestar`) |
+| `transitive` | forbidden dependencies also count when reached through an import chain |
+| `allowed_roles`, `require_roles` | which roles target files may have; which roles every group must contain |
+| `acyclic` | no import cycles among the targets, or among groups |
+| `type_checking` | count `if TYPE_CHECKING:` imports too (they never execute, so by default they don't) |
+
+Constraints apply to files that do not exist yet: a new feature or
+integration inherits them. Importers in the target's own group are not its
+consumers. `flowcheck architecture` lists each constraint with the files and
+groups it currently matches, so a mistyped pattern shows up as "matches nothing
+yet". An invalid declaration names the rule and constraint and stops the run.
+Rules about what a file contains (FF-R3-009: a routes module holds only route
+handlers) and about behaviour stay in code.
+
+## Import locality
+
+Locality measures how far apart, in the directory tree, code that imports each
+other lives. The distance of one import is the number of directory steps from
+the importing file's directory to the imported file's: up to their nearest
+common directory, then down. The same directory is 0, a parent 1, a sibling
+directory 2; `app/api/routers.py` importing `app/features/surveys/routes.py`
+is 3. A module's composition distance is the shortest total distance of an
+import chain from the app factory's module to it: `core/app.py ->
+api/routers.py -> features/surveys/routes.py` is 2 + 3 = 5. Only runtime
+imports count.
+
+`check` and `diff` report `internal_imports`, `import_distance_total`,
+`import_distance_max`, `cross_domain_imports` (imports between different
+features or layers) and `composition_distance_max` for the files in scope, and
+`diff` shows each change against the base revision. `flowcheck locality`
+breaks them down by domain, lists the furthest imports, each module's chain
+from the composition root and its consumers (`--format json` for everything).
+
+Locality is a measurement of structural complexity, never a finding: moving a
+module closer to one consumer can move it away from others, and flattening
+directories to improve the numbers would destroy meaningful separation.
 
 **Security models.** Authentication and guard guarantees come from reviewed
 models pinned by source hash (see [Guarantees and limits](#guarantees-and-limits)).
@@ -255,6 +356,13 @@ No combined quality score is calculated.
 
 ## How it works
 
+flowcheck has three parts. The **declared architecture**
+([architecture.toml](src/flowcheck/architecture.toml), evaluated by
+[constraints.py](src/flowcheck/constraints.py)) decides where code lives and
+who may import what. The **semantic engine** decides what code does and which
+guarantees it establishes. **Measurements** (cognitive complexity, import
+locality, root-cause counts) report structural complexity without blocking.
+
 Astroid supplies syntax trees, scope lookup, import alias resolution and local
 value inference. Grimp supplies the module dependency graph; flowcheck adds the
 nested namespace modules Grimp skips (such as `app/integrations/auth0/`) using the
@@ -272,20 +380,28 @@ Structural checks use the AST and import graph. The
 [semantic analysis guide](../../docs/AI%20code%20quality%20tooling/Semantic-analysis.md)
 describes the supported patterns and framework contracts.
 
+Checks can also draw on three shared facts, each built only when a check asks:
+inferred types from a private Pyrefly type server (`ctx.types`), NetworkX call
+and import graphs (`ctx.graph`) and side-effect analysis (`ctx.effects`). See
+[Adding or changing a rule](#adding-or-changing-a-rule).
+
 ### Layout
 
 | Layer | Modules | Owns |
 | --- | --- | --- |
-| Rules | [registry.py](src/flowcheck/registry.py), [checks/](src/flowcheck/checks/) | Rule metadata and checks, one module per root cause |
-| Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, building diagnostics, rule interactions |
-| Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, boundaries and symbols; library symbol catalogs |
-| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, and NetworkX call and import graphs |
+| Rules | [registry.py](src/flowcheck/registry.py), [checks/](src/flowcheck/checks/) | Rule metadata and checks, one module per root cause; [checks/declared.py](src/flowcheck/checks/declared.py) registers the declared rules |
+| Declared architecture | [architecture.toml](src/flowcheck/architecture.toml), [constraints.py](src/flowcheck/constraints.py) | File roles and structural rules as data; the constraint primitives that evaluate them |
+| Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, path scoping, building diagnostics, rule interactions |
+| Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, conventions and symbols, and the path pattern language; library symbol catalogs |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [effects.py](src/flowcheck/effects.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, and side-effect analysis |
 | Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
-| Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions, configuration, provider allowlist and runners, metrics, diff |
+| Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [settings.py](src/flowcheck/settings.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions and per-folder configuration, provider allowlist and runners, metrics, diff |
+| Measurement and views | [locality.py](src/flowcheck/locality.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality metrics; the interactive diagram |
 
-The engine visits imports, functions, their calls, mounted handlers and
-semantic event groups once each, and hands every subject to the checks that
-subscribed to it. It turns each hit into a diagnostic from the rule's declared
+The engine visits the project, its files, imports, functions, their calls,
+mounted handlers and semantic event groups once each, and hands every subject
+to the checks that subscribed to it, skipping subjects outside a rule's
+`paths`. It turns each hit into a diagnostic from the rule's declared
 metadata, then applies declared interactions: a rule that `supersedes` another
 removes that rule's finding at the same line, and a primary check replaces a
 `fallback` check's identical finding (for example, semantic FF-R6-001 over the
@@ -293,11 +409,14 @@ straight-line scan).
 
 ## Adding or changing a rule
 
-1. **Vocabulary first.** If the rule needs a new symbol, layer or convention,
-   add it to [vocabulary.py](src/flowcheck/vocabulary.py) (third-party symbols)
-   or [architecture.py](src/flowcheck/architecture.py) (FlowForm layers,
-   boundaries and owned symbols). A new import boundary is only a
-   `Boundary(...)` entry; FF-R3-001 enforces it with no code change.
+1. **Is it structural?** A rule about where code lives or who may import what
+   needs no code: declare it in
+   [architecture.toml](src/flowcheck/architecture.toml) (see
+   [Declared architecture](#declared-architecture)) and add a case.
+   Otherwise, if the rule needs a new symbol, layer or convention, add it to
+   [vocabulary.py](src/flowcheck/vocabulary.py) (third-party symbols) or
+   [architecture.py](src/flowcheck/architecture.py) (FlowForm layers and owned
+   symbols).
 2. **Declare and check.** In the `checks/` module for the root cause, declare
    the rule once and attach one or more checks:
 
@@ -320,11 +439,22 @@ straight-line scan).
 
    | Subject | Receives | Use for |
    | --- | --- | --- |
+   | `ModuleSite` | each source file, with its repository path | file roles and repository shape |
    | `ImportSite` | one resolved import statement | dependency boundaries |
    | `FunctionSite` | each function | shape of a function body |
    | `CallSite` | each direct call with its resolved target | forbidden calls or constructions |
    | `Handler` | each actually mounted route with its full path and parameters | request-boundary rules |
    | `EventKind.X` | the semantic events of kind X at one line and target, one per modeled invocation | cross-call data flow and lifetimes |
+
+   **Where it applies.** By default a rule sees all of `app/`. Pass
+   `paths=` to `rule(...)` to restrict it, and its checks are never called for
+   subjects in other files: route-level rules use
+   `paths=a.patterns("routes")`, feature business rules
+   `paths=a.feature_business_paths()`. Patterns are repository-relative, with
+   `!` to exclude. The rules table shows each rule's paths, and projects can
+   still ignore or downgrade a rule per folder in `[tool.flowcheck]`. Inside a
+   check, `a.role(path)`, `a.matches(path, patterns)` and
+   `a.feature_package(path)` answer location questions directly.
 
    `hit(node, *evidence, message=..., suggestion=..., severity=...)` overrides
    the declared defaults for one finding; a lower severity also lowers the
@@ -351,6 +481,15 @@ straight-line scan).
    Pyrefly does not infer unannotated parameters, so annotations remain the
    source of truth for them.
 
+   **Does a function have effects?** `ctx.effects.is_pure(symbol)` is true
+   only when calling it provably does nothing but compute its result: it binds
+   local names, branches, loops and returns, and calls only other pure
+   functions or builtins in `vocabulary.PURE_FUNCTIONS`. A raise, assert,
+   await, try/with, import, attribute or item write, global state, nested
+   definition, decorator or any unresolved call counts as an effect, so the
+   answer errs towards "has effects". `effects.result_discarded(call)` tells
+   whether a call's result is thrown away (FF-R8-002 combines the two).
+
    **Need a graph?** `ctx.graph` holds NetworkX graphs of the project, built
    once per analysis: `calls` (what can make what run: interpreted calls,
    static references such as a handler listed in a router, imports and
@@ -359,10 +498,10 @@ straight-line scan).
    qualified names, matching `project.functions` and execution symbols.
 
    ```python
-   if site.name not in ctx.graph.reachable:            # no entry point runs it
+   if site.name not in ctx.graph.reachable:  # no entry point runs it
        ...
-   chain = ctx.graph.path(handler, target)             # shortest call chain
-   cycle = ctx.graph.cycle(ctx.graph.imports, a, b)    # a cycle through a -> b
+   chain = ctx.graph.path(handler, target)  # shortest call chain
+   cycle = ctx.graph.cycle(ctx.graph.imports, a, b)  # a cycle through a -> b
    networkx.immediate_dominators(ctx.graph.calls, root)  # any NetworkX algorithm
    ```
 

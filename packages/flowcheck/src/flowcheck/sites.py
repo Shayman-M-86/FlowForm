@@ -15,6 +15,22 @@ from flowcheck.syntax import parameters, path_slots
 
 
 @dataclass(frozen=True)
+class ProjectSite:
+    """The whole project, once per analysis, for rules about its overall shape."""
+
+    project: object
+
+
+@dataclass(frozen=True)
+class ModuleSite:
+    """One source file of the application, for rules about a whole file."""
+
+    module: str
+    path: str  # repository-relative, e.g. app/features/surveys/routes.py
+    node: nodes.Module
+
+
+@dataclass(frozen=True)
 class ImportSite:
     """One import statement, resolved through the module dependency graph."""
 
@@ -71,3 +87,20 @@ class Handler:
     @property
     def params(self) -> tuple[Param, ...]:
         return tuple(Param(arg, hint) for arg, hint in parameters(self.function))
+
+
+def import_sites(project):
+    for module in sorted(project.modules):
+        imports = list(
+            project.modules[module].nodes_of_class((nodes.Import, nodes.ImportFrom))
+        )
+        for imported in sorted(project.graph.find_modules_directly_imported_by(module)):
+            for detail in project.graph.get_import_details(
+                importer=module, imported=imported
+            ):
+                node = next(
+                    (item for item in imports if item.lineno == detail["line_number"]),
+                    None,
+                )
+                if node:
+                    yield ImportSite(module, imported, node)

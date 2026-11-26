@@ -84,6 +84,9 @@ class Rule:
     severity_note: str = ""  # documentation override, e.g. a split severity
     confidence: str = ""  # default: confirmed for errors, suspected for warnings
     supersedes: tuple[str, ...] = ()  # rules dropped at this rule's sites
+    # Where the rule applies: repository-relative path patterns (``!`` excludes),
+    # matched against the file each subject is in. Empty means all of app/.
+    paths: tuple[str, ...] = ()
     kind: Kind = "analysis"
     checks: list[Check] = field(default_factory=list)
 
@@ -107,11 +110,22 @@ class Rule:
             "message": self.message,
             "suggestion": self.suggestion,
             "supersedes": list(self.supersedes),
+            "paths": list(self.paths),
         }
+
+    def applies_to(self) -> str:
+        if not self.paths:
+            return "all of `app/`"
+        return ", ".join(
+            f"not `{p[1:]}`" if p.startswith("!") else f"`{p}`" for p in self.paths
+        )
 
     def table_row(self) -> str:
         severity = self.severity_note or self.severity.capitalize()
-        return f"| `{self.id}` | {self.root_cause or '—'} | {self.detection} | {severity} |"
+        return (
+            f"| `{self.id}` | {self.root_cause or '—'} | {self.detection} "
+            f"| {self.applies_to()} | {severity} |"
+        )
 
 
 _RULES: dict[str, Rule] = {}
@@ -126,12 +140,8 @@ def rule(id: str, **spec) -> Rule:
 
 
 def rules() -> dict[str, Rule]:
-    """Every declared rule, ordered by id."""
-    # Importing the rule modules registers them; the import is idempotent.
-    import flowcheck.checks  # noqa: F401
-    import flowcheck.policy  # noqa: F401
-    import flowcheck.providers  # noqa: F401
-
+    """Every declared rule, ordered by id. Importing the ``flowcheck`` package
+    registers them all (see ``flowcheck/__init__.py``)."""
     return dict(sorted(_RULES.items()))
 
 

@@ -65,12 +65,14 @@ Existing tools should have distinct responsibilities to minimise overlapping ana
 |---|---|
 | Astroid | AST analysis, symbol resolution and value inference. |
 | Grimp | Module dependency graphs and import relationships. |
-| Pyright | Type analysis, redundant type checks, unnecessary comparisons and unreachable code. |
-| Ruff | Conventional linting and unnecessary language constructs. |
+| Pyrefly | Standalone type checking; inferred types for the analyser (type server); unreachable code and redundant casts and conversions. |
+| Pyright | Inside the analyser only: the redundancy checks Pyrefly has no equivalent for (redundant `isinstance`, always-decided comparisons and `in` tests). |
+| Ruff | Conventional linting, security rules and unnecessary language constructs. |
 | Complexipy | Cognitive complexity measurements and regression analysis. |
+| NetworkX | Call, reachability and import graph queries for the analyser. |
 | Custom FlowForm analyser | Application-specific semantic, architectural and operational analysis. |
 
-Astroid and Grimp should form the initial programmatically accessible analysis foundation. Pyright, Ruff and Complexipy should remain independent analysis providers.
+Astroid and Grimp form the programmatically accessible analysis foundation. Ruff and Pyrefly run as independent tools; the analyser consumes only an explicit allowlist of their diagnostics (and Pyright's), each mapped to a root cause. Vulture is an occasional manual check for unused code, outside the analyser.
 
 Do not duplicate existing capabilities unless there is a demonstrated limitation.
 

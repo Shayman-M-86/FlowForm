@@ -10,12 +10,20 @@ import pytest
 
 pytest.importorskip("flowcheck")
 
+from flowcheck import architecture as a  # noqa: E402
 from flowcheck import engine, policy, providers, registry  # noqa: E402
 from flowcheck.cli import TABLE_HEADER, main  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.registry import hit  # noqa: E402
 from flowcheck.semantic.model import EventKind  # noqa: E402
-from flowcheck.sites import CallSite, FunctionSite, Handler, ImportSite  # noqa: E402
+from flowcheck.sites import (  # noqa: E402
+    CallSite,
+    FunctionSite,
+    Handler,
+    ImportSite,
+    ModuleSite,
+    ProjectSite,
+)
 from rule_cases import CASES  # noqa: E402
 from support import SERVICE, append  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
@@ -24,7 +32,15 @@ README = Path(__file__).resolve().parents[1] / "README.md"
 START, END = "<!-- flowcheck:rules:start -->", "<!-- flowcheck:rules:end -->"
 PROVIDER_START = "<!-- flowcheck:providers:start -->"
 PROVIDER_END = "<!-- flowcheck:providers:end -->"
-SUBJECTS = {ImportSite, FunctionSite, CallSite, Handler, *EventKind}
+SUBJECTS = {
+    ProjectSite,
+    ModuleSite,
+    ImportSite,
+    FunctionSite,
+    CallSite,
+    Handler,
+    *EventKind,
+}
 ANALYSIS = [item for item in registry.rules().values() if item.kind == "analysis"]
 
 
@@ -213,3 +229,40 @@ def test_allowlisted_ruff_codes_exist_and_are_stable():
         item["code"] for item in json.loads(completed.stdout) if not item.get("preview")
     }
     assert set(registry.provider_rules("ruff")) <= stable
+
+
+def test_rules_only_see_subjects_in_their_paths(app_copy, temporary_rules):
+    seen = []
+    rule = temporary_rules(
+        "FF-R8-907", paths=("app/integrations/**", "!app/integrations/auth0/**")
+    )
+
+    @rule.check(FunctionSite)
+    def functions(site, ctx):
+        seen.append(site.module)
+        return ()
+
+    @rule.check(ModuleSite)
+    def files(site, ctx):
+        seen.append(site.module)
+        return ()
+
+    engine.run(Project(app_copy), rule.checks)
+    assert seen and all(a.inside(module, "app.integrations") for module in seen)
+    assert not any(module.startswith("app.integrations.auth0") for module in seen)
+
+
+def test_roles_and_path_patterns():
+    assert a.role("app/features/surveys/routes.py") == "routes"
+    assert a.role("app/features/surveys/services/export.py") == "service"
+    assert a.role("app/features/surveys/helpers.py") == ""
+    assert a.role("app/integrations/auth0/auth0.py") == "integrations"
+    assert a.patterns("routes") == ("app/features/*/routes.py",)
+    assert a.matches("app/features/x/service.py", a.feature_business_paths())
+    assert not a.matches("app/features/x/routes.py", a.feature_business_paths())
+    assert a.matches("app/core/app.py", ())  # no patterns: everywhere
+    assert (
+        a.feature_package("app/features/surveys/services/export.py")
+        == "app/features/surveys"
+    )
+    assert a.feature_package("app/features/__init__.py") == ""

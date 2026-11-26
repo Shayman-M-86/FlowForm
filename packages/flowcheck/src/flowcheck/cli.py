@@ -8,15 +8,27 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-from flowcheck import git, policy, providers, registry, rules
+from flowcheck import architecture as a
+from flowcheck import (
+    constraints,
+    git,
+    locality,
+    policy,
+    providers,
+    registry,
+    rules,
+    visual,
+)
+from flowcheck.checks import declared
+from flowcheck.graphs import runtime_imports
 from flowcheck.model import Diagnostic, ordered
 from flowcheck.project import Project
 from flowcheck.semantic.contracts import contract_status
 
 CONTRACTS_FILE = "packages/flowcheck/src/flowcheck/semantic/contracts.py"
 TABLE_HEADER = (
-    "| Rule | Root cause | Detection | Severity |",
-    "| --- | --- | --- | --- |",
+    "| Rule | Root cause | Detection | Applies to | Severity |",
+    "| --- | --- | --- | --- | --- |",
 )
 
 
@@ -57,13 +69,64 @@ def analyse(root: Path, selected: list[str]):
 
 
 def report(
-    root: Path, command: str, base: str, selected: list[str]
+    root: Path,
+    command: str,
+    base: str,
+    selected: list[str],
+    output: Path = Path("flowcheck-graph.html"),
 ) -> tuple[dict, int]:
     if command == "rules":
         return {
             "schema_version": 1,
             "command": "rules",
             "rules": [item.to_dict() for item in registry.rules().values()],
+        }, 0
+    if command == "architecture":
+        project = Project(root)
+        rules = []
+        for spec in declared.DECLARED:
+            items = []
+            for item in spec.constraints:
+                selection = constraints.select(item, project.paths.values())
+                items.append(
+                    {
+                        "target": list(item.target),
+                        "files": len(selection.captures),
+                        "groups": sorted(selection.groups) if item.group_by else [],
+                        "primitives": sorted(
+                            key
+                            for key, value in vars(item).items()
+                            if key not in {"target", "message", "suggestion"}
+                            and value not in (None, (), False, "")
+                        ),
+                    }
+                )
+            rules.append(
+                {"rule": spec.id, "severity": spec.severity, "constraints": items}
+            )
+        return {
+            "schema_version": 1,
+            "command": "architecture",
+            "file": a.ARCHITECTURE_FILE,
+            "rules": rules,
+        }, 0
+    if command == "locality":
+        project = Project(root)
+        return {
+            "schema_version": 1,
+            "command": "locality",
+            **locality.report(project, runtime_imports(project)),
+        }, 0
+    if command == "visualize":
+        [(project, findings, _)] = analyse_all([root], selected)
+        output.write_text(
+            visual.render(visual.build(project, findings)), encoding="utf-8"
+        )
+        return {
+            "schema_version": 1,
+            "command": "visualize",
+            "output": str(output.resolve()),
+            "findings": len(findings),
         }, 0
     if command == "graph":
         return {
@@ -143,6 +206,31 @@ def report(
     )
 
 
+def display_locality(result: dict) -> None:
+    metrics = result["metrics"]
+    count = metrics["internal_imports"] or 1
+    print(
+        f"{metrics['internal_imports']} imports; distance total "
+        f"{metrics['import_distance_total']}, mean "
+        f"{metrics['import_distance_total'] / count:.2f}, max "
+        f"{metrics['import_distance_max']}; {metrics['cross_domain_imports']} cross-domain"
+    )
+    print("\nBy domain (imports made):")
+    for name, stats in result["domains"].items():
+        mean = stats["distance_total"] / stats["imports"]
+        print(
+            f"  {name:28} {stats['imports']:3} imports  mean {mean:4.2f}  "
+            f"max {stats['distance_max']}  cross-domain {stats['cross_domain']}"
+        )
+    print("\nFurthest imports:")
+    for item in result["imports"][:10]:
+        print(f"  {item['distance']}  {item['importer']} -> {item['imported']}")
+    print("\nComposition distance (import chain from the app factory):")
+    for path, entry in list(result["composition"].items())[:10]:
+        print(f"  {entry['distance']:2}  {path}")
+        print(f"      {' -> '.join(entry['chain'])}")
+
+
 def display(result: dict) -> None:
     if result["command"] == "rules":
         for line in (*TABLE_HEADER, *registry.documentation_table()):
@@ -150,6 +238,25 @@ def display(result: dict) -> None:
         print()
         for line in (*TABLE_HEADER, *registry.documentation_table(provider=True)):
             print(line)
+        return
+    if result["command"] == "locality":
+        display_locality(result)
+        return
+    if result["command"] == "architecture":
+        for rule in result["rules"]:
+            print(f"{rule['rule']} ({rule['severity']})")
+            for item in rule["constraints"]:
+                groups = f" in {len(item['groups'])} groups" if item["groups"] else ""
+                matched = (
+                    f"{item['files']} files{groups}"
+                    if item["files"]
+                    else "matches nothing yet"
+                )
+                print(f"  {', '.join(item['target'])}: {matched}")
+                print(f"    {', '.join(item['primitives'])}")
+        return
+    if result["command"] == "visualize":
+        print(f"Wrote {result['output']} ({result['findings']} findings)")
         return
     if result["command"] == "graph":
         for entry in result["entries"]:
@@ -209,7 +316,17 @@ def main(argv=None) -> int:
         description="Architecture-aware static analysis for FlowForm"
     )
     parser.add_argument(
-        "command", choices=["check", "diff", "graph", "contracts", "rules"]
+        "command",
+        choices=[
+            "check",
+            "diff",
+            "graph",
+            "contracts",
+            "rules",
+            "visualize",
+            "locality",
+            "architecture",
+        ],
     )
     parser.add_argument(
         "--base", default="HEAD", help="Compare against this commit (diff only)"
@@ -218,6 +335,12 @@ def main(argv=None) -> int:
         "--root", type=Path, default=Path.cwd(), help="FlowForm repository root"
     )
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("flowcheck-graph.html"),
+        help="Where visualize writes the interactive diagram",
+    )
     parser.add_argument(
         "--providers",
         default=",".join(providers.PROVIDERS),
@@ -234,7 +357,11 @@ def main(argv=None) -> int:
         )
     try:
         result, exit_code = report(
-            arguments.root.resolve(), arguments.command, arguments.base, selected
+            arguments.root.resolve(),
+            arguments.command,
+            arguments.base,
+            selected,
+            arguments.output,
         )
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
         if arguments.format == "json":

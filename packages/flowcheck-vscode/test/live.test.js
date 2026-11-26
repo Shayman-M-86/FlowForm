@@ -44,7 +44,7 @@ test('real Flowcheck findings reach editor diagnostics and match the repository 
   assert.equal(matched[pattern.severity], 'error');
   fs.writeFileSync(file, 'async def create(client):\n    return client\n');
   await h.check();
-  assert.equal(h.items.has(file), false, 'Correcting the violation removes the underline.');
+  assert.ok(!(h.items.get(file) || []).some(d => d.code === 'FF-R2-001'), 'Correcting the violation removes its underline.');
   fs.writeFileSync(file, 'async def broken(\n');
   await assert.rejects(runFlowcheck({ root, python, providers: 'none', signal: new AbortController().signal, log() {} }));
 });

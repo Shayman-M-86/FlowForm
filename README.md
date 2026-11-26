@@ -37,7 +37,46 @@ The health feature shows the routing, dependency injection, and error mapping co
 
 Keep request and response schemas in each feature's `schemas.py`. Add `app/schemas` when a transport-independent schema is shared across features or workers.
 
+FlowCheck enforces this structure from a declared definition,
+[architecture.toml](packages/flowcheck/src/flowcheck/architecture.toml): the
+files a feature may hold (`routes`, `service`, `repository`, `schemas`,
+`errors`, `dependencies`), that only `app/api/routers.py` imports a feature's
+routes, that a feature's schemas stay within it, and which layers may not
+import which. Changing the structure is an edit there.
+
 Use `core_session` and `response_session` as named Litestar dependencies. Advanced Alchemy manages request session cleanup. Features and worker workflows own their transactions, typically with `async with session.begin():`. Pass that session to repositories and use a separate session for each concurrent database task. Workers can open their own sessions with `config.get_session()` and own the engine lifecycle of their process.
+
+## Errors
+
+Application code raises an error that says what went wrong, and one table
+decides how it is reported. Define errors next to the code that understands
+them (a feature's or integration's `errors.py`) as a subclass of a category in
+[app/core/errors.py](app/core/errors.py), with a `detail` that is safe for
+clients to see:
+
+```python
+class SurveyNotFoundError(NotFoundError):
+    detail = "The survey does not exist."
+```
+
+[app/api/errors.py](app/api/errors.py) maps the categories to responses, and
+every response is RFC 9457 problem details (`application/problem+json`):
+
+| Raised | Response |
+| --- | --- |
+| `NotFoundError` | 404 |
+| `ConflictError` | 409 |
+| `RejectedError` (a business rule refuses a well-formed request) | 422 |
+| `UnavailableError` (a database or provider is down) | 503 |
+| any other `ApplicationError` | 500 |
+| Litestar's own: invalid input, authentication, guards, unknown routes | 400, 401, 403, 404/405 |
+| anything else (a bug) | 500, with no internal detail |
+
+Do not raise HTTP exceptions or bare built-ins from features: declare input
+constraints in schemas and parameters instead, and let the authentication
+middleware and guards reject requests. An exception's own message is for logs
+only. Expected outcomes are not logged as failures; an unavailable dependency
+logs a warning with its cause; anything reported as a 500 logs its traceback.
 
 ## Database migrations
 
@@ -66,6 +105,11 @@ uv run pyrefly check         # type checking
 uv run python -m pytest      # tests
 ```
 
+Besides conventional lint, Ruff's selection runs the security rules (`S`),
+bans imports inside functions (`PLC0415`; a genuine exception needs
+`# noqa: PLC0415` with its reason) and flags statements that do nothing
+(`B018`).
+
 Occasionally, run `uv run vulture` to look for unused code in `app/`. It is a
 manual review aid, not a gate: what it should ignore (the schema mirror in
 `app/models`, framework hooks) is declared under `[tool.vulture]`.
@@ -79,17 +123,25 @@ uv run --group flowcheck flowcheck check
 uv run --group flowcheck flowcheck diff --format json
 uv run --group flowcheck flowcheck diff --base main
 uv run --group flowcheck flowcheck graph --format json
+uv run --group flowcheck flowcheck visualize     # interactive diagram: flowcheck-graph.html
+uv run --group flowcheck flowcheck locality      # import distances, a measurement
+uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
+uv run --group flowcheck flowcheck rules         # every rule and where it applies
 uv run --group flowcheck flowcheck contracts
 uv run --group flowcheck python -m pytest
 ```
 
-See [the flowcheck guide](packages/flowcheck/README.md) for rules, justified
-suppressions and `[tool.flowcheck]` overrides, diagnostic output, regression
-enforcement, validation, and the limits of static inference.
+FlowCheck reports its own architectural and semantic rules plus an allowlist of
+Ruff, Pyrefly and Pyright diagnostics mapped to root causes. See
+[the flowcheck guide](packages/flowcheck/README.md) for rules, the declared
+architecture, import locality, justified suppressions and `[tool.flowcheck]`
+overrides (including per folder), diagnostic output, regression enforcement,
+writing new rules, and the limits of static inference.
 
 For editor underlines and Problems-panel entries, run **Tasks: Run Task →
 Flowcheck: Check Workspace** in VS Code/Cursor after saving your files. A
-manually triggered extension with detailed hovers is also available; see the
+manually triggered extension with detailed hovers and quick fixes (suppress a
+finding with a justified comment) is also available; see the
 [editor extension guide](packages/flowcheck-vscode/README.md) for installation.
 
 ## Authentication and authorization

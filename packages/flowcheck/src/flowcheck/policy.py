@@ -14,6 +14,7 @@ import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from flowcheck import architecture as a
 from flowcheck import registry
 from flowcheck.model import Diagnostic
 
@@ -42,9 +43,32 @@ STALE = registry.rule(
 
 
 @dataclass(frozen=True)
+class Override:
+    """``[[tool.flowcheck.paths]]``: ignore or downgrade rules in some files."""
+
+    match: tuple[str, ...]
+    ignore: frozenset[str] = frozenset()
+    warn: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Policy:
     ignore: frozenset[str] = frozenset()
     warn: frozenset[str] = frozenset()
+    paths: tuple[Override, ...] = ()
+
+    def ignores(self, finding: Diagnostic) -> bool:
+        return finding.rule in self.ignore or any(
+            finding.rule in item.ignore for item in self.covering(finding.path)
+        )
+
+    def downgrades(self, finding: Diagnostic) -> bool:
+        return finding.rule in self.warn or any(
+            finding.rule in item.warn for item in self.covering(finding.path)
+        )
+
+    def covering(self, path: str) -> list[Override]:
+        return [item for item in self.paths if a.matches(path, item.match)]
 
 
 @dataclass(frozen=True)
@@ -60,25 +84,57 @@ def known(rule: str) -> bool:
 
 
 def load(root: Path) -> Policy:
+    """``[tool.flowcheck]``: project-wide and per-path rule overrides.
+
+    [tool.flowcheck]
+    warn = ["FF-R3-004"]              # everywhere
+    ignore = ["FF-R9-001"]
+
+    [[tool.flowcheck.paths]]
+    match = ["app/integrations/**"]   # repository-relative; "!" excludes
+    ignore = ["FF-R8-001"]
+    warn = ["FF-R2-003"]
+    """
     pyproject = root / "pyproject.toml"
     if not pyproject.is_file():
         return Policy()
     settings = tomllib.loads(pyproject.read_text()).get("tool", {}).get("flowcheck")
     if settings is None:
         return Policy()
-    if unexpected := settings.keys() - {"ignore", "warn"}:
+    if unexpected := settings.keys() - {"ignore", "warn", "paths"}:
         raise ValueError(
-            f"[tool.flowcheck]: unknown keys {sorted(unexpected)}; expected ignore, warn"
+            f"[tool.flowcheck]: unknown keys {sorted(unexpected)}; expected ignore, warn, paths"
         )
+    overrides = []
+    for index, item in enumerate(settings.get("paths", [])):
+        where = f"[[tool.flowcheck.paths]] #{index + 1}"
+        if not isinstance(item, dict):
+            raise ValueError(f"{where} must be a table")
+        if unexpected := item.keys() - {"match", "ignore", "warn"}:
+            raise ValueError(
+                f"{where}: unknown keys {sorted(unexpected)}; expected match, ignore, warn"
+            )
+        match = item.get("match")
+        if (
+            not match
+            or not isinstance(match, list)
+            or not all(isinstance(p, str) for p in match)
+        ):
+            raise ValueError(f"{where}.match must be a non-empty list of path patterns")
+        overrides.append(Override(tuple(match), **rule_lists(item, where)))
+    return Policy(**rule_lists(settings, "[tool.flowcheck]"), paths=tuple(overrides))
+
+
+def rule_lists(settings: dict, where: str) -> dict[str, frozenset[str]]:
     values = {}
     for key in ("ignore", "warn"):
         rules = settings.get(key, [])
         if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
-            raise ValueError(f"[tool.flowcheck].{key} must be a list of rule ids")
+            raise ValueError(f"{where}.{key} must be a list of rule ids")
         if unknown := [rule for rule in rules if not known(rule)]:
-            raise ValueError(f"[tool.flowcheck].{key}: unknown rules {unknown}")
+            raise ValueError(f"{where}.{key}: unknown rules {unknown}")
         values[key] = frozenset(rules)
-    return Policy(**values)
+    return values
 
 
 def suppressions(path: str, source: str) -> list[Suppression]:
@@ -122,9 +178,9 @@ def apply(
 ) -> tuple[list[Diagnostic], list[Diagnostic]]:
     """Split findings into those reported and those suppressed inline."""
     findings = [
-        replace(f, severity="warning") if f.rule in policy.warn else f
+        replace(f, severity="warning") if policy.downgrades(f) else f
         for f in findings
-        if f.rule not in policy.ignore
+        if not policy.ignores(f)
     ]
     # A provider suppression is only stale when that provider actually ran.
     active = tuple(f"{name}/" for name in selected)

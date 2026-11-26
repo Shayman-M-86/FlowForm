@@ -2,8 +2,9 @@
 
 from astroid import nodes
 
+from flowcheck.effects import result_discarded
 from flowcheck.registry import hit, rule
-from flowcheck.sites import FunctionSite
+from flowcheck.sites import CallSite, FunctionSite
 from flowcheck.syntax import FUNCTION
 
 UNREACHABLE = rule(
@@ -14,6 +15,25 @@ UNREACHABLE = rule(
     message="No entry point can reach this function.",
     suggestion="Remove it, or connect it to the code that should use it. If a tool or framework runs it, declare that in architecture.py (ENTRY_MODULES) or with a justified suppression.",
 )
+
+NO_EFFECT_CALL = rule(
+    "FF-R8-002",
+    root_cause="R8",
+    severity="warning",
+    detection="A call whose result is discarded, to a function with no side effects, so the call does nothing",
+    message="This call does nothing: its result is discarded and the function has no side effects.",
+    suggestion="Use the result, or remove the call. If the function was meant to do something, its body does not.",
+)
+
+
+@NO_EFFECT_CALL.check(CallSite)
+def no_effect_call(call, ctx):
+    if call.target and result_discarded(call.node) and ctx.effects.is_pure(call.target):
+        yield hit(
+            call.node,
+            f"{call.target} only computes and returns a value",
+            "The returned value is discarded",
+        )
 
 
 @UNREACHABLE.check(FunctionSite)

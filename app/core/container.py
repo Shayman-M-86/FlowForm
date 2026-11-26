@@ -13,8 +13,9 @@ from litestar.di import Provide
 from litestar.logging.config import LoggingConfig
 from litestar.middleware import DefineMiddleware
 from litestar.plugins import PluginProtocol
+from litestar.types import ExceptionHandlersMap
 
-from app.api.errors import problem_details_plugin
+from app.api.errors import exception_handlers, log_exception, problem_details_plugin
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.core.settings import Settings
@@ -68,7 +69,12 @@ class InstantiationCoordinator:
                 "httpx": {"level": "WARNING"},
             },
             log_exceptions="always",
+            # Expected outcomes stay quiet; failures log (see app/api/errors.py).
+            exception_logging_handler=log_exception,
         )
+
+    def build_exception_handlers(self) -> ExceptionHandlersMap:
+        return exception_handlers()
 
     def build_cors_config(self) -> CORSConfig | None:
         if not self.settings.cors_origins:
@@ -87,16 +93,15 @@ class InstantiationCoordinator:
     def build_clients(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=5, follow_redirects=False)
 
-    def build_services(self):
-        pass
-
     def build_guards(self) -> dict[str, PermissionGuard]:
         # The plugin's cached session maker: guard sessions share its pool.
-        return {"permission_guard": PermissionGuard(
-            self.settings.permission_signing_secret,
-            self.core_db.create_session_maker(),
-        )}
-    
+        return {
+            "permission_guard": PermissionGuard(
+                self.settings.permission_signing_secret,
+                self.core_db.create_session_maker(),
+            )
+        }
+
     def build_state(self) -> State:
         return State(self.build_guards())
 

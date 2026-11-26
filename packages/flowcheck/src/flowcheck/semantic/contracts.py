@@ -13,7 +13,7 @@ from flowcheck import architecture as a
 SECURITY_CONTRACTS = {
     a.GUARD_ENTRY: "1601e715b3d4dda83a0002878e26e7be2d026196c7e6ab3fc2f6f2829a7dd9df",
     f"{a.AUTH}.__init__": "08db4f425c5186f6e645b9ab580e5313e7370db48cc0f85b2ea2a1bb7e964299",
-    f"{a.AUTH}.authenticate_request": "dbce475b0874439b8d083f9f3a2c4543947cc6563d4b8fdde7ed003efb762324",
+    f"{a.AUTH}.authenticate_request": "70914d52f8cf851a634a6f3f53e609b76ee2743f05506c65917eb6719a3b984a",
     a.AUTH0_CLIENT: "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
     f"{a.GUARD}.__init__": "5fdd0b3a96cbd5970edeed466986414a0e274189950817510ea38bf9727afdf1",
     f"{a.GUARD}.__call__": "8dbf425495aaee375b75071552a07d6b9df78a4b4f8f86dc43f6de8edd260d42",

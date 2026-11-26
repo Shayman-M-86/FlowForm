@@ -1,13 +1,18 @@
-"""FlowForm's architecture: layers, boundaries, conventions and owned symbols.
+"""FlowForm's architecture: layers, conventions, owned symbols and paths.
 
 This is the single description of the project's structure that both checks and
-the semantic models classify against. Changing a convention (a new layer, a new
-boundary, a renamed guard) is a data change here, not a change to rule code.
-Claude.md remains the authority; these values encode it.
+the semantic models classify against. Where code lives and who may import what
+is declared in ``architecture.toml`` (file roles and the structural rules);
+this module holds the semantic conventions and the path pattern language.
+Changing a convention is a data change, not a change to rule code. Claude.md
+remains the authority; these values encode it.
 """
 
-from dataclasses import dataclass
-from functools import cached_property
+import re
+import tomllib
+from functools import cache, cached_property
+from importlib.resources import files
+from pathlib import PurePosixPath
 
 # Layers ----------------------------------------------------------------------
 
@@ -21,19 +26,16 @@ MODELS = "app.models"
 WORKERS = "app.workers"
 
 
-@dataclass(frozen=True)
-class Boundary:
-    """Submodules of ``layer`` must not import any of ``forbids`` (FF-R3-001)."""
+# Repository shape --------------------------------------------------------------
+# Declared in architecture.toml: file roles, and the structural rules evaluated
+# by flowcheck.constraints.
 
-    layer: str
-    forbids: tuple[str, ...]
-
-
-BOUNDARIES = (
-    Boundary(CAPABILITIES, (API, WORKERS, "litestar")),
-    Boundary(INTEGRATIONS, (FEATURES, API, WORKERS)),
-    Boundary(MODELS, (API, FEATURES, WORKERS, "litestar")),
-)
+ARCHITECTURE_FILE = "architecture.toml"
+DECLARED = tomllib.loads(files("flowcheck").joinpath(ARCHITECTURE_FILE).read_text())
+# Every file under app/ has the role of its first matching pattern.
+ROLES: tuple[tuple[str, str], ...] = tuple(DECLARED.get("roles", {}).items())
+# A feature package directory.
+FEATURE_PACKAGE = "app/features/*"
 
 # Naming conventions ------------------------------------------------------------
 
@@ -96,6 +98,101 @@ def below(module: str, package: str) -> bool:
     return module.startswith(package + ".")
 
 
+# Path patterns -----------------------------------------------------------------
+# Repository-relative: ``*`` one directory level (or part of a name), ``**`` any
+# depth including none, ``{name}`` one directory level captured as ``name``, and
+# a leading ``!`` excludes.
+
+SEGMENT = re.compile(r"\{(\w+)\}|\*|\?|[^*?{]+|\{")
+
+
+@cache
+def compile_pattern(pattern: str) -> re.Pattern[str]:
+    names: set[str] = set()
+    parts = []
+    segments = pattern.split("/")
+    for index, segment in enumerate(segments):
+        last = index == len(segments) - 1
+        if segment == "**":
+            parts.append(".*" if last else "(?:[^/]+/)*")
+            continue
+        regex = ""
+        for token in SEGMENT.finditer(segment):
+            name, text = token.group(1), token.group(0)
+            if name:
+                regex += f"(?P={name})" if name in names else f"(?P<{name}>[^/]+)"
+                names.add(name)
+            elif text == "*":
+                regex += "[^/]*"
+            elif text == "?":
+                regex += "[^/]"
+            else:
+                regex += re.escape(text)
+        parts.append(regex if last else regex + "/")
+    return re.compile("".join(parts))
+
+
+def capture(path: str, pattern: str) -> dict[str, str] | None:
+    """The ``{name}`` values if ``path`` matches ``pattern``, else None."""
+    found = compile_pattern(pattern).fullmatch(path)
+    return found.groupdict() if found else None
+
+
+def bind(pattern: str, values: dict[str, str]) -> str:
+    """``pattern`` with captured ``{name}`` values filled in."""
+    for name, value in values.items():
+        pattern = pattern.replace("{" + name + "}", value)
+    return pattern
+
+
+def matches(path: str, patterns, values: dict[str, str] | None = None) -> bool:
+    """Whether a repository-relative path is selected by ``patterns``.
+
+    A pattern starting with ``!`` excludes: the path must match at least one
+    plain pattern (or there are none) and no excluding one. ``values`` fills
+    in names captured elsewhere; unbound ``{name}`` matches any one level.
+    """
+    bound = [bind(p, values or {}) for p in patterns]
+    include = [p for p in bound if not p.startswith("!")]
+    exclude = [p[1:] for p in bound if p.startswith("!")]
+    return (
+        not include or any(capture(path, p) is not None for p in include)
+    ) and not any(capture(path, p) is not None for p in exclude)
+
+
+def role(path: str) -> str:
+    """The role of a file under app/ (``routes``, ``service``, ...), or ""."""
+    return next((name for pattern, name in ROLES if matches(path, [pattern])), "")
+
+
+def patterns(*roles: str) -> tuple[str, ...]:
+    """The path patterns of the given roles, for a rule's ``paths=``."""
+    return tuple(pattern for pattern, name in ROLES if name in roles)
+
+
+# Feature business code: feature modules other than the HTTP adapter.
+def feature_business_paths() -> tuple[str, ...]:
+    return ("app/features/**", *(f"!{p}" for p in patterns("routes")))
+
+
+def feature_package(path: str) -> str:
+    """The feature directory containing ``path`` (``app/features/surveys``), or ""."""
+    parts = PurePosixPath(path).parts
+    candidate = "/".join(parts[:3])
+    if len(parts) > 3 and matches(candidate, [FEATURE_PACKAGE]):
+        return candidate
+    return ""
+
+
+def domain(path: str) -> str:
+    """The architectural domain of a file: its feature package, else its layer
+    directory (``app/api``), else ``app``."""
+    if feature := feature_package(path):
+        return feature
+    parts = PurePosixPath(path).parts
+    return "/".join(parts[:2]) if len(parts) > 2 else "/".join(parts[:1])
+
+
 def feature_of(module: str) -> str:
     """The feature package owning ``module`` (``app.features.surveys``), or ""."""
     if not below(module, FEATURES):
@@ -148,10 +245,6 @@ def is_permission_operation(symbol: str) -> bool:
         symbol.startswith(PERMISSION_MODULES)
         and symbol.rsplit(".", 1)[-1] in PERMISSION_OPERATIONS
     )
-
-
-def boundary(module: str) -> Boundary | None:
-    return next((item for item in BOUNDARIES if below(module, item.layer)), None)
 
 
 class Architecture:

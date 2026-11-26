@@ -688,4 +688,126 @@ CASES = [
             write_route(False, 'await core_session.execute(text("SELECT 1"))'),
         ),
     ),
+    Case(
+        "FF-R8-002",
+        SERVICE,
+        bad="""
+        def double(value: int) -> int:
+            result = value * 2
+            return result
+        def probe():
+            double(1)
+    """,
+        clean=(
+            # The result is used.
+            """
+        def double(value: int) -> int:
+            return value * 2
+        def probe():
+            return double(1)
+    """,
+            # Called for its effect: it changes its argument.
+            """
+        def record(items: list[int]) -> int:
+            items.append(1)
+            return len(items)
+        def probe():
+            record([])
+    """,
+            # Called for its effect: it raises on invalid input.
+            """
+        def checked(value: int) -> int:
+            if value < 0:
+                raise ValueError("negative")
+            return value
+        def probe():
+            checked(1)
+    """,
+        ),
+    ),
+    Case(
+        "FF-R3-007",
+        "app/features/surveys/helpers.py",
+        bad=modules({"app/features/surveys/helpers.py": "VALUE = 1\n"}),
+        clean=(
+            modules({"app/features/surveys/repository.py": "VALUE = 1\n"}),
+            modules({"app/features/surveys/services/export.py": "VALUE = 1\n"}),
+        ),
+    ),
+    Case(
+        "FF-R3-008",
+        "app/features/alpha/__init__.py",
+        bad=modules({"app/features/alpha/service.py": "VALUE = 1\n"}),
+        clean=(
+            modules(
+                {
+                    "app/features/alpha/service.py": "VALUE = 1\n",
+                    "app/features/alpha/routes.py": "VALUE = 1\n",
+                }
+            ),
+        ),
+    ),
+    Case(
+        "FF-R3-009",
+        ROUTES,
+        bad="""
+        def format_title(value: str) -> str:
+            return value.title()
+    """,
+        clean=(
+            """
+        from litestar import get as get_route
+        @get_route("/recycled")
+        async def recycled() -> int:
+            def helper() -> int:
+                return 1
+            return helper()
+    """,
+        ),
+    ),
+    Case(
+        "FF-R3-010",
+        SERVICE,
+        bad="""
+        from app.features.health import routes as health_routes
+    """,
+        clean=(
+            """
+        from app.features.health import service as health_service
+    """,
+            """
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING:
+            from app.features.health import routes as health_routes
+    """,
+        ),
+    ),
+    Case(
+        # Declared: models never import integrations.
+        "FF-R3-001",
+        "app/models/probe.py",
+        bad=modules(
+            {"app/models/probe.py": "from app.integrations import key_cache\n"}
+        ),
+        clean=(
+            modules({"app/models/probe.py": "from app.models.schema import types\n"}),
+        ),
+    ),
+    Case(
+        "FF-R3-011",
+        "app/features/health/service.py",
+        bad="""
+        from app.features.surveys.schemas import SurveyRead
+    """,
+        clean=(
+            """
+        from app.features.health.schemas import HealthStatus
+    """,
+            """
+        from typing import TYPE_CHECKING
+        if TYPE_CHECKING:
+            from app.features.surveys.schemas import SurveyRead
+    """,
+        ),
+    ),
 ]

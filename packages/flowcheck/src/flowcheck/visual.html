@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowCheck Graph</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --border: #dedcd6; --text: #1d1d1b; --muted: #6b6a65;
+  --accent: #2f5bd3;
+  --application: #2f6fd6; --request: #d9822b; --job: #8a4fd0; --unknown: #8d8b85;
+  --library: #b9b6ad; --event: #3a9a6a; --error: #d23c3c; --warning: #d99a1e; --cycle: #d23c3c;
+  --edge: #a7a49b; --group: #efeee9;
+  --layer-core: #2f6fd6; --layer-api: #d9822b; --layer-features: #3a9a6a; --layer-integrations: #8a4fd0;
+  --layer-models: #b0566b; --layer-database: #2a9aa8; --layer-capabilities: #9a8a2a; --layer-workers: #6b6a65; --layer-other: #8d8b85;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --surface: #1f1f1d; --border: #34332f; --text: #ecebe6; --muted: #9c9a93;
+    --accent: #7ea2ff;
+    --application: #5b93f0; --request: #f0a050; --job: #b07cf0; --unknown: #8d8b85;
+    --library: #5d5b55; --event: #52c08a; --error: #f06060; --warning: #f0b840; --cycle: #f06060;
+    --edge: #5f5d57; --group: #252522;
+    --layer-core: #5b93f0; --layer-api: #f0a050; --layer-features: #52c08a; --layer-integrations: #b07cf0;
+    --layer-models: #e07a92; --layer-database: #4cc3d1; --layer-capabilities: #cdbb4a; --layer-workers: #9c9a93; --layer-other: #8d8b85;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --surface: #1f1f1d; --border: #34332f; --text: #ecebe6; --muted: #9c9a93;
+  --accent: #7ea2ff;
+  --application: #5b93f0; --request: #f0a050; --job: #b07cf0; --unknown: #8d8b85;
+  --library: #5d5b55; --event: #52c08a; --error: #f06060; --warning: #f0b840; --cycle: #f06060;
+  --edge: #5f5d57; --group: #252522;
+  --layer-core: #5b93f0; --layer-api: #f0a050; --layer-features: #52c08a; --layer-integrations: #b07cf0;
+  --layer-models: #e07a92; --layer-database: #4cc3d1; --layer-capabilities: #cdbb4a; --layer-workers: #9c9a93; --layer-other: #8d8b85;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column;
+}
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 650; }
+.tabs { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.tabs button {
+  border: 0; background: transparent; color: var(--muted); padding: 6px 12px; font: inherit; cursor: pointer;
+}
+.tabs button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+select, input[type="search"] {
+  font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0;
+}
+select { max-width: 340px; }
+label.toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; }
+.spacer { flex: 1; }
+.meta { color: var(--muted); font-size: 12px; }
+main { flex: 1; display: flex; min-height: 0; }
+#graph { flex: 1; min-width: 0; min-height: 360px; }
+aside {
+  width: 360px; max-width: 42vw; overflow: auto; padding: 14px 16px;
+  background: var(--surface); border-left: 1px solid var(--border);
+}
+aside h2 { font-size: 14px; margin: 0 0 4px; word-break: break-word; }
+aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
+aside .sub { color: var(--muted); font-size: 12px; word-break: break-all; }
+aside ul { list-style: none; padding: 0; margin: 0; }
+aside li { padding: 6px 0; border-top: 1px solid var(--border); }
+aside li:first-child { border-top: 0; }
+.chip {
+  display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted); margin-right: 4px;
+}
+.chip.error { color: var(--error); border-color: var(--error); }
+.chip.warning { color: var(--warning); border-color: var(--warning); }
+.link { color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted); }
+.legend span::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  margin-right: 5px; vertical-align: -1px; background: var(--swatch);
+}
+.empty { color: var(--muted); }
+.failure { margin: 24px; padding: 14px 16px; border: 1px solid var(--error); border-radius: 8px; color: var(--text); background: var(--surface); }
+@media (max-width: 760px) {
+  main { flex-direction: column; }
+  #graph { min-height: 60vh; }
+  aside { width: auto; max-width: none; border-left: 0; border-top: 1px solid var(--border); }
+  select { max-width: 100%; flex: 1 1 100%; }
+  input[type="search"] { flex: 1 1 140px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>FlowCheck graph</h1>
+  <div class="tabs" role="group" aria-label="View">
+    <button id="tab-execution" aria-pressed="true">Execution</button>
+    <button id="tab-modules" aria-pressed="false">Modules</button>
+  </div>
+  <select id="context" aria-label="Execution context"></select>
+  <input id="search" type="search" placeholder="Find a function or module" aria-label="Search">
+  <label class="toggle"><input id="show-libraries" type="checkbox" checked> Libraries</label>
+  <label class="toggle"><input id="show-events" type="checkbox" checked> Events</label>
+  <span class="spacer"></span>
+  <span class="meta" id="meta"></span>
+</header>
+<main>
+  <div id="graph" role="img" aria-label="Interactive graph of the analysed application"></div>
+  <aside id="panel" aria-live="polite"></aside>
+</main>
+<script id="data" type="application/json">/*__DATA__*/{}</script>
+<script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.js"></script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const $ = (id) => document.getElementById(id);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Never leave a blank page: show what went wrong instead.
+function fail(message) {
+  $("graph").innerHTML = `<div class="failure"><strong>The diagram could not be drawn.</strong><br>${escapeHtml(message)}<br><span class="sub">Regenerate it with <code>flowcheck visualize</code>; if this persists, open the browser console for details.</span></div>`;
+}
+window.addEventListener("error", (event) => fail(event.message));
+if (typeof cytoscape === "undefined") throw new Error("Cytoscape.js did not load from the CDN; the page needs network access.");
+
+const state = { view: "execution", context: "", libraries: true, events: true, query: "" };
+const nodesById = new Map(DATA.execution.nodes.map((n) => [n.id, n]));
+const contextsById = new Map(DATA.contexts.map((c) => [c.id, c]));
+const findingsByNode = new Map();
+const findingsByModule = new Map();
+for (const f of DATA.findings) {
+  if (f.node) (findingsByNode.get(f.node) || findingsByNode.set(f.node, []).get(f.node)).push(f);
+  if (f.module) (findingsByModule.get(f.module) || findingsByModule.set(f.module, []).get(f.module)).push(f);
+}
+const worst = (list) => !list || !list.length ? "" : list.some((f) => f.severity === "error") ? "error" : "warning";
+
+// Controls -------------------------------------------------------------------
+const select = $("context");
+select.append(new Option("Everything", ""));
+for (const c of DATA.contexts) select.append(new Option(c.label, c.id));
+// Open on the busiest route: the most informative default.
+const edgeCount = (id) => DATA.execution.edges.filter((e) => e.contexts.includes(id)).length;
+const routes = DATA.contexts.filter((c) => c.lifetime === "request").sort((x, y) => edgeCount(y.id) - edgeCount(x.id));
+state.context = routes.length ? routes[0].id : "";
+select.value = state.context;
+$("meta").textContent = `${DATA.meta.root} · ${DATA.findings.length} findings · ${DATA.meta.generated}`;
+
+select.onchange = () => { state.context = select.value; draw(); };
+$("show-libraries").onchange = (e) => { state.libraries = e.target.checked; draw(); };
+$("show-events").onchange = (e) => { state.events = e.target.checked; draw(); };
+$("search").oninput = (e) => { state.query = e.target.value.trim().toLowerCase(); highlight(); };
+for (const view of ["execution", "modules"]) {
+  $(`tab-${view}`).onclick = () => {
+    state.view = view;
+    $("tab-execution").setAttribute("aria-pressed", view === "execution");
+    $("tab-modules").setAttribute("aria-pressed", view === "modules");
+    select.hidden = $("show-libraries").parentElement.hidden = $("show-events").parentElement.hidden = view !== "execution";
+    draw();
+  };
+}
+
+// Elements -------------------------------------------------------------------
+function lifetimeOf(id) {
+  const byContext = DATA.execution.lifetimes[id] || {};
+  if (state.context) return byContext[state.context] || "unknown";
+  const all = new Set(Object.values(byContext));
+  return all.size === 1 ? [...all][0] : all.has("request") ? "request" : [...all][0] || "unknown";
+}
+
+function executionElements() {
+  const edges = DATA.execution.edges.filter((e) => !state.context || e.contexts.includes(state.context));
+  const ids = new Set();
+  for (const e of edges) { ids.add(e.source); ids.add(e.target); }
+  if (state.context) for (const entry of contextsById.get(state.context)?.entries || []) ids.add(entry.symbol);
+  const keep = (id) => {
+    const n = nodesById.get(id);
+    if (!n) return false;
+    if (n.kind === "library" && !state.libraries) return false;
+    if (n.kind === "event" && !state.events) return false;
+    return true;
+  };
+  const elements = [];
+  for (const id of ids) {
+    if (!keep(id)) continue;
+    const n = nodesById.get(id);
+    const classes = [n.kind, `life-${lifetimeOf(id)}`];
+    const severity = worst(findingsByNode.get(id));
+    if (severity) classes.push(`finding-${severity}`);
+    if (n.kind === "event") classes.push(`event-${n.event}`);
+    elements.push({ data: { id, label: n.label }, classes: classes.join(" ") });
+  }
+  for (const e of edges) {
+    if (e.source === e.target || !keep(e.source) || !keep(e.target)) continue;
+    elements.push({ data: { id: `${e.source}->${e.target}:${e.kind}`, source: e.source, target: e.target }, classes: `edge-${e.kind}` });
+  }
+  return elements;
+}
+
+const LAYERS = ["core", "api", "features", "integrations", "models", "database", "capabilities", "workers", "other"];
+function moduleElements() {
+  const elements = [];
+  // Packages that import nothing and are not imported add only clutter.
+  const linked = new Set(DATA.modules.edges.flatMap((e) => [e.source, e.target]));
+  for (const m of DATA.modules.nodes) {
+    if (!linked.has(m.id) && !findingsByModule.has(m.id)) continue;
+    const classes = ["module", `layer-${m.layer}`];
+    const severity = worst(findingsByModule.get(m.id));
+    if (severity) classes.push(`finding-${severity}`);
+    if (m.cycle) classes.push("cycle");
+    elements.push({ data: { id: m.id, label: m.label }, classes: classes.join(" ") });
+  }
+  for (const e of DATA.modules.edges) {
+    elements.push({ data: { id: `${e.source}->${e.target}`, source: e.source, target: e.target }, classes: e.cycle ? "import cycle" : "import" });
+  }
+  return elements;
+}
+
+// Drawing --------------------------------------------------------------------
+function styles() {
+  const life = (name) => ({ selector: `.life-${name}`, style: { "background-color": css(`--${name}`) } });
+  return [
+    { selector: "node", style: {
+      label: "data(label)", "font-size": 11, color: css("--text"), "text-valign": "bottom", "text-margin-y": 4,
+      "text-wrap": "ellipsis", "text-max-width": 160, width: 18, height: 18, "border-width": 0,
+      "text-background-color": css("--bg"), "text-background-opacity": 0.75, "text-background-padding": 2,
+    } },
+    life("application"), life("request"), life("job"), life("unknown"),
+    { selector: "node.entry", style: { shape: "round-rectangle", width: 30, height: 22, "font-weight": "bold" } },
+    { selector: "node.library", style: { shape: "rectangle", width: 12, height: 12, "background-color": css("--library"), color: css("--muted") } },
+    { selector: "node.event", style: { shape: "diamond", width: 16, height: 16, "background-color": css("--event"), color: css("--muted"), "font-size": 10 } },
+    { selector: "node.event-construction", style: { shape: "triangle" } },
+    { selector: "node.event-write, node.event-database", style: { shape: "diamond", "background-color": css("--request") } },
+    { selector: "node.finding-warning", style: { "border-width": 3, "border-color": css("--warning") } },
+    { selector: "node.finding-error", style: { "border-width": 4, "border-color": css("--error") } },
+    { selector: "node.group", style: {
+      "background-color": css("--group"), "border-color": css("--border"), "border-width": 1, shape: "round-rectangle",
+      "text-valign": "top", "text-halign": "center", "font-weight": "bold", color: css("--muted"), padding: 14,
+    } },
+    { selector: "node.module", style: { width: 14, height: 14 } },
+    ...LAYERS.map((name) => ({ selector: `node.layer-${name}`, style: { "background-color": css(`--layer-${name}`) } })),
+    { selector: "node.cycle", style: { "border-width": 3, "border-color": css("--cycle") } },
+    { selector: "edge", style: {
+      width: 1.2, "line-color": css("--edge"), "target-arrow-color": css("--edge"), "target-arrow-shape": "triangle",
+      "arrow-scale": 0.8, "curve-style": "bezier",
+    } },
+    { selector: "edge.edge-binding", style: { "line-style": "dotted" } },
+    { selector: "edge.edge-injection", style: { "line-style": "dashed" } },
+    { selector: "edge.edge-event", style: { "line-color": css("--event"), "target-arrow-color": css("--event"), width: 1 } },
+    { selector: "edge.cycle", style: { "line-color": css("--cycle"), "target-arrow-color": css("--cycle"), width: 2 } },
+    { selector: ".faded", style: { opacity: 0.15 } },
+    { selector: ".match", style: { "border-width": 3, "border-color": css("--accent") } },
+    { selector: ":selected", style: { "border-width": 3, "border-color": css("--accent") } },
+  ];
+}
+
+let cy;
+function draw() {
+  const elements = state.view === "execution" ? executionElements() : moduleElements();
+  if (cy) cy.destroy();
+  cy = cytoscape({
+    container: $("graph"), elements, style: styles(), minZoom: 0.1, maxZoom: 3,
+    layout: state.view === "execution"
+      ? { name: "dagre", rankDir: "LR", nodeSep: 18, rankSep: 70, padding: 20 }
+      : { name: "dagre", rankDir: "LR", nodeSep: 8, rankSep: 110, padding: 20 },
+  });
+  // Small graphs should not fill the screen at giant zoom.
+  if (cy.zoom() > 1.25) { cy.zoom(1.25); cy.center(); }
+  cy.on("tap", "node", (e) => showNode(e.target.id()));
+  cy.on("tap", (e) => { if (e.target === cy) showSummary(); });
+  highlight();
+  showSummary();
+}
+
+function highlight() {
+  if (!cy) return;
+  cy.elements().removeClass("faded match");
+  if (!state.query) return;
+  const hits = cy.nodes().filter((n) => n.id().toLowerCase().includes(state.query));
+  cy.elements().not(hits.closedNeighborhood()).addClass("faded");
+  hits.addClass("match");
+}
+
+// Panel ----------------------------------------------------------------------
+const place = (item) => item.path ? `<div class="sub"><code>${escapeHtml(item.path)}${item.line ? ":" + item.line : ""}</code></div>` : "";
+const findingList = (list) => !list || !list.length ? '<p class="empty">No findings.</p>' : "<ul>" + list.map((f) => `
+  <li><span class="chip ${f.severity}">${escapeHtml(f.severity)}</span><code>${escapeHtml(f.rule)}</code>
+  ${f.root_cause ? `<span class="chip">${escapeHtml(f.root_cause)}</span>` : ""}
+  <div>${escapeHtml(f.message)}</div>
+  <div class="sub">${escapeHtml(f.path)}:${f.line} · ${escapeHtml(f.symbol)}</div>
+  ${f.evidence.length ? `<div class="sub">${f.evidence.map(escapeHtml).join("<br>")}</div>` : ""}
+  ${f.node || f.module ? `<span class="link" data-focus="${escapeHtml(f.node || f.module)}">Show in graph</span>` : ""}
+  </li>`).join("") + "</ul>";
+
+function legend() {
+  const swatch = (name, label) => `<span style="--swatch: var(--${name})">${label}</span>`;
+  return state.view === "execution"
+    ? `<div class="legend">${swatch("application", "Application")}${swatch("request", "Request")}${swatch("job", "Job")}${swatch("unknown", "Unbound")}${swatch("library", "Library")}${swatch("event", "Event")}</div>
+       <p class="sub">Rounded boxes are entry points; diamonds are semantic events (orange: database writes and operations); triangles are constructions. Dotted edges pass a function as a value, dashed edges inject a dependency. A red or amber ring marks a finding.</p>`
+    : `<div class="legend">${LAYERS.filter((l) => cy && cy.nodes(`.layer-${l}`).nonempty()).map((l) => swatch(`layer-${l}`, l)).join("")}</div>
+       <p class="sub">Arrows point from importer to imported module, so lower layers sit to the right. Runtime imports only: TYPE_CHECKING imports never execute. A red ring or edge marks an import cycle.</p>`;
+}
+
+function showSummary() {
+  let html = "";
+  if (state.view === "execution" && state.context) {
+    const c = contextsById.get(state.context);
+    html += `<h2>${escapeHtml(c.label)}</h2><div class="sub">${escapeHtml(c.lifetime)} lifetime</div>`;
+    if (c.entries.length) {
+      html += "<h3>Runs, in order</h3><ul>" + c.entries.map((e) => `
+        <li><span class="chip">${escapeHtml(e.phase)}</span><span class="link" data-focus="${escapeHtml(e.symbol)}">${escapeHtml(e.symbol)}</span>
+        ${e.guarantees.length ? `<div class="sub">Establishes: ${e.guarantees.map(escapeHtml).join(", ")}</div>` : ""}</li>`).join("") + "</ul>";
+    }
+    const ids = new Set(cy.nodes().map((n) => n.id()));
+    html += "<h3>Findings here</h3>" + findingList(DATA.findings.filter((f) => ids.has(f.node)));
+  } else {
+    html += `<h2>${state.view === "execution" ? "Every context" : "Modules"}</h2>`;
+    html += `<div class="sub">${DATA.contexts.length} contexts · ${DATA.execution.edges.length} edges${DATA.meta.complete ? "" : ` · ${DATA.meta.unresolved} unresolved sites`}</div>`;
+    html += "<h3>All findings</h3>" + findingList(DATA.findings);
+  }
+  html += "<h3>Legend</h3>" + legend();
+  $("panel").innerHTML = html;
+}
+
+function showNode(id) {
+  let html = "";
+  if (state.view === "modules") {
+    const m = DATA.modules.nodes.find((n) => n.id === id);
+    if (!m) return showSummary();
+    const out = DATA.modules.edges.filter((e) => e.source === id), into = DATA.modules.edges.filter((e) => e.target === id);
+    html += `<h2>${escapeHtml(id)}</h2>${place(m)}${m.cycle ? '<p><span class="chip error">import cycle</span></p>' : ""}`;
+    html += `<h3>Imports (${out.length})</h3><ul>${out.map((e) => `<li><span class="link" data-focus="${escapeHtml(e.target)}">${escapeHtml(e.target)}</span></li>`).join("") || '<li class="empty">None</li>'}</ul>`;
+    html += `<h3>Imported by (${into.length})</h3><ul>${into.map((e) => `<li><span class="link" data-focus="${escapeHtml(e.source)}">${escapeHtml(e.source)}</span></li>`).join("") || '<li class="empty">None</li>'}</ul>`;
+    html += "<h3>Findings</h3>" + findingList(findingsByModule.get(id));
+  } else {
+    const n = nodesById.get(id);
+    if (!n) return showSummary();
+    html += `<h2>${escapeHtml(n.kind === "event" ? n.label : id)}</h2>${place(n)}`;
+    html += `<p><span class="chip">${escapeHtml(n.phase || n.kind)}</span><span class="chip">${escapeHtml(lifetimeOf(id))} lifetime</span></p>`;
+    if (n.kind === "event") {
+      html += `<h3>Target</h3><code>${escapeHtml(n.target)}</code>`;
+      if (n.detail) html += `<h3>Detail</h3><div>${escapeHtml(n.detail)}</div>`;
+      if (n.trace.length) html += `<h3>Call chain</h3><ul>${n.trace.map((t) => `<li><code>${escapeHtml(t)}</code></li>`).join("")}</ul>`;
+    }
+    const seen = Object.keys(DATA.execution.lifetimes[id] || {});
+    if (seen.length) {
+      html += `<h3>Runs in (${seen.length})</h3><ul>` + seen.map((c) => {
+        const ctx = contextsById.get(c);
+        return `<li><span class="link" data-context="${escapeHtml(c)}">${escapeHtml(ctx ? ctx.label : c)}</span> <span class="chip">${escapeHtml(DATA.execution.lifetimes[id][c])}</span></li>`;
+      }).join("") + "</ul>";
+    }
+    html += "<h3>Findings</h3>" + findingList(findingsByNode.get(id));
+  }
+  $("panel").innerHTML = html;
+}
+
+$("panel").addEventListener("click", (e) => {
+  const focus = e.target.closest("[data-focus]")?.dataset.focus;
+  const context = e.target.closest("[data-context]")?.dataset.context;
+  if (context !== undefined) {
+    state.context = select.value = context;
+    draw();
+  } else if (focus) {
+    if (state.view === "execution" && cy.getElementById(focus).empty()) {
+      const owner = Object.keys(DATA.execution.lifetimes[focus] || {})[0];
+      if (owner !== undefined) { state.context = select.value = owner; draw(); }
+      else if (DATA.modules.nodes.some((m) => m.id === focus)) { $("tab-modules").click(); }
+    }
+    const node = cy.getElementById(focus);
+    if (node.nonempty()) {
+      cy.elements().unselect(); node.select();
+      cy.animate({ center: { eles: node }, zoom: Math.max(cy.zoom(), 1.1) }, { duration: 250 });
+      showNode(focus);
+    }
+  }
+});
+
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => cy && cy.style(styles()));
+draw();
+</script>
+</body>
+</html>

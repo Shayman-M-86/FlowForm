@@ -29,7 +29,7 @@
           "description": "Python executable containing Flowcheck. Defaults to the workspace .venv, then python3 (python on Windows). Supports ${workspaceFolder}."
         },
         "flowcheck.providers": {
-          "type": "string", "enum": ["none", "ruff", "pyright", "ruff,pyright"],
+          "type": "string", "enum": ["none", "ruff", "pyrefly", "pyright", "ruff,pyrefly,pyright"],
           "default": "none", "scope": "resource",
           "description": "Additional providers. The default runs Flowcheck's own checks; existing Ruff and Python extensions can report their own diagnostics."
         }

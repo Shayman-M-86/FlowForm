@@ -21,6 +21,7 @@ def create_app(
         dependencies=coordinator.build_dependencies(),
         logging_config=coordinator.build_logging_config(),
         middleware=coordinator.build_middlewares(),
+        exception_handlers=coordinator.build_exception_handlers(),
         before_send=[attach_permission_token],
         cors_config=coordinator.build_cors_config(),
         plugins=coordinator.build_plugins(),

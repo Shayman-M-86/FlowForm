@@ -92,10 +92,10 @@ For example, a shared SurveyDefinition may be incorporated into multiple request
 - app/database/models/ contains database table mappings.
 Separate representations are introduced only when their responsibilities or validation requirements differ.
 Errors are defined close to the component that understands them.
-- core/errors.py defines common application error types.
+- core/errors.py defines the error categories (not found, conflict, rejected, unavailable) that every application error extends.
 - Feature errors.py defines feature-specific errors.
 - Repositories and integrations may translate recognized infrastructure failures.
-- api/errors.py maps application errors to HTTP responses.
+- api/errors.py maps each category to an HTTP response, so new errors need no wiring.
 - Workers determine retry or failure behaviour.
 Feature services raise meaningful application errors rather than constructing HTTP responses.
 Locations: Feature-local repositories, app/repositories/, and app/database/.

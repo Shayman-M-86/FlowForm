@@ -48,21 +48,29 @@ def semantic_route(root, body, parameters="data: SurveyRead", extra=""):
 
 
 def shared_service(root, source):
+    """Add a service class core constructs and provides to routes."""
     append(root, SERVICE, source)
     container = root / "app/core/container.py"
     text = container.read_text()
-    text = text.replace(
-        "self.http = self.build_clients()",
-        "self.http = self.build_clients()\n        self.surveys = SurveyService()",
+    edits = (
+        (
+            "self.http = self.build_clients()",
+            "self.http = self.build_clients()\n        self.surveys = SurveyService()",
+        ),
+        (
+            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
+            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(self.provide_surveys, sync_to_thread=False)}',
+        ),
+        (
+            "    def build_clients(self)",
+            "    def provide_surveys(self):\n        return self.surveys\n\n    def build_clients(self)",
+        ),
     )
-    text = text.replace(
-        'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-        'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(self.provide_surveys, sync_to_thread=False)}',
-    )
-    text = text.replace(
-        "    def build_services(self):",
-        "    def provide_surveys(self):\n        return self.surveys\n\n    def build_services(self):",
-    )
+    for old, new in edits:
+        # Fail loudly if the container changes shape, rather than silently
+        # building a scenario that is never wired in.
+        assert old in text, f"update shared_service: container lacks {old!r}"
+        text = text.replace(old, new, 1)
     container.write_text(
         text + "\nfrom app.features.surveys.service import SurveyService\n"
     )

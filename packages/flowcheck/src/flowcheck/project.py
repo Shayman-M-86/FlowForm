@@ -12,6 +12,7 @@ from astroid import nodes
 
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
+from flowcheck.semantic.execution import build_execution
 from flowcheck.syntax import FUNCTION, parameters
 from flowcheck.typeserver import TypeServer
 
@@ -86,8 +87,6 @@ class Project:
 
     def execution(self):
         if self._execution is None:
-            from flowcheck.semantic.execution import build_execution
-
             self._execution = build_execution(self)
         return self._execution
 

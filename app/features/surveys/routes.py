@@ -13,9 +13,13 @@ from app.models.schema.types import PathDatabaseId
     "/{survey_id:int}",
     opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
 )
-async def get_survey(project_id: PathDatabaseId, survey_id: PathDatabaseId) -> SurveyRead:
-    if not project_id or not survey_d:
-        raise ValueError("Project ID and Survey ID must be provided")
+async def get_survey(
+    project_id: PathDatabaseId, survey_id: PathDatabaseId
+) -> SurveyRead:
+    if project_id == 1:
+        from app.api.guards.permissions.permission_set import PermissionsSet
+
+        PermissionsSet
     return await service.get_survey(project_id, survey_id)
 
 
@@ -25,3 +29,7 @@ router = Router(
     guards=[require_permission],
     tags=["Surveys"],
 )
+
+
+def recycle(i: int) -> int:
+    return i

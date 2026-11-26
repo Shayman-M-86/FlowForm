@@ -1,5 +1,7 @@
 """Shared semantic facts against FlowForm's real wiring and controlled changes."""
 
+import json
+
 import pytest
 
 pytest.importorskip("flowcheck")
@@ -398,8 +400,6 @@ def test_git_regression_and_graph_json_expose_shared_analysis(app_copy, capsys):
     )
     assert "semantic_analysis" in result
     assert main(["graph", "--root", str(app_copy), "--format", "json"]) == 0
-    import json
-
     graph = json.loads(capsys.readouterr().out)
     assert graph["entries"] and graph["edges"] and "unresolved" in graph
     assert graph["complete"] is False
