@@ -50,6 +50,8 @@ STRUCTURAL_READ_NAMES = frozenset(
 )
 # Free functions in these packages are analysed as context-free roots.
 UNBOUND_ROOT_PACKAGES = (f"{FEATURES}.", f"{CAPABILITIES}.", f"{WORKERS}.")
+# Modules a tool executes directly, outside the application (FF-R8-001 roots).
+ENTRY_MODULES = ("app.database.migrations.env",)  # Alembic
 
 # FlowForm-owned symbols ---------------------------------------------------------
 
@@ -92,6 +94,13 @@ def inside(module: str, package: str) -> bool:
 def below(module: str, package: str) -> bool:
     """True only for modules strictly below ``package``."""
     return module.startswith(package + ".")
+
+
+def feature_of(module: str) -> str:
+    """The feature package owning ``module`` (``app.features.surveys``), or ""."""
+    if not below(module, FEATURES):
+        return ""
+    return ".".join(module.split(".")[:3])
 
 
 def is_route_module(module: str) -> bool:

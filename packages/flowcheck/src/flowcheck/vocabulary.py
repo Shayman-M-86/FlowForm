@@ -68,7 +68,15 @@ ENGINE_FACTORIES = frozenset(
         "sqlalchemy.create_engine",
     }
 )
-HTTP_CLIENTS = frozenset({"httpx.AsyncClient", "httpx.Client"})
+# Public names, and the defining modules the type server reports.
+HTTP_CLIENTS = frozenset(
+    {
+        "httpx.AsyncClient",
+        "httpx.Client",
+        "httpx._client.AsyncClient",
+        "httpx._client.Client",
+    }
+)
 SHARED_KEY_CACHE = "flowform_cache.SharedKeyCache"
 # Calls that build query objects without touching application state.
 PURE_CALLS = frozenset({"sqlalchemy.text", "sqlalchemy.select"})
@@ -86,6 +94,8 @@ SESSION_OPERATIONS = frozenset(
         "close",
     }
 )
+# Session methods that persist changes (FF-R5-006).
+SESSION_WRITES = frozenset({"flush", "commit"})
 # Session methods after which remembered reads and authorization are stale.
 TRANSACTION_BOUNDARIES = frozenset(
     {"flush", "commit", "rollback", "refresh", "begin", "close"}

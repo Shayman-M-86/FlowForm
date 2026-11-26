@@ -9,6 +9,7 @@ rule, so a new rule cannot land without one.
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import dedent
 
 from support import (
     CONTAINER,
@@ -125,6 +126,58 @@ def validation(body):
 
 def path_parameters(project, survey):
     return lambda root: path_route(root, project, survey)
+
+
+# Graph scenarios ----------------------------------------------------------------
+
+
+def modules(files: dict[str, str]):
+    """Write new modules (relative path -> source) into the copied app."""
+
+    def apply(root):
+        for relative, source in files.items():
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            init = path.parent / "__init__.py"
+            if not init.exists():
+                init.write_text("")
+            path.write_text(dedent(source))
+
+    return apply
+
+
+def features(alpha_imports_beta: str, beta_imports_alpha: str):
+    return modules(
+        {
+            "app/features/alpha/service.py": alpha_imports_beta,
+            "app/features/beta/service.py": beta_imports_alpha,
+        }
+    )
+
+
+def write_route(guarded: bool, body: str):
+    """A mounted surveys route given a request session, with or without a guard."""
+
+    def apply(root):
+        (root / ROUTES).write_text(
+            dedent(f"""
+            from litestar import Router, post
+            from litestar.di import NamedDependency
+            from sqlalchemy import text
+            from sqlalchemy.ext.asyncio import AsyncSession
+            from app.api.guards.permissions.guard import require_permission
+            @post("/{{survey_id:int}}")
+            async def write_route(core_session: NamedDependency[AsyncSession]) -> None:
+                {body}
+            router = Router(
+                path="/projects/{{project_id:int}}/surveys",
+                route_handlers=[write_route],
+                guards={"[require_permission]" if guarded else "[]"},
+            )
+        """)
+        )
+
+    return apply
 
 
 CASES = [
@@ -259,6 +312,32 @@ CASES = [
             def commit(self):
                 return None
         def probe(message: Message):
+            message.commit()
+    """,
+        ),
+        providers=tuple([]),
+    ),
+    Case(
+        # Only the type server knows the alias is a session.
+        "FF-R3-003",
+        "app/features/surveys/repository.py",
+        bad="""
+        async def probe(session: AsyncSession):
+            active = session
+            await active.commit()
+    """,
+        clean=(
+            """
+        async def probe(session: AsyncSession):
+            active = session
+            await active.flush()
+    """,
+            """
+        class Message:
+            def commit(self):
+                return None
+        def probe():
+            message = Message()
             message.commit()
     """,
         ),
@@ -458,6 +537,27 @@ CASES = [
         providers=tuple(["pyright"]),
     ),
     Case(
+        "pyrefly/redundant-cast",
+        SERVICE,
+        bad="""
+        from typing import cast
+        def probe(data: SurveyRead) -> int:
+            return cast(int, data.id)
+    """,
+        clean=(
+            """
+        def probe(data: SurveyRead) -> int:
+            return data.id
+    """,
+            """
+        from typing import cast
+        def probe(value: object) -> int:
+            return cast(int, value)
+    """,
+        ),
+        providers=tuple(["pyrefly"]),
+    ),
+    Case(
         "FF-R2-003",
         SERVICE,
         bad=retention("alias['session'] = value"),
@@ -520,6 +620,72 @@ CASES = [
         clean=(
             path_parameters("PathDatabaseId", "PathDatabaseId"),
             path_parameters("FromPath[int]", "Annotated[int, PathParameter(gt=0)]"),
+        ),
+    ),
+    Case(
+        "FF-R8-001",
+        SERVICE,
+        bad="""
+        def leftover():
+            return 1
+    """,
+        clean=(
+            """
+        def helper():
+            return 1
+        HELPERS = [helper]
+    """,
+            """
+        class Box:
+            def size(self):
+                return 1
+        SIZE = Box().size()
+    """,
+        ),
+    ),
+    Case(
+        "FF-R3-006",
+        "app/features/alpha/service.py",
+        bad=features(
+            "from app.features.beta import service as beta\n",
+            "from app.features.alpha import service as alpha\n",
+        ),
+        clean=(
+            features("from app.features.beta import service as beta\n", ""),
+            features(
+                "from app.features.beta import service as beta\n",
+                "from typing import TYPE_CHECKING\n"
+                "if TYPE_CHECKING:\n"
+                "    from app.features.alpha import service as alpha\n",
+            ),
+        ),
+    ),
+    Case(
+        # A cycle inside one feature, between modules.
+        "FF-R3-006",
+        "app/features/surveys/cycle_a.py",
+        bad=modules(
+            {
+                "app/features/surveys/cycle_a.py": "from app.features.surveys import cycle_b\n",
+                "app/features/surveys/cycle_b.py": "from app.features.surveys import cycle_a\n",
+            }
+        ),
+        clean=(
+            modules(
+                {
+                    "app/features/surveys/cycle_a.py": "from app.features.surveys import cycle_b\n",
+                    "app/features/surveys/cycle_b.py": "VALUE = 1\n",
+                }
+            ),
+        ),
+    ),
+    Case(
+        "FF-R5-006",
+        ROUTES,
+        bad=write_route(False, "await core_session.commit()"),
+        clean=(
+            write_route(True, "await core_session.commit()"),
+            write_route(False, 'await core_session.execute(text("SELECT 1"))'),
         ),
     ),
 ]

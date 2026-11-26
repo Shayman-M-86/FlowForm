@@ -6,6 +6,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 from flowcheck import git, policy, providers, registry, rules
 from flowcheck.model import Diagnostic, ordered
@@ -29,6 +30,8 @@ def analyse_all(
     other and with the in-process rules; their output is parsed here.
     """
     projects = [Project(root) for root in roots]
+    for project in projects:  # type servers warm up alongside the providers
+        project.types.prepare()
     policies = [policy.load(root) for root in roots]
     with ThreadPoolExecutor(max_workers=max(1, len(roots) * len(selected))) as pool:
         runs = [
@@ -37,7 +40,10 @@ def analyse_all(
         ]
         results = []
         for project, configured, jobs in zip(projects, policies, runs):
-            findings = rules.analyse(project)
+            try:
+                findings = rules.analyse(project)
+            finally:
+                project.close()  # the type server is only needed by the rules
             for name, job in jobs:
                 findings.extend(providers.PROVIDERS[name][1](project, job.result()))
             findings, suppressed = policy.apply(project, findings, configured, selected)
@@ -72,7 +78,7 @@ def report(
             "command": "contracts",
             "contracts": contracts,
         }, int(any(row["status"] != "reviewed" for row in contracts))
-    result = {
+    result: dict[str, Any] = {
         "schema_version": 1,
         "command": command,
         "providers": {
@@ -140,6 +146,9 @@ def report(
 def display(result: dict) -> None:
     if result["command"] == "rules":
         for line in (*TABLE_HEADER, *registry.documentation_table()):
+            print(line)
+        print()
+        for line in (*TABLE_HEADER, *registry.documentation_table(provider=True)):
             print(line)
         return
     if result["command"] == "graph":
@@ -211,15 +220,18 @@ def main(argv=None) -> int:
     parser.add_argument("--format", choices=["text", "json"], default="text")
     parser.add_argument(
         "--providers",
-        default="ruff,pyright",
-        help="Independent providers: ruff,pyright (or none for custom rules only)",
+        default=",".join(providers.PROVIDERS),
+        help=f"Allowlisted provider diagnostics: {','.join(providers.PROVIDERS)} "
+        "or a subset (none for flowcheck rules only)",
     )
     arguments = parser.parse_args(argv)
     selected = list(dict.fromkeys(arguments.providers.split(",")))
     if selected == ["none"]:
         selected = []
-    if set(selected) - {"ruff", "pyright"}:
-        parser.error("--providers must be ruff, pyright, ruff,pyright or none")
+    if unknown := set(selected) - set(providers.PROVIDERS):
+        parser.error(
+            f"unknown providers {sorted(unknown)}; choose from {list(providers.PROVIDERS)} or none"
+        )
     try:
         result, exit_code = report(
             arguments.root.resolve(), arguments.command, arguments.base, selected

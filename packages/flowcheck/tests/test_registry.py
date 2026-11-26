@@ -2,13 +2,15 @@
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("flowcheck")
 
-from flowcheck import engine, policy, registry  # noqa: E402
+from flowcheck import engine, policy, providers, registry  # noqa: E402
 from flowcheck.cli import TABLE_HEADER, main  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.registry import hit  # noqa: E402
@@ -20,15 +22,22 @@ from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 START, END = "<!-- flowcheck:rules:start -->", "<!-- flowcheck:rules:end -->"
+PROVIDER_START = "<!-- flowcheck:providers:start -->"
+PROVIDER_END = "<!-- flowcheck:providers:end -->"
 SUBJECTS = {ImportSite, FunctionSite, CallSite, Handler, *EventKind}
 ANALYSIS = [item for item in registry.rules().values() if item.kind == "analysis"]
 
 
 def test_rule_ids_are_unique_well_formed_and_documented():
     for item in registry.rules().values():
-        assert re.fullmatch(r"FF-(R\d|S)-\d{3}", item.id), item.id
         assert item.message and item.suggestion and item.detection
         assert item.severity in {"error", "warning"}
+        if item.kind == "provider":
+            provider, _ = item.id.split("/", 1)
+            assert provider in providers.PROVIDERS and item.root_cause
+            assert not item.checks and policy.known(item.id)
+            continue
+        assert re.fullmatch(r"FF-(R\d|S)-\d{3}", item.id), item.id
         if item.kind == "analysis":
             assert item.root_cause == item.id.split("-")[1]
     with pytest.raises(ValueError):
@@ -60,12 +69,17 @@ def test_policy_rules_cannot_be_suppressed_or_configured():
             assert not item.checks and not policy.known(item.id)
 
 
-def test_readme_rule_table_is_generated_from_the_registry():
+@pytest.mark.parametrize(
+    ("start", "end", "provider"),
+    [(START, END, False), (PROVIDER_START, PROVIDER_END, True)],
+    ids=["rules", "providers"],
+)
+def test_readme_tables_are_generated_from_the_registry(start, end, provider):
     text = README.read_text()
-    assert START in text and END in text
-    block = text.split(START, 1)[1].split(END, 1)[0].strip().splitlines()
-    assert block == [*TABLE_HEADER, *registry.documentation_table()], (
-        "Regenerate the README table with `flowcheck rules`"
+    assert start in text and end in text
+    block = text.split(start, 1)[1].split(end, 1)[0].strip().splitlines()
+    assert block == [*TABLE_HEADER, *registry.documentation_table(provider)], (
+        "Regenerate the README tables with `flowcheck rules`"
     )
 
 
@@ -185,3 +199,17 @@ def test_event_checks_receive_one_group_per_site_and_target(app_copy, temporary_
     assert len(probe) == 1
     assert {event.kind for event in probe[0]} == {EventKind.READ}
     assert len({(e.source.line, e.target) for e in probe[0]}) == 1
+
+
+def test_allowlisted_ruff_codes_exist_and_are_stable():
+    """A misspelt or preview-only code would silently never match."""
+    completed = subprocess.run(
+        [sys.executable, "-m", "ruff", "rule", "--all", "--output-format", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    stable = {
+        item["code"] for item in json.loads(completed.stdout) if not item.get("preview")
+    }
+    assert set(registry.provider_rules("ruff")) <= stable

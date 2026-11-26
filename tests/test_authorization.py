@@ -181,7 +181,7 @@ def configured_client(monkeypatch, key):
         permission_signing_secret=SecretStr(SECRET),
         cors_origins=["https://app.flowform.test"],
     )
-    calls = []
+    calls: list[int | str] = []
 
     survey = {"permission": "survey:view", "resource": "survey"}
 

@@ -83,10 +83,6 @@ def reset(root):
 
 
 def expected_root_cause(rule):
-    if rule == "ruff/TRY203":
-        return "R8"
-    if rule.startswith("pyright/"):
-        return "R5"
     return registry.rules()[rule].root_cause
 
 

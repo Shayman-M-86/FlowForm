@@ -92,7 +92,7 @@ def configure_observability(
             meter_provider=meters,
             # Method-only names avoid resource IDs before routing is resolved.
             scope_span_details_extractor=lambda scope: (
-                scope["method"] if scope["type"] == "http" else "HTTP",
+                scope["method"] if scope["type"] == ScopeType.HTTP else "HTTP",
                 {},
             ),
             scopes={ScopeType.HTTP},

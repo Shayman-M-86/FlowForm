@@ -29,15 +29,68 @@ dependencies = [
 [dependency-groups]
 dev = [
     "opentelemetry-test-utils>=0.66b2",
+    "pyrefly>=1.5,<2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-networkx>=3.4",
+    "vulture>=2.16,<3",
 ]
 flowcheck = [
     "flowcheck",
 ]
 
+# Checking process ------------------------------------------------------------
+# Each tool owns one job and runs on its own:
+#
+#   uv run ruff check .                    lint
+#   uv run ruff format --check .           formatting
+#   uv run pyrefly check                   type checking
+#   uv run --group flowcheck flowcheck diff   engineering quality (R1-R9)
+#   uv run python -m pytest                tests
+#
+# Occasionally, by hand (not part of FlowCheck or the checks above):
+#
+#   uv run vulture                         unused code in app/
+#
+# FlowCheck reports only its own rules plus an explicit allowlist of Ruff,
+# Pyrefly and Pyright diagnostics mapped to root causes (`flowcheck rules`
+# lists them). Pyright runs only inside FlowCheck, for the redundancy checks
+# Pyrefly has no equivalent for, so it has no configuration here.
+
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I"]
+# S: security checks (Bandit's rules, run by Ruff).
+select = ["E4", "E7", "E9", "F", "I", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and use fixed fake secrets.
+"tests/**" = ["S101", "S105", "S106"]
+"packages/*/tests/**" = ["S101", "S105", "S106", "S603"]
+# FlowCheck is a developer tool that runs fixed commands (git, Ruff, Pyrefly, Pyright).
+"packages/flowcheck/src/**" = ["S603", "S607"]
+
+[tool.pyrefly]
+project-includes = ["app", "tests", "packages/flowcheck"]
+# FlowCheck's tests import their shared helpers as top-level modules.
+search-path = ["packages/flowcheck/src", "packages/flowcheck/tests", "."]
+
+[tool.pyrefly.errors]
+# Shown by `pyrefly check` and the editor, and consumed by FlowCheck.
+unreachable = "warn"
+
+[tool.vulture]
+paths = ["app"]
+# app/models mirrors the SQL schema (the source of truth): its columns,
+# relationships, column types and enums are used by the database, not by code.
+# The permission catalogue matches the database's permission rows.
+exclude = ["app/models/", "app/api/guards/permissions/permission_set.py"]
+# Names that frameworks and protocols use without a visible reference.
+ignore_names = [
+    "authenticate_request",  # Litestar middleware hook
+    "model_config",          # Pydantic settings
+    "memo",                  # __deepcopy__ protocol parameter
+    "create_app",            # uvicorn factory: app.core.app:create_app
+    "permission_token",      # read back as scope["state"]["permission_token"]
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/flowcheck/tests"]

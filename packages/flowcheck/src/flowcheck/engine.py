@@ -19,6 +19,7 @@ from astroid import nodes
 
 from flowcheck import registry
 from flowcheck.architecture import Architecture
+from flowcheck.graphs import Graphs
 from flowcheck.model import Diagnostic, ordered
 from flowcheck.registry import Check, Hit
 from flowcheck.semantic.model import EventKind
@@ -36,6 +37,16 @@ class Context:
     @cached_property
     def execution(self):
         return self.project.execution()
+
+    @cached_property
+    def graph(self):
+        """Call, reachability and import graphs (see graphs.py)."""
+        return Graphs(self.project, self.execution)
+
+    @property
+    def types(self):
+        """Inferred types from the project's type server (see typeserver.py)."""
+        return self.project.types
 
     def memo(self, key, factory):
         """Cache a derived fact for this analysis (e.g. per function)."""
@@ -120,6 +131,7 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
 
 
 def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnostic]]:
+    project.types.prepare()  # warms up while the semantic model is built
     ctx = Context(project)
     subscribed: dict[object, list[Check]] = defaultdict(list)
     for check in registry.checks() if checks is None else checks:

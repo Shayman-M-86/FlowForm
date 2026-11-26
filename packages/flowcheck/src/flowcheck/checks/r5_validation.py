@@ -1,5 +1,6 @@
 """R5: redundant validation and authorization, and missing boundary guarantees."""
 
+from flowcheck import vocabulary as v
 from flowcheck.checks.support import event_hit
 from flowcheck.parameters import annotation
 from flowcheck.registry import Location, hit, rule
@@ -29,6 +30,14 @@ MISSING_GUARD = rule(
     detection="A mounted route declares a permission without an attached guard",
     message="A mounted route declares a permission without a guard to enforce it.",
     suggestion="Attach the permission guard to the route or its mounted router.",
+)
+UNGUARDED_WRITE = rule(
+    "FF-R5-006",
+    root_cause="R5",
+    severity="warning",
+    detection="A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard",
+    message="A mounted route writes to the database without an authorization guard.",
+    suggestion="Attach the permission guard to the route or its router. If the route is deliberately public (for example, link-token access), suppress this with the reason.",
 )
 PATH_ANNOTATION = rule(
     "FF-R5-005",
@@ -75,6 +84,54 @@ def missing_guard(events, ctx):
             unguarded[0],
             "Route declares a permission but has no mounted guard",
             unguarded[0].context,
+        )
+
+
+def guarded_routes(ctx) -> frozenset[str]:
+    """Request contexts with an authorization entry (an attached guard)."""
+    return ctx.memo(
+        "guarded_routes",
+        lambda: frozenset(
+            entry.context
+            for entry in ctx.execution.entries
+            if entry.phase == "authorization"
+        ),
+    )
+
+
+def routes(ctx) -> dict[str, str]:
+    """Request context -> mounted path, for contexts that run a handler."""
+    return ctx.memo(
+        "routes",
+        lambda: {
+            entry.context: entry.path
+            for entry in ctx.execution.entries
+            if entry.phase == "handler"
+        },
+    )
+
+
+@UNGUARDED_WRITE.check(EventKind.WRITE)
+@UNGUARDED_WRITE.check(EventKind.DATABASE)
+def unguarded_write(events, ctx):
+    writes = [
+        event
+        for event in events
+        if event.kind == EventKind.WRITE
+        or event.target.rsplit(".", 1)[-1] in v.SESSION_WRITES
+    ]
+    mounted, guarded = routes(ctx), guarded_routes(ctx)
+    unguarded = [
+        event
+        for event in writes
+        if event.context in mounted and event.context not in guarded
+    ]
+    if unguarded:
+        paths = sorted({mounted[event.context] for event in unguarded})
+        yield event_hit(
+            unguarded[0],
+            f"Write: {unguarded[0].target}",
+            f"Unguarded routes: {', '.join(paths)}",
         )
 
 

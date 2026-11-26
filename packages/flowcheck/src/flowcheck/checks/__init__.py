@@ -13,4 +13,5 @@ from flowcheck.checks import (  # noqa: F401
     r5_validation,
     r6_r9_reads,
     r7_conversions,
+    r8_unnecessary,
 )

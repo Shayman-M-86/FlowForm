@@ -4,8 +4,12 @@ A rule is metadata (id, root cause, severity, message, suggestion and its
 documentation row) plus one or more checks. A check subscribes to one subject
 the engine visits, and yields ``Hit`` objects; it never builds a
 ``Diagnostic`` itself. Everything else -- the known-rule list used by
-configuration and suppressions, metrics, the README table and the
+configuration and suppressions, metrics, the README tables and the
 ``flowcheck rules`` command -- is derived from this registry.
+
+Provider rules (``kind="provider"``, ids such as ``pyright/reportUnreachable``)
+have no checks: they are the allowlist of Ruff, Pyrefly and Pyright
+diagnostics flowcheck consumes, declared in ``providers.py``.
 
     R3_004 = rule("FF-R3-004", root_cause="R3", severity="error", ...)
 
@@ -22,6 +26,7 @@ from typing import Any, Literal
 from astroid import nodes
 
 Severity = Literal["error", "warning"]
+Kind = Literal["analysis", "policy", "provider"]
 
 # Supplementary counts in check/diff output, keyed by the root causes they sum.
 METRICS: dict[str, tuple[str, ...]] = {
@@ -79,7 +84,7 @@ class Rule:
     severity_note: str = ""  # documentation override, e.g. a split severity
     confidence: str = ""  # default: confirmed for errors, suspected for warnings
     supersedes: tuple[str, ...] = ()  # rules dropped at this rule's sites
-    kind: Literal["analysis", "policy"] = "analysis"
+    kind: Kind = "analysis"
     checks: list[Check] = field(default_factory=list)
 
     def check(self, subject, *, fallback: bool = False):
@@ -125,18 +130,34 @@ def rules() -> dict[str, Rule]:
     # Importing the rule modules registers them; the import is idempotent.
     import flowcheck.checks  # noqa: F401
     import flowcheck.policy  # noqa: F401
+    import flowcheck.providers  # noqa: F401
 
     return dict(sorted(_RULES.items()))
 
 
 def suppressible() -> frozenset[str]:
     """Rule ids that configuration and inline suppressions may name."""
-    return frozenset(id for id, item in rules().items() if item.kind == "analysis")
+    return frozenset(id for id, item in rules().items() if item.kind != "policy")
+
+
+def provider_rules(provider: str) -> dict[str, Rule]:
+    """The allowlisted diagnostics of one provider, by the provider's own code."""
+    prefix = f"{provider}/"
+    return {
+        id.removeprefix(prefix): item
+        for id, item in rules().items()
+        if item.kind == "provider" and id.startswith(prefix)
+    }
 
 
 def checks() -> list[Check]:
     return [check for item in rules().values() for check in item.checks]
 
 
-def documentation_table() -> list[str]:
-    return [item.table_row() for item in rules().values()]
+def documentation_table(provider: bool = False) -> list[str]:
+    """flowcheck's own rules, or (``provider=True``) the provider allowlist."""
+    return [
+        item.table_row()
+        for item in rules().values()
+        if (item.kind == "provider") == provider
+    ]

@@ -13,6 +13,7 @@ from astroid import nodes
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
 from flowcheck.syntax import FUNCTION, parameters
+from flowcheck.typeserver import TypeServer
 
 
 @contextmanager
@@ -76,6 +77,12 @@ class Project:
         }
         self._ancestors: dict[str, frozenset[str]] = {}
         self._execution = None
+        # Inferred types for this snapshot; the server starts on first query.
+        self.types = TypeServer(self)
+
+    def close(self) -> None:
+        """Stop this project's type server, if one was started."""
+        self.types.close()
 
     def execution(self):
         if self._execution is None:
@@ -247,6 +254,13 @@ class Project:
                             return "database"
                         if typ in v.HTTP_CLIENTS:
                             return "external"
+            # Aliases, loop variables, attributes and call results: ask the
+            # type server what the receiver is.
+            inferred = self.types.symbols(receiver)
+            if inferred & v.ASYNC_SESSIONS:
+                return "database"
+            if inferred & v.HTTP_CLIENTS:
+                return "external"
         return None
 
     def operation_chain(

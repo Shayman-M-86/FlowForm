@@ -56,11 +56,19 @@ uv run alembic -n core revision --autogenerate -m "describe the core schema chan
 
 ## Checks
 
+Each tool owns one job; the process and every tool's settings are declared in
+`pyproject.toml`.
+
 ```sh
-uv run ruff check .
-uv run ruff format --check .
-uv run python -m pytest
+uv run ruff check .          # lint
+uv run ruff format --check . # formatting
+uv run pyrefly check         # type checking
+uv run python -m pytest      # tests
 ```
+
+Occasionally, run `uv run vulture` to look for unused code in `app/`. It is a
+manual review aid, not a gate: what it should ignore (the schema mirror in
+`app/models`, framework hooks) is declared under `[tool.vulture]`.
 
 Architecture-aware analysis follows the ownership and lifecycle principles in
 `Claude.md`. Install its optional dependency group and run from the repository root:

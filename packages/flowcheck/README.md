@@ -26,12 +26,13 @@ Python files) against HEAD or `--base`. `--base main` uses that commit's tree,
 not an implicit merge base; ignored files are excluded. Use `--root
 /absolute/path/to/FlowForm-New-API` when running elsewhere.
 
-Astroid, Grimp and Complexipy always run. Ruff and Pyright run by default, in
-parallel, and keep their own diagnostic identifiers. For focused investigation
-use `--providers none`, `--providers ruff` or `--providers pyright`.
+Astroid, Grimp and Complexipy always run. Ruff, Pyrefly and Pyright run by
+default, in parallel, restricted to the [provider allowlist](#provider-allowlist).
+For focused investigation pass a subset such as `--providers pyrefly`, or
+`--providers none` for flowcheck's own rules only.
 
-Pyright uses the Python environment running flowcheck for both snapshots, so
-install the API dependencies there. The Pyright distribution needs Node.js and
+Pyrefly and Pyright use the Python environment running flowcheck for both
+snapshots, so install the API dependencies there. The Pyright distribution needs Node.js and
 may download it when unavailable; after that, analysis needs no network access.
 JSON output records the provider versions used.
 
@@ -48,35 +49,97 @@ JSON output records the provider versions used.
 | `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | Error |
 | `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/workers/HTTP mechanisms | Error |
 | `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | Error |
-| `FF-R3-003` | R3 | A repository commits a typed caller-provided `AsyncSession` | Error |
+| `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | Error |
 | `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | Error |
 | `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | Error |
+| `FF-R3-006` | R3 | Runtime imports form a cycle between two features, or between modules | Warning |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | Warning |
 | `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | Warning |
 | `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | Error |
 | `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | Error |
+| `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | Warning |
 | `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | Warning |
 | `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | Warning |
+| `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | Warning |
 | `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | Warning |
 | `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | Warning |
 | `FF-S-002` | — | An inline suppression no longer matches any finding | Warning |
 <!-- flowcheck:rules:end -->
 
-Provider diagnostics keep their own identifiers:
+### Provider allowlist
 
+flowcheck does not lint or type check: `ruff check` and `pyrefly check` do that
+on their own (see the root `pyproject.toml`). It consumes only these provider
+diagnostics, each mapped to a root cause, and drops everything else the
+providers print. Each kind of finding has one owner: Pyrefly reports what it
+can, and Pyright runs only for the redundancy checks Pyrefly has no equivalent
+for, with its own type checking switched off.
+
+<!-- flowcheck:providers:start -->
 | Rule | Root cause | Detection | Severity |
 | --- | --- | --- | --- |
-| `ruff/…` | — | The repository's own Ruff selection | Error, from Ruff |
-| `ruff/TRY203`, `ruff/C4…`, `ruff/PIE…` | R8 / R7 / — | Rules flowcheck adds to the repository selection: useless re-raise, unnecessary comprehensions, misc. smells | Warning, from Ruff |
-| `pyright/…` | — | Ordinary type errors | Error, from Pyright |
-| `pyright/reportUnnecessaryIsInstance`, `reportUnnecessaryComparison`, `reportUnnecessaryCast` | R5 | Redundant checks or casts established by the type system | Warning, from Pyright |
-| `pyright/reportUnreachable` | R8 | Unreachable implementation | Warning, from Pyright |
+| `pyrefly/redundant-cast` | R5 | A `cast` to the type the value already has | Warning |
+| `pyrefly/unnecessary-type-conversion` | R7 | `str(x)` where `x` is a `str` | Warning |
+| `pyrefly/unreachable` | R8 | Code after an unconditional exit | Warning |
+| `pyrefly/unreachable-except-clause` | R8 | An `except` an earlier one covers | Warning |
+| `pyright/reportAssertAlwaysTrue` | R8 | An assertion that can never fail | Warning |
+| `pyright/reportUnnecessaryComparison` | R5 | A comparison that is always decided | Warning |
+| `pyright/reportUnnecessaryContains` | R5 | An `in` test that is always decided | Warning |
+| `pyright/reportUnnecessaryIsInstance` | R5 | An `isinstance` the type guarantees | Warning |
+| `ruff/C400` | R7 | Unnecessary generator passed to `list()` | Warning |
+| `ruff/C401` | R7 | Unnecessary generator passed to `set()` | Warning |
+| `ruff/C402` | R7 | Unnecessary generator passed to `dict()` | Warning |
+| `ruff/C403` | R7 | Unnecessary list comprehension passed to `set()` | Warning |
+| `ruff/C404` | R7 | Unnecessary list comprehension passed to `dict()` | Warning |
+| `ruff/C405` | R7 | Unnecessary list or tuple literal passed to `set()` | Warning |
+| `ruff/C406` | R7 | Unnecessary list or tuple literal passed to `dict()` | Warning |
+| `ruff/C408` | R7 | Unnecessary `dict()`, `list()` or `tuple()` call | Warning |
+| `ruff/C409` | R7 | Unnecessary literal passed to `tuple()` | Warning |
+| `ruff/C410` | R7 | Unnecessary literal passed to `list()` | Warning |
+| `ruff/C411` | R7 | Unnecessary `list()` around a list comprehension | Warning |
+| `ruff/C413` | R7 | Unnecessary `list()` or `reversed()` around `sorted()` | Warning |
+| `ruff/C414` | R7 | Unnecessary inner conversion inside another conversion | Warning |
+| `ruff/C415` | R7 | Unnecessary subscript reversal before an ordering call | Warning |
+| `ruff/C416` | R7 | Unnecessary comprehension that only copies its iterable | Warning |
+| `ruff/C417` | R7 | Unnecessary `map()` with a lambda | Warning |
+| `ruff/C418` | R7 | Unnecessary dict literal or comprehension in `dict()` | Warning |
+| `ruff/C419` | R7 | Unnecessary list comprehension in `any()` or `all()` | Warning |
+| `ruff/C420` | R7 | Unnecessary dict comprehension for a constant value | Warning |
+| `ruff/FURB132` | R8 | A membership check before `set.remove()`; use `discard()` | Warning |
+| `ruff/FURB136` | R8 | A conditional expression reimplementing `min()`/`max()` | Warning |
+| `ruff/FURB187` | R7 | A reversed copy assigned back instead of `reverse()` | Warning |
+| `ruff/FURB192` | R7 | A full `sorted()` only to take the min or max | Warning |
+| `ruff/PERF101` | R7 | An iterable cast to `list()` only to be iterated | Warning |
+| `ruff/PERF102` | R7 | `.items()` iterated when only keys or values are used | Warning |
+| `ruff/PERF402` | R7 | A list copied element by element in a loop | Warning |
+| `ruff/PIE790` | R8 | An unnecessary `pass` or `...` placeholder | Warning |
+| `ruff/PIE794` | R8 | A class field defined twice | Warning |
+| `ruff/PIE800` | R7 | An unnecessary `**` spread of a dict literal | Warning |
+| `ruff/PIE804` | R7 | Keyword arguments passed through an unnecessary dict | Warning |
+| `ruff/PIE807` | R8 | A lambda that reimplements a builtin such as `list` | Warning |
+| `ruff/PIE808` | R8 | An unnecessary `0` start passed to `range()` | Warning |
+| `ruff/RET501` | R8 | An explicit `return None` where nothing is returned | Warning |
+| `ruff/RET504` | R8 | A variable assigned only to be returned | Warning |
+| `ruff/SIM103` | R8 | An `if` returning `True`/`False` instead of the condition | Warning |
+| `ruff/SIM110` | R8 | A loop that reimplements `any()` or `all()` | Warning |
+| `ruff/SIM118` | R7 | Membership tested against `dict.keys()` instead of the dict | Warning |
+| `ruff/SIM208` | R8 | A double negation | Warning |
+| `ruff/SIM210` | R8 | `True if x else False` instead of `bool(x)` | Warning |
+| `ruff/SIM211` | R8 | `False if x else True` instead of `not x` | Warning |
+| `ruff/SIM222` | R8 | An `or` whose result is always true | Warning |
+| `ruff/SIM223` | R8 | An `and` whose result is always false | Warning |
+| `ruff/SIM401` | R8 | An `if`/`else` that reimplements `dict.get()` | Warning |
+| `ruff/SIM910` | R8 | `dict.get(key, None)` with a redundant default | Warning |
+| `ruff/SIM911` | R7 | `zip(d.keys(), d.values())` instead of `d.items()` | Warning |
+| `ruff/TRY203` | R8 | A `try`/`except` that only re-raises | Warning |
+<!-- flowcheck:providers:end -->
 
-Errors are enforced architectural rules or provider errors; suspected
-inefficiencies stay warnings. Conventional findings without a reliable mapping
-have `root_cause: null`; flowcheck does not invent causes for lint or type errors
-and does not reimplement checks the providers already own.
+Provider findings are warnings: they point at suspected waste, not broken
+contracts. Errors are enforced architectural rules. To consume another provider
+diagnostic, add one `ALLOWLIST` entry to
+[providers.py](src/flowcheck/providers.py); the provider's configuration,
+parsing, suppressions and this table follow from it.
 
 The lifecycle rules encode FlowForm's centralized construction convention:
 constructing a DTO inside a service is normal, constructing `httpx.AsyncClient`
@@ -99,8 +162,10 @@ Several rules can be listed (`ignore[FF-R2-001, FF-R3-004]`). A reason is
 required; without one the suppression is ignored and reported as `FF-S-001`.
 Suppressions that stop matching a finding are reported as `FF-S-002`, so they
 cannot silently hide a later regression. Output includes a `suppressed` count.
-Provider findings can be suppressed the same way, although Ruff's `# noqa` and
-Pyright's `# pyright: ignore` keep working as usual.
+Allowlisted provider findings can be suppressed the same way, although Ruff's
+`# noqa`, Pyrefly's `# pyrefly: ignore` and Pyright's `# pyright: ignore` keep
+working as usual. Naming a provider diagnostic outside the allowlist is an
+unknown rule (`FF-S-001`).
 
 **The whole project.** Add a section to the root `pyproject.toml`:
 
@@ -214,9 +279,9 @@ describes the supported patterns and framework contracts.
 | Rules | [registry.py](src/flowcheck/registry.py), [checks/](src/flowcheck/checks/) | Rule metadata and checks, one module per root cause |
 | Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, building diagnostics, rule interactions |
 | Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, boundaries and symbols; library symbol catalogs |
-| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py) | Astroid/Grimp project model and shared syntax helpers |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, and NetworkX call and import graphs |
 | Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
-| Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions, configuration, Ruff/Pyright, metrics, diff |
+| Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions, configuration, provider allowlist and runners, metrics, diff |
 
 The engine visits imports, functions, their calls, mounted handlers and
 semantic event groups once each, and hands every subject to the checks that
@@ -267,6 +332,47 @@ straight-line scan).
    share facts between checks. Use `fallback=True` for a structural check that
    only covers code the semantic model cannot reach, and `supersedes=(...)` when
    one rule's proof makes another rule's report redundant.
+
+   **Need a type?** Astroid only knows types that are annotated or constructed
+   nearby. For an alias, loop variable, call result or attribute, ask the type
+   server, which answers with Pyrefly's inferred type as qualified names that
+   match the vocabulary:
+
+   ```python
+   if ctx.types.symbols(receiver) & v.ASYNC_SESSIONS:
+       ...
+   inferred = ctx.types.of(node)  # InferredType: kind, name, args, literal
+   ```
+
+   An empty answer means unknown: the check must stay correct, only less
+   precise. Each project starts its own private server on the first query and
+   stops it after the rules run, so `diff` asks each revision about its own
+   code. A server that cannot start is an analysis error, never a clean result.
+   Pyrefly does not infer unannotated parameters, so annotations remain the
+   source of truth for them.
+
+   **Need a graph?** `ctx.graph` holds NetworkX graphs of the project, built
+   once per analysis: `calls` (what can make what run: interpreted calls,
+   static references such as a handler listed in a router, imports and
+   framework hooks, each edge labelled `via`) and `imports` (runtime imports;
+   `TYPE_CHECKING` imports never execute and are left out). Nodes are
+   qualified names, matching `project.functions` and execution symbols.
+
+   ```python
+   if site.name not in ctx.graph.reachable:            # no entry point runs it
+       ...
+   chain = ctx.graph.path(handler, target)             # shortest call chain
+   cycle = ctx.graph.cycle(ctx.graph.imports, a, b)    # a cycle through a -> b
+   networkx.immediate_dominators(ctx.graph.calls, root)  # any NetworkX algorithm
+   ```
+
+   Entry points are the execution model's entries, the app factory and
+   `architecture.ENTRY_MODULES` (modules a tool runs directly, such as
+   Alembic's `env.py`). A function the framework calls without a visible
+   reference (a dunder, an override of a third-party hook, or anything with a
+   registering decorator) counts as reachable from its class or module, and a
+   method counts as used when its name is accessed anywhere, because dynamic
+   dispatch is not followed.
 3. **Need a new semantic fact?** Add an `EventKind`, and record it from a call
    model (`@CALLS.symbol(...)`, `@CALLS.method(...)` in
    [semantic/libraries.py](src/flowcheck/semantic/libraries.py)) or from
@@ -350,5 +456,8 @@ same scenarios through `flowcheck diff`, and restore the original bytes in
 
 Provider APIs: [Astroid](https://pylint.readthedocs.io/projects/astroid/en/stable/api/general.html),
 [Grimp](https://grimp.readthedocs.io/en/stable/usage.html),
+[NetworkX](https://networkx.org/documentation/stable/reference/index.html),
+[Ruff](https://docs.astral.sh/ruff/rules/),
+[Pyrefly](https://pyrefly.org/en/docs/error-kinds/),
 [Pyright](https://github.com/microsoft/pyright/blob/main/docs/configuration.md),
 [Complexipy](https://complexipy.com/api-reference/).

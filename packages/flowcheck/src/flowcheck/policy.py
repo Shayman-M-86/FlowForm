@@ -18,7 +18,6 @@ from flowcheck import registry
 from flowcheck.model import Diagnostic
 
 SUPPRESSION = re.compile(r"#\s*flowcheck:\s*ignore\[([^\]]*)\](.*)$")
-PROVIDER_PREFIXES = ("ruff/", "pyright/")
 
 UNJUSTIFIED = registry.rule(
     "FF-S-001",
@@ -57,7 +56,7 @@ class Suppression:
 
 
 def known(rule: str) -> bool:
-    return rule in registry.suppressible() or rule.startswith(PROVIDER_PREFIXES)
+    return rule in registry.suppressible()
 
 
 def load(root: Path) -> Policy:
@@ -168,7 +167,9 @@ def apply(
                 rule
                 for rule in item.rules
                 if (item, rule) not in used
-                and (not rule.startswith(PROVIDER_PREFIXES) or rule.startswith(active))
+                and (
+                    registry.rules()[rule].kind != "provider" or rule.startswith(active)
+                )
             ]
             if stale:
                 notes.append(

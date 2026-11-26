@@ -19,6 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from astroid import nodes
+
 from flowcheck.semantic.model import UNKNOWN, EventKind, Facts, Frame, State, Value
 
 if TYPE_CHECKING:
@@ -33,7 +35,7 @@ class Call:
     target: Value
     args: list[Value]
     kwargs: dict[str, Value]
-    node: object
+    node: nodes.NodeNG
     state: State
     frame: Frame
 

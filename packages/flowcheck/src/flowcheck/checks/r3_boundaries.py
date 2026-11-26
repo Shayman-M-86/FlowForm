@@ -4,6 +4,7 @@ from astroid import nodes
 
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
+from flowcheck.graphs import type_checking_only
 from flowcheck.parameters import annotation
 from flowcheck.registry import Location, hit, rule
 from flowcheck.sites import CallSite, Handler, ImportSite
@@ -29,7 +30,7 @@ REPOSITORY_COMMIT = rule(
     "FF-R3-003",
     root_cause="R3",
     severity="error",
-    detection="A repository commits a typed caller-provided `AsyncSession`",
+    detection="A repository commits an `AsyncSession`, annotated or inferred by the type server",
     message="Repository commits a caller-owned transaction.",
     suggestion="Let the feature service or worker workflow decide when to commit.",
 )
@@ -50,6 +51,15 @@ MANUAL_ROUTE_VALIDATION = rule(
     suggestion="Use Litestar parameter constraints or request-schema validators for input validation. Put business checks in the service and raise an application error with a central HTTP mapping.",
 )
 
+IMPORT_CYCLE = rule(
+    "FF-R3-006",
+    root_cause="R3",
+    severity="warning",
+    detection="Runtime imports form a cycle between two features, or between modules",
+    message="Runtime imports form a cycle.",
+    suggestion="Break the cycle: move what both sides need into a shared model or capability, or invert one dependency. TYPE_CHECKING imports do not count.",
+)
+
 
 @BOUNDARY_IMPORT.check(ImportSite)
 def boundary_import(site, ctx):
@@ -58,6 +68,30 @@ def boundary_import(site, ctx):
         yield hit(
             site.node, f"{site.module} imports {site.imported}", symbol="<module>"
         )
+
+
+@IMPORT_CYCLE.check(ImportSite)
+def import_cycle(site, ctx):
+    graphs = ctx.graph
+    if type_checking_only(site.node):
+        return
+    source, target = a.feature_of(site.module), a.feature_of(site.imported)
+    if source and target and source < target:
+        cycle = graphs.cycle(graphs.features, source, target)
+        if cycle:
+            yield hit(
+                site.node,
+                "Features depend on each other: " + " -> ".join(cycle),
+                f"{site.module} imports {site.imported}",
+                message="Two features import each other.",
+                symbol="<module>",
+            )
+            return
+    # One report per module cycle: at the imports of its first module.
+    component = graphs.module_cycle(site.module)
+    if site.imported in component and site.module == min(component):
+        cycle = graphs.cycle(graphs.imports, site.module, site.imported)
+        yield hit(site.node, "Import cycle: " + " -> ".join(cycle), symbol="<module>")
 
 
 @PERMISSION_IN_BUSINESS.check(CallSite)
@@ -81,7 +115,7 @@ def repository_commit(call, ctx):
         and func.attrname == "commit"
         and ctx.project.operation(call.node) == "database"
     ):
-        yield hit(call.node, f"{func.as_string()} uses a typed AsyncSession parameter.")
+        yield hit(call.node, f"{func.as_string()} commits an AsyncSession.")
 
 
 @HTTP_ERROR_IN_BUSINESS.check(CallSite)

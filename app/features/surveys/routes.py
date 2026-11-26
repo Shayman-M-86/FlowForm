@@ -14,7 +14,7 @@ from app.models.schema.types import PathDatabaseId
     opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
 )
 async def get_survey(project_id: PathDatabaseId, survey_id: PathDatabaseId) -> SurveyRead:
-    if not project_id or not survey_id:
+    if not project_id or not survey_d:
         raise ValueError("Project ID and Survey ID must be provided")
     return await service.get_survey(project_id, survey_id)
 

@@ -92,10 +92,18 @@ def test_unjustified_and_stale_suppressions_are_reported(app_copy):
 
 def test_provider_suppression_is_not_stale_when_provider_skipped(app_copy):
     (app_copy / CAPABILITY).write_text(
-        "value = 1  # flowcheck: ignore[ruff/E501] generated constant\n"
+        "value = 1  # flowcheck: ignore[ruff/TRY203] generated constant\n"
     )
     findings, _, _ = check(app_copy)
     assert "FF-S-002" not in findings
+
+
+def test_suppressing_a_provider_diagnostic_outside_the_allowlist_is_unknown(app_copy):
+    (app_copy / CAPABILITY).write_text(
+        "value = 1  # flowcheck: ignore[ruff/E501] long generated constant\n"
+    )
+    findings, _, _ = check(app_copy)
+    assert "unknown rules" in findings["FF-S-001"]["message"]
 
 
 def test_project_configuration_can_downgrade_or_disable_rules(app_copy, capsys):
@@ -115,11 +123,31 @@ def test_project_configuration_can_downgrade_or_disable_rules(app_copy, capsys):
     assert "unknown rules" in json.loads(capsys.readouterr().out)["error"]
 
 
-def test_extended_ruff_rules_are_warnings(app_copy):
-    append(app_copy, SERVICE, "def probe(items):\n    return list(x for x in items)\n")
-    findings = providers.lint(Project(app_copy))
-    extended = [f for f in findings if f.rule.startswith("ruff/C4")]
-    assert extended and all(f.severity == "warning" for f in extended)
+def test_providers_report_only_allowlisted_diagnostics(app_copy):
+    """Conventional lint and type errors stay with the standalone tools."""
+    append(
+        app_copy,
+        SERVICE,
+        "import os\n"  # ruff F401 and an ordinary type error are not allowlisted
+        "def probe(items: list[str]) -> int:\n"
+        "    names = list(x for x in items)\n"  # ruff C400
+        "    if isinstance(items, list):\n"  # pyright reportUnnecessaryIsInstance
+        "        return str(names[0])\n"  # pyrefly unnecessary-type-conversion
+        "    return 0\n",
+    )
+    project = Project(app_copy)
+    found = {
+        f.rule: f
+        for name in providers.PROVIDERS
+        for f in providers.collect(name, project)
+        if f.path == SERVICE
+    }
+    assert set(found) == {
+        "ruff/C400",
+        "pyright/reportUnnecessaryIsInstance",
+        "pyrefly/unnecessary-type-conversion",
+    }
+    assert all(f.severity == "warning" and f.root_cause for f in found.values())
 
 
 def test_contracts_report_changed_security_models(app_copy, capsys):
