@@ -14,13 +14,10 @@ metadata, then applies declared rule interactions:
 """
 
 from collections import defaultdict
-from functools import cached_property
 
 from flowcheck import architecture as a
-from flowcheck import contribution, registry, timing
-from flowcheck.architecture import Architecture
-from flowcheck.effects import Effects
-from flowcheck.graphs import Graphs
+from flowcheck import registry, timing
+from flowcheck.facts import Context as Context
 from flowcheck.model import Diagnostic, ordered
 from flowcheck.registry import Check, Hit
 from flowcheck.semantic.model import EventKind
@@ -33,59 +30,6 @@ from flowcheck.sites import (
     ProjectSite,
     import_sites,
 )
-
-
-class Context:
-    """Shared, lazily computed facts available to every check."""
-
-    def __init__(self, project):
-        self.project = project
-        self.arch = Architecture(project)
-        self._memo: dict = {}
-
-    @cached_property
-    def execution(self):
-        return self.project.execution()
-
-    @cached_property
-    @timing.timed("shared.contributions")
-    def contributions(self):
-        """What each function adds: forwards, constant, ... (see contribution.py)."""
-        return contribution.classify(self.project)
-
-    @cached_property
-    @timing.timed("shared.effects")
-    def effects(self):
-        """Which functions are provably free of side effects (see effects.py)."""
-        return Effects(self.project)
-
-    @cached_property
-    @timing.timed("shared.graphs")
-    def graph(self):
-        """Call, reachability and import graphs (see graphs.py)."""
-        return Graphs(self.project, self.execution)
-
-    @property
-    def types(self):
-        """Inferred types from the project's type server (see typeserver.py)."""
-        return self.project.types
-
-    def memo(self, key, factory):
-        """Cache a derived fact for this analysis (e.g. per function)."""
-        if key not in self._memo:
-            name = key[0] if isinstance(key, tuple) else key
-            with timing.measure(f"shared.{name}"):
-                self._memo[key] = factory()
-        return self._memo[key]
-
-    @cached_property
-    def call_edges(self) -> dict[tuple[str, int], list]:
-        """Execution call/await edges by (path, line)."""
-        edges = defaultdict(list)
-        for edge in self.execution.edges:
-            if edge.kind in {"call", "await"}:
-                edges[(edge.source.path, edge.source.line)].append(edge)
-        return edges
 
 
 def handlers(project, graph):
@@ -148,8 +92,13 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
 
 @timing.timed("rules.run")
 def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnostic]]:
+    with project.activate():
+        return _run(project, checks)
+
+
+def _run(project, checks: list[Check] | None) -> list[tuple[Check, Diagnostic]]:
     project.types.prepare()  # warms up while the semantic model is built
-    ctx = Context(project)
+    ctx = project.facts
     subscribed: dict[object, list[Check]] = defaultdict(list)
     for check in registry.checks() if checks is None else checks:
         subscribed[check.subject].append(check)

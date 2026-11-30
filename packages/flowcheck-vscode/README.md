@@ -10,6 +10,13 @@ throughout that workspace because another file's diagnostics may depend on it;
 run the command again to refresh. External changes and configuration changes
 also invalidate results. The extension never starts a check on save or typing.
 
+Repeat checks reuse a Python backend while rebuilding the saved application on
+every request. The backend retires after 20 checks or 60 idle seconds; the next
+check starts it automatically. Changes to configuration, the interpreter, Flow
+Check or cached dependencies also restart it. Cancellation discards the current
+backend, and closing the workspace or extension stops it. Findings are never
+reused from an earlier application snapshot.
+
 ## Install
 
 First install the analyser in the FlowForm repository:

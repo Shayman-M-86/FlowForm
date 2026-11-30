@@ -158,6 +158,8 @@ class Graphs:
                 return f"decorator {target or decorator.as_string()}"
         cls = function.parent
         if isinstance(cls, nodes.ClassDef):
+            if self.project.hierarchy.may_override(cls.qname(), function.name) is False:
+                return ""
             try:
                 for ancestor in cls.ancestors():
                     external = not a.inside(ancestor.qname(), a.APP)

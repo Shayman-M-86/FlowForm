@@ -1,9 +1,6 @@
-const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { promisify } = require('node:util');
-
-const execute = promisify(execFile);
+const { createWorkerRunner } = require('./worker');
 
 function pythonPath(root, configured = '', platform = process.platform) {
   if (configured) {
@@ -48,28 +45,10 @@ function parseReport(root, text, exitCode) {
   return report;
 }
 
-async function runFlowcheck({ root, python, providers, signal, log }) {
-  const args = ['-m', 'flowcheck', 'check', '--root', root, '--providers', providers, '--format', 'json'];
-  log(`${python} ${args.map(arg => JSON.stringify(arg)).join(' ')}`);
-  let result;
-  let code = 0;
-  try {
-    result = await execute(python, args, {
-      cwd: root, signal, timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
-      encoding: 'utf8', windowsHide: true,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    if (error.stdout) log(error.stdout);
-    if (error.stderr) log(error.stderr);
-    if (!Number.isInteger(error.code) || error.killed) {
-      throw new Error(`Could not run Flowcheck: ${error.message}. Install it with uv sync --locked --group flowcheck, or set flowcheck.pythonPath.`, { cause: error });
-    }
-    result = error;
-    code = error.code;
-  }
-  if (result.stderr) log(result.stderr);
-  return parseReport(root, result.stdout, code);
+function createFlowcheckRunner() {
+  return createWorkerRunner(parseReport);
 }
 
-module.exports = { pythonPath, sourcePath, parseReport, runFlowcheck };
+const runFlowcheck = createFlowcheckRunner();
+
+module.exports = { pythonPath, sourcePath, parseReport, runFlowcheck, createFlowcheckRunner };

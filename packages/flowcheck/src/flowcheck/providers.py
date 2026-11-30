@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from astroid import nodes
-from complexipy import code_complexity
 
 from flowcheck import locality, registry
 from flowcheck.graphs import runtime_imports
@@ -192,7 +191,7 @@ def relative(project: Project, file: str) -> str | None:
 # Ruff --------------------------------------------------------------------------
 
 
-def run_ruff(project: Project):
+def run_ruff(root: Path):
     # --select replaces the repository's own selection: conventional lint stays
     # with the standalone `ruff check`.
     return run_json(
@@ -208,7 +207,7 @@ def run_ruff(project: Project):
             "--select",
             ",".join(registry.provider_rules("ruff")),
         ],
-        project.root,
+        root,
     )
 
 
@@ -238,7 +237,7 @@ def parse_ruff(project: Project, result) -> list[Diagnostic]:
 # Pyrefly -----------------------------------------------------------------------
 
 
-def pyrefly_configuration(project: Project) -> str:
+def pyrefly_configuration(root: Path) -> str:
     """The shared environment, checking app/ with only the allowlisted kinds."""
     errors = dict.fromkeys(registry.provider_rules("pyrefly"), "warn")
     return "\n".join(
@@ -246,8 +245,8 @@ def pyrefly_configuration(project: Project) -> str:
             # Absolute includes: Pyrefly resolves them against the config's
             # directory, and directory arguments only select files of their own
             # project.
-            f"project-includes = {json.dumps([str(project.root / 'app')])}",
-            pyrefly_environment(project),
+            f"project-includes = {json.dumps([str(root / 'app')])}",
+            pyrefly_environment(root),
             "[errors]",
             *(f"{json.dumps(kind)} = {json.dumps(level)}" for kind, level in errors.items()),
             "",
@@ -255,10 +254,10 @@ def pyrefly_configuration(project: Project) -> str:
     )
 
 
-def run_pyrefly(project: Project):
+def run_pyrefly(root: Path):
     with tempfile.TemporaryDirectory(prefix="flowcheck-pyrefly-") as temporary:
         config = Path(temporary) / "pyrefly.toml"
-        config.write_text(pyrefly_configuration(project))
+        config.write_text(pyrefly_configuration(root))
         return run_json(
             [
                 sys.executable,
@@ -271,7 +270,7 @@ def run_pyrefly(project: Project):
                 "json",
                 "--summary=none",
             ],
-            project.root,
+            root,
         )
 
 
@@ -292,18 +291,18 @@ def parse_pyrefly(project: Project, result) -> list[Diagnostic]:
 # Pyright -----------------------------------------------------------------------
 
 
-def pyright_configuration(project: Project) -> dict[str, Any]:
+def pyright_configuration(root: Path) -> dict[str, Any]:
     """The repository's environment settings, with only the allowlist reported."""
-    configuration: dict[str, Any] = dict(tool_settings(project, "pyright"))
-    config_path = project.root / "pyrightconfig.json"
+    configuration: dict[str, Any] = dict(tool_settings(root, "pyright"))
+    config_path = root / "pyrightconfig.json"
     if config_path.exists():
         # Pyright also accepts JSONC; keep the original as an extends target.
         configuration = {"extends": str(config_path)}
     configuration.update(
         {
-            "include": [str(project.root / "app")],
+            "include": [str(root / "app")],
             "pythonVersion": "3.14",
-            "extraPaths": [str(project.root)],
+            "extraPaths": [str(root)],
             # Type errors belong to the standalone type checker.
             "typeCheckingMode": "off",
             **dict.fromkeys(registry.provider_rules("pyright"), "warning"),
@@ -316,20 +315,20 @@ def pyright_configuration(project: Project) -> dict[str, Any]:
     # A config located in /tmp needs absolute project-relative paths.
     for key in ("include", "exclude", "ignore", "extraPaths", "strict"):
         if key in configuration:
-            configuration[key] = [str(project.root / item) for item in configuration[key]]
+            configuration[key] = [str(root / item) for item in configuration[key]]
     if "extends" in configuration:
-        configuration["extends"] = str(project.root / configuration["extends"])
+        configuration["extends"] = str(root / configuration["extends"])
     if "venvPath" in configuration:
-        configuration["venvPath"] = str(project.root / configuration["venvPath"])
+        configuration["venvPath"] = str(root / configuration["venvPath"])
     for environment in configuration.get("executionEnvironments", []):
-        environment["root"] = str(project.root / environment["root"])
+        environment["root"] = str(root / environment["root"])
         if "extraPaths" in environment:
-            environment["extraPaths"] = [str(project.root / item) for item in environment["extraPaths"]]
+            environment["extraPaths"] = [str(root / item) for item in environment["extraPaths"]]
     return configuration
 
 
-def run_pyright(project: Project):
-    configuration = pyright_configuration(project)
+def run_pyright(root: Path):
+    configuration = pyright_configuration(root)
     with tempfile.TemporaryDirectory(prefix="flowcheck-pyright-") as temporary:
         config = Path(temporary) / "pyrightconfig.json"
         config.write_text(json.dumps(configuration))
@@ -343,9 +342,9 @@ def run_pyright(project: Project):
                 sys.executable,
                 "--project",
                 str(config),
-                str(project.root / "app"),
+                str(root / "app"),
             ],
-            project.root,
+            root,
         )
 
 
@@ -375,7 +374,7 @@ def parse_pyright(project: Project, result) -> list[Diagnostic]:
 
 # Running a provider only spawns a subprocess, so runs may overlap; parsing
 # touches Astroid trees and stays on the calling thread.
-PROVIDERS: dict[str, tuple[Callable[[Project], Any], Callable[..., list[Diagnostic]]]] = {
+PROVIDERS: dict[str, tuple[Callable[[Path], Any], Callable[..., list[Diagnostic]]]] = {
     "ruff": (run_ruff, parse_ruff),
     "pyrefly": (run_pyrefly, parse_pyrefly),
     "pyright": (run_pyright, parse_pyright),
@@ -384,7 +383,7 @@ PROVIDERS: dict[str, tuple[Callable[[Project], Any], Callable[..., list[Diagnost
 
 def collect(name: str, project: Project) -> list[Diagnostic]:
     run, parse = PROVIDERS[name]
-    return parse(project, run(project))
+    return parse(project, run(project.root))
 
 
 def metrics(project: Project, findings: list[Diagnostic], paths: set[str]) -> dict[str, int]:
@@ -392,6 +391,6 @@ def metrics(project: Project, findings: list[Diagnostic], paths: set[str]) -> di
     scoped = [d for d in findings if d.path in paths]
     return {
         **locality.metrics(project, runtime_imports(project), paths),
-        "cognitive_complexity": sum(code_complexity(project.sources[module]).complexity for module, path in project.paths.items() if path in paths),
+        "cognitive_complexity": sum(project.facts.complexity(module).complexity for module, path in project.paths.items() if path in paths),
         **{name: sum(d.root_cause in causes for d in scoped) for name, causes in METRICS.items()},
     }

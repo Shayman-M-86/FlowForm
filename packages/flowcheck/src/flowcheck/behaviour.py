@@ -32,9 +32,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import networkx as nx
-from complexipy import code_complexity
 
-from flowcheck import structure
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import RUNS, Graphs
 
@@ -55,7 +53,7 @@ class Behaviour:
 def function_complexity(project) -> dict[str, int]:
     scores = {}
     for module, source in project.sources.items():
-        for function in code_complexity(source).functions:
+        for function in project.facts.complexity(module).functions:
             scores[f"{module}.{function.name.replace('::', '.')}"] = function.complexity
     return scores
 
@@ -122,13 +120,13 @@ def extent(project, graph: nx.DiGraph, complexity: dict, conditions: dict, roots
 
 
 def measure(project, findings) -> dict:
-    graphs = Graphs(project, project.execution())
+    graphs = project.facts.graph
     flows = graphs.flows
-    pipeline = Pipeline(project, flows)
+    pipeline = project.facts.pipeline
     graph = runs(graphs)
     complexity = function_complexity(project)
     conditions = {name: len(flows.within(name, "guard")) for name in project.functions}
-    shapes = {name: structure.profile(f) for name, f in project.functions.items()}
+    shapes = {name: project.facts.shape(f) for name, f in project.functions.items()}
     located: Counter[str] = Counter()
     for finding in findings:
         module = project.module_of.get(finding.path)

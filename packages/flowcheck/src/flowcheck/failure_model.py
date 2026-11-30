@@ -66,6 +66,8 @@ def universe(project) -> dict[str, ExceptionClass]:
         candidates.extend(item for item in tree.body if isinstance(item, nodes.ClassDef))
     found = {}
     for cls in candidates:
+        if cls.qname() in project.classes and project.hierarchy.non_exception(cls.qname()) is True:
+            continue
         try:
             mro = tuple(item.qname() for item in cls.mro())
         except astroid.exceptions.MroError, astroid.exceptions.InferenceError:

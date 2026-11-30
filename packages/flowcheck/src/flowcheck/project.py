@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import sys
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 
 import astroid
@@ -11,8 +12,10 @@ import grimp
 from astroid import nodes
 
 from flowcheck import architecture as a
-from flowcheck import timing
+from flowcheck import inference, timing
 from flowcheck import vocabulary as v
+from flowcheck.facts import Context
+from flowcheck.hierarchy import Hierarchy
 from flowcheck.semantic.execution import build_execution
 from flowcheck.syntax import FUNCTION, parameters
 from flowcheck.typeserver import TypeServer
@@ -37,6 +40,7 @@ def source_path(root: Path):
 class Project:
     @timing.timed("project.build")
     def __init__(self, root: Path):
+        inference.reset()
         self.root = root
         self.modules: dict[str, nodes.Module] = {}
         self.paths: dict[str, str] = {}
@@ -67,6 +71,20 @@ class Project:
         self._execution = None
         # Inferred types for this snapshot; the server starts on first query.
         self.types = TypeServer(self)
+
+    @cached_property
+    def facts(self) -> Context:
+        return Context(self)
+
+    @cached_property
+    def hierarchy(self) -> Hierarchy:
+        return Hierarchy(self)
+
+    @contextmanager
+    def activate(self):
+        inference.activate(self)
+        with source_path(self.root):
+            yield
 
     def close(self) -> None:
         """Stop this project's type server, if one was started."""

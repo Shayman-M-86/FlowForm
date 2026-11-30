@@ -118,6 +118,7 @@ def test_region_finds_where_complexity_concentrates():
     """)
     found = region(function)
     # Inside the stacked loop (lines 8-14), not among the plain statements.
+    assert found is not None
     assert 8 <= found.start <= found.end <= 14
     assert 0 < found.share < 1
     assert region(extract_node("def tiny():\n    return 1")) is None

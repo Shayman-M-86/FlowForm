@@ -28,7 +28,7 @@ SIMPLER_FORM = rule(
 
 
 def saturated(ctx, function) -> egraph.Function:
-    return ctx.memo(("egraph", function.qname()), lambda: egraph.analyse(ctx.project, function, ctx.effects.is_pure))
+    return ctx.saturated(function)
 
 
 @SIMPLER_FORM.check(FunctionSite)

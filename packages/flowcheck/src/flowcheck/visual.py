@@ -29,7 +29,7 @@ DRAWN_EVENTS = frozenset(EventKind) - {EventKind.ROUTE_SECURITY}
 
 def build(project, findings: list[Diagnostic]) -> dict:
     execution = project.execution()
-    graphs = Graphs(project, execution)
+    graphs = project.facts.graph
     definitions = {**project.functions, **project.classes}
 
     def qualified(path: str, symbol: str) -> str:

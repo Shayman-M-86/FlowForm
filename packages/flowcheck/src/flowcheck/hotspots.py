@@ -75,8 +75,7 @@ from typing import Any
 
 import networkx as nx
 
-from flowcheck import behaviour, egraph, explain, failure_model, files, structure
-from flowcheck.effects import Effects
+from flowcheck import behaviour, explain, failure_model, files, structure
 from flowcheck.failure_model import Model
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
@@ -121,7 +120,7 @@ NEAR = 0.75
 
 
 def settings(project) -> tuple[dict[str, dict[str, float]], int]:
-    configured = tool_settings(project, "flowcheck").get("hotspots", {})
+    configured = tool_settings(project.root, "flowcheck").get("hotspots", {})
     where = "[tool.flowcheck.hotspots]"
     if unexpected := configured.keys() - {"categories", *LIMITS}:
         raise ValueError(f"{where}: unknown keys {sorted(unexpected)}; expected categories, {', '.join(LIMITS)}")
@@ -140,12 +139,12 @@ def grade(values: dict[str, float], limits: dict[str, float]) -> dict[str, Any]:
 
 
 def regions(project) -> dict[str, structure.Region | None]:
-    return {name: structure.region(function) for name, function in project.functions.items()}
+    return {name: project.facts.region(function) for name, function in project.functions.items()}
 
 
 def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region | None], effects=None) -> dict[str, dict[str, float]]:
     flows = graphs.flows
-    effects = effects or Effects(project)
+    effects = effects or project.facts.effects
     graph = behaviour.runs(graphs)
     complexity = behaviour.function_complexity(project)
     metrics = {}
@@ -153,9 +152,9 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
         reached = set(nx.descendants(graph, name)) - {name}
         metrics[name] = {
             "cognitive": complexity.get(name, 0),
-            "shape": structure.profile(function).score,
+            "shape": project.facts.shape(function).score,
             "concentration": region.score if (region := found[name]) else 0.0,
-            "overhead": egraph.analyse(project, function, effects.is_pure).overhead(),
+            "overhead": project.facts.saturated(function, effects.is_pure).overhead(),
             "conditions": len(flows.within(name, "guard")),
             "reach": len(reached),
             "fan_out": graph.out_degree(name),
@@ -189,7 +188,7 @@ def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str
 
 def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str, Any]]:
     """Every behaviour but startup, with its failure-model measurements."""
-    pipeline = Pipeline(project, graphs.flows)
+    pipeline = project.facts.pipeline
     graph = behaviour.runs(graphs)
     complexity = {name: values["cognitive"] for name, values in functions.items()}
     conditions = {name: values["conditions"] for name, values in functions.items()}
@@ -210,7 +209,7 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
 def failure_detail(project, pipeline: Pipeline, values: dict) -> dict[str, Any]:
     """The failure model's measurements: the exception whose class is decided
     on most often, each decision, and the wiring."""
-    model = Model(project, pipeline)
+    model = project.facts.memo(("failure-model", pipeline), lambda: Model(project, pipeline))
     paths = {cls.qname: failure_model.decisions(model, cls) for cls in model.universe.values()}
     # The class decided on most; among equals the most general, so it stands
     # for the rest (ApplicationError rather than one of its leaves).
@@ -244,7 +243,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     functions = function_metrics(project, graphs, found, effects)
     file_values = file_metrics(project, graphs, functions)
     behaviours = behaviour_metrics(project, graphs, functions)
-    effects = effects or Effects(project)
+    effects = effects or project.facts.effects
     runs = behaviour.runs(graphs)
 
     def graded(values, unit, describe):
@@ -292,8 +291,7 @@ def changes(project) -> Counter[str]:
 
 
 def report(project, findings) -> dict[str, Any]:
-    graphs = Graphs(project, project.execution())
-    graded = table(project, graphs)
+    graded = project.facts.hotspots
     by_function: Counter[str] = Counter()
     by_file: Counter[str] = Counter()
     for finding in findings:

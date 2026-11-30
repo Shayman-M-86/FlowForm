@@ -5,7 +5,7 @@ Every function, file and behaviour over a limit is reported exactly once: as a
 hotspot (FF-C-002, FF-C-003, FF-C-006) when it is over in ``categories`` or
 more measurements, otherwise as over its limits (FF-C-004, FF-C-005, FF-C-007)."""
 
-from flowcheck import explain, hotspots, structure
+from flowcheck import explain, structure
 from flowcheck.registry import hit, rule
 from flowcheck.sites import FunctionSite, ModuleSite, ProjectSite
 
@@ -23,7 +23,7 @@ STACKED_MECHANISMS = rule(
 
 @STACKED_MECHANISMS.check(FunctionSite)
 def stacked_mechanisms(site, ctx):
-    shape = structure.profile(site.node)
+    shape = ctx.shape(site.node)
     if shape.path_kinds < STACKED:
         return
     innermost = next(node for node in site.node.nodes_of_class(tuple(structure.KIND)) if node.lineno == shape.densest_line)
@@ -92,7 +92,7 @@ BEHAVIOUR_OVER_LIMIT = rule(
 
 
 def graded(ctx) -> dict:
-    return ctx.memo("hotspots", lambda: hotspots.table(ctx.project, ctx.graph, ctx.effects))
+    return ctx.hotspots
 
 
 def evidence(row: dict, limits: dict) -> list[str]:

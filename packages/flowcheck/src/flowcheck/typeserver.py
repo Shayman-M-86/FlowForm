@@ -177,17 +177,17 @@ class TypeServer:
             self._starting.join()
             self._starting = None
 
-    @timed("types.start")
     def _launch_safely(self) -> None:
         try:
             self._launch()
         except Exception as exc:  # re-raised on the first query
             self._failure = exc
 
+    @timed("types.start")
     def _launch(self) -> None:
         directory = tempfile.TemporaryDirectory(prefix="flowcheck-typeserver-")
         config = Path(directory.name) / "pyrefly.toml"
-        config.write_text(pyrefly_environment(self.project))
+        config.write_text(pyrefly_environment(self.project.root))
         try:
             self._process = subprocess.Popen(
                 [

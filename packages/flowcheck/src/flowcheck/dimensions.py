@@ -234,7 +234,7 @@ def frontier(function) -> tuple[int, int]:
     return best, at
 
 
-def profile(name: str, function) -> Profile:
+def profile(name: str, function, shape: structure.Profile | None = None) -> Profile:
     found = Profile(name)
     values, where, detail = found.values, found.where, found.detail
 
@@ -263,7 +263,7 @@ def profile(name: str, function) -> Profile:
     values["annotation"] = max((annotation_depth(item) for item in annotations), default=0)
 
     # Structural
-    shape = structure.profile(function)
+    shape = shape or structure.profile(function)
     values["shape"], where["shape"] = shape.score, shape.densest_line
 
     # Configurational
@@ -332,4 +332,4 @@ def profile(name: str, function) -> Profile:
 
 
 def profiles(project) -> dict[str, Profile]:
-    return {name: profile(name, function) for name, function in project.functions.items()}
+    return {name: profile(name, function, project.facts.shape(function)) for name, function in project.functions.items()}

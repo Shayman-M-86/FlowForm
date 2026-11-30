@@ -1,6 +1,6 @@
 """Opt-in wall-clock measurements, shared with concurrent provider workers."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -51,7 +51,7 @@ _snapshot: ContextVar[str] = ContextVar("flowcheck_timing_snapshot", default="cu
 
 
 @contextmanager
-def collect(enabled: bool) -> Iterator[Timings | None]:
+def collect(enabled: bool) -> Generator[Timings | None]:
     timings = Timings() if enabled else None
     token = _active.set(timings)
     started = perf_counter() if timings is not None else 0.0
@@ -64,7 +64,7 @@ def collect(enabled: bool) -> Iterator[Timings | None]:
 
 
 @contextmanager
-def snapshot(name: str) -> Iterator[None]:
+def snapshot(name: str) -> Generator[None]:
     token = _snapshot.set(name)
     try:
         yield
@@ -73,7 +73,7 @@ def snapshot(name: str) -> Iterator[None]:
 
 
 @contextmanager
-def measure(name: str, category: str = "stage") -> Iterator[None]:
+def measure(name: str, category: str = "stage") -> Generator[None]:
     timings = _active.get()
     if timings is None:
         yield

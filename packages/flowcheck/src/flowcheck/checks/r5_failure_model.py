@@ -16,7 +16,6 @@ guessed about.
 import z3
 from astroid import nodes
 
-from flowcheck.checks.r6_derivations import pipeline
 from flowcheck.failure_model import FAILURE_LEVELS, Model, counterexample
 from flowcheck.registry import hit, rule
 from flowcheck.sites import ProjectSite
@@ -61,7 +60,7 @@ DISPATCHED_AGAIN = rule(
 
 
 def model(ctx) -> Model:
-    return ctx.memo("failure-model", lambda: Model(ctx.project, pipeline(ctx)))
+    return ctx.failure_model
 
 
 def analyses(ctx):

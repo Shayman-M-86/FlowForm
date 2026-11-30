@@ -16,6 +16,21 @@ CONFIGS = {
 }
 
 
+def same_inputs(first: Path, second: Path) -> bool:
+    """Compare validated snapshots before constructing a second analysis."""
+
+    def contents(root):
+        paths = set((root / "app").rglob("*.py")) | {root / name for name in CONFIGS if (root / name).exists()}
+        found = {}
+        for path in paths:
+            if path.is_symlink():
+                raise ValueError(f"Refusing symlinked source: {path}")
+            found[path.relative_to(root).as_posix()] = path.read_bytes()
+        return found
+
+    return contents(first) == contents(second)
+
+
 def git(root: Path, *arguments: str) -> bytes:
     result = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True)
     if result.returncode:

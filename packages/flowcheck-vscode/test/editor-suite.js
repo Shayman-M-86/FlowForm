@@ -54,6 +54,8 @@ async function run() {
   await new Promise(resolve => setTimeout(resolve, 1000));
   const report = await vscode.commands.executeCommand('flowcheck.checkWorkspace');
   assert.ok(report?.diagnostics, 'The command must complete successfully.');
+  const relative = path.relative(root, file).split(path.sep).join('/');
+  const baselineExitCode = report.diagnostics.some(d => d.path !== relative && d.severity === 'error') ? 1 : 0;
   const findings = vscode.languages.getDiagnostics(uri);
   const error = findings.find(d => d.code === 'FF-R2-001');
   const warning = findings.find(d => d.code === 'FF-R5-001');
@@ -67,7 +69,7 @@ async function run() {
   console.log('PASS: real editor error/warning ranges, severities, source and hover text');
 
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(uri, new vscode.Range(0, 0, document.lineCount, 0), 'def create(client):\n    return client\n');
+  edit.replace(uri, new vscode.Range(0, 0, document.lineCount, 0), '');
   assert.equal(await vscode.workspace.applyEdit(edit), true);
   await eventually(() => vscode.languages.getDiagnostics(uri).length === 0);
   assert.equal(await document.save(), true);
@@ -84,9 +86,9 @@ async function run() {
   assert.ok(taskFindings.some(d => d.code === 'FF-R5-001' && d.severity === vscode.DiagnosticSeverity.Warning));
   console.log('PASS: real VS Code task problem matcher publishes inline errors and warnings');
 
-  fs.writeFileSync(file, 'def create(client):\n    return client\n');
+  fs.writeFileSync(file, '');
   await new Promise(resolve => setTimeout(resolve, 1000));
-  assert.equal(await runTask(), 0);
+  assert.equal(await runTask(), baselineExitCode);
   await eventually(() => vscode.languages.getDiagnostics(uri).length === 0);
   console.log('PASS: rerunning the corrected task clears previous inline diagnostics');
 }

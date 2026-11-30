@@ -10,9 +10,8 @@ from collections import defaultdict
 
 import networkx as nx
 from astroid import nodes
-from complexipy import code_complexity
 
-from flowcheck import egraph, locality, structure
+from flowcheck import locality
 from flowcheck.flows import Point
 
 SHOWN = 5  # names listed before "and N more"
@@ -63,7 +62,7 @@ def line_complexity(project, function) -> list[tuple[int, int]]:
     """(line, cognitive increment) for one function, largest first."""
     module = function.root().name
     qualified = function.qname().removeprefix(f"{module}.")
-    for item in code_complexity(project.sources[module]).functions:
+    for item in project.facts.complexity(module).functions:
         if item.name.replace("::", ".") == qualified:
             return sorted(((line.line, line.complexity) for line in item.line_complexities if line.complexity), key=lambda pair: (-pair[1], pair[0]))
     return []
@@ -86,7 +85,7 @@ def describe_inputs(points: list[Point]) -> str:
         grouped = [f"{cls}.{{{', '.join(sorted(names))}}}" if len(names) > 1 else f"{cls}.{names[0]}" for cls, names in sorted(columns.items())]
         parts.append(f"{count} attributes of {len(columns)} classes ({'; '.join(grouped)})")
     if classes:
-        parts.append(f"{len(classes)} more classes ({listed(classes)})")
+        parts.append(f"{len(classes)} other names it reads ({listed(classes)})")
     if constants:
         parts.append(f"{len(constants)} module constants ({listed(constants)})")
     if results:
@@ -112,18 +111,18 @@ def function(project, graphs, name: str, metric: str, value, runs: nx.DiGraph, e
         where = ", ".join(f"line {line} (+{amount})" for line, amount in lines)
         return f"decisions weighted by how deeply they are nested; the largest at {where}" if where else "decisions weighted by nesting"
     if metric == "shape":
-        shape = structure.profile(node)
+        shape = project.facts.shape(node)
         return (
             f"one path nests {' -> '.join(shape.densest)} (innermost at line {shape.densest_line}); "
             f"{shape.contexts} context managers open at once, {shape.exceptions} exception constructs, {shape.suspensions} awaits"
         )
     if metric == "concentration":
-        region = structure.region(node)
+        region = project.facts.region(node)
         if region:
             return f"lines {region.start}-{region.end} hold {round(region.share * 100)}% of the function's weight in {region.statements} statements"
         return ""
     if metric == "overhead":
-        found = egraph.analyse(project, node, effects.is_pure)
+        found = project.facts.saturated(node, effects.is_pure)
         forms = [f"`{expression.as_string()}` is `{form}` (line {expression.lineno})" for expression, _, _, form in found.simpler()]
         return "; ".join(forms[:3]) if forms else "the same side-effect-free values are computed more than once"
     if metric == "conditions":

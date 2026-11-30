@@ -37,7 +37,7 @@ DUPLICATED_LOGIC = rule(
 
 
 def pipeline(ctx) -> Pipeline:
-    return ctx.memo("failure-pipeline", lambda: Pipeline(ctx.project, ctx.graph.flows))
+    return ctx.pipeline
 
 
 @FAILURE_RECLASSIFIED.check(ProjectSite)

@@ -1,8 +1,8 @@
-const { pythonPath, runFlowcheck } = require('./runner');
+const { pythonPath, createFlowcheckRunner } = require('./runner');
 const { diagnosticEntries, isInput } = require('./diagnostics');
 const { suppressionFixes } = require('./suppressions');
 
-function createExtension(vscode, context, run = runFlowcheck) {
+function createExtension(vscode, context, run = createFlowcheckRunner()) {
   const output = vscode.window.createOutputChannel('Flowcheck');
   const diagnostics = vscode.languages.createDiagnosticCollection('flowcheck');
   const states = new Map();
@@ -161,12 +161,16 @@ function createExtension(vscode, context, run = runFlowcheck) {
     }),
     vscode.workspace.onDidChangeConfiguration(event => {
       for (const folder of vscode.workspace.workspaceFolders || []) {
-        if (event.affectsConfiguration('flowcheck', folder.uri)) invalidate(folder);
+        if (event.affectsConfiguration('flowcheck', folder.uri)) {
+          invalidate(folder);
+          run.dispose?.(folder.uri.fsPath);
+        }
       }
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(event => {
       for (const folder of event.removed) {
         invalidate(folder);
+        run.dispose?.(folder.uri.fsPath);
         watchers.get(folder.uri.fsPath)?.dispose();
         watchers.delete(folder.uri.fsPath);
         states.delete(folder.uri.fsPath);
@@ -175,6 +179,7 @@ function createExtension(vscode, context, run = runFlowcheck) {
     }),
     { dispose() {
       for (const state of states.values()) state.controller?.abort();
+      run.dispose?.();
       for (const watcher of watchers.values()) watcher.dispose();
     } },
   );

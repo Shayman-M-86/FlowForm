@@ -48,7 +48,7 @@ MIXED_RESPONSIBILITIES = rule(
 
 
 def profile(site, ctx) -> dimensions.Profile:
-    return ctx.memo(("dimensions", site.name), lambda: dimensions.profile(site.name, site.node))
+    return ctx.memo(("dimensions", site.name), lambda: dimensions.profile(site.name, site.node, ctx.shape(site.node)))
 
 
 @CAPTURED_CLOSURE.check(FunctionSite)

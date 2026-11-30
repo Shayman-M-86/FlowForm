@@ -24,7 +24,6 @@ run.
 from collections import Counter
 
 import networkx as nx
-from complexipy import code_complexity
 
 from flowcheck import architecture as a
 from flowcheck import locality
@@ -59,7 +58,7 @@ def measure(project, graph: nx.DiGraph, findings: list[Diagnostic]) -> list[dict
     rows = []
     for module, path in sorted(project.paths.items(), key=lambda item: item[1]):
         source = project.sources[module]
-        complexity = code_complexity(source)
+        complexity = project.facts.complexity(module)
         hardest = max(complexity.functions, key=lambda f: f.complexity, default=None)
         out = outgoing.get(path, [])
         fan_in = len(consumers.get(path, ()))

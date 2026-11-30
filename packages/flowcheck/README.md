@@ -24,6 +24,7 @@ uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's v
 uv run --group flowcheck flowcheck complexity            # a score per behaviour and per function, by all it runs
 uv run --group flowcheck flowcheck hotspots              # every measurement side by side; spots high in many at once
 uv run --group flowcheck flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
+uv run --group flowcheck flowcheck query -h               # questions about the code: where, who calls, how connected
 uv run --group flowcheck flowcheck architecture          # declared rules and what they match
 uv run --group flowcheck flowcheck contracts             # reviewed security models
 uv run --group flowcheck flowcheck rules                 # the rule registry as a table
@@ -52,6 +53,53 @@ Pyrefly and Pyright use the Python environment running flowcheck for both
 snapshots, so install the API dependencies there. The Pyright distribution needs Node.js and
 may download it when unavailable; after that, analysis needs no network access.
 JSON output records the provider versions used.
+
+## Timing Flow Check
+
+Add `--timings` to inspect how long Flow Check itself takes:
+
+```sh
+uv run --group flowcheck flowcheck check --timings
+uv run --group flowcheck flowcheck diff --timings --format json > /tmp/flowcheck-timings.json
+```
+
+Text output appends stage and check tables, each sorted by total elapsed time,
+with invocation counts and the slowest invocation. JSON adds a `timings` object
+containing `total_seconds` and `measurements`; each measurement has `snapshot`,
+`category`, `name`, `calls`, `total_seconds`, and `max_seconds`. Diff labels
+snapshots `before` and `after`; a single analysis uses `current`. Timing is
+opt-in and does not affect findings or exit codes.
+
+Stages include project construction, semantic execution, shared facts, type-server
+startup and uncached queries, provider execution and waiting, policy, and report
+metrics. Checks are identified by rule ID and implementation function, and include
+consuming their yielded findings. Timings use a monotonic wall clock, so they
+include I/O and subprocess waits. They are **inclusive**: a check's first access
+to a shared fact includes building it, and providers and type-server startup run
+concurrently. Nested and concurrent measurements overlap and must not be summed
+to calculate total runtime. The total covers report generation, excluding CLI
+startup/imports and printing or serializing the finished report. These timings
+measure the analyser; application functions are never executed or profiled.
+
+Providers start while Flow Check parses the project. Each snapshot owns one set
+of derived facts shared by rules and reports: graphs, failure models, hotspot
+tables, expression analyses, structural profiles, and cognitive complexity.
+`diff` analyses identical source/configuration snapshots once and marks the
+reused analysis as `before / analysis.reused` in timing output. Changed snapshots
+are still analysed independently.
+
+Inheritance checks first follow unambiguous class declarations and import aliases
+using lightweight dependency metadata. A proven negative avoids full dependency
+inference; unknown bases, class factories, decorators and custom generic hooks
+fall back to Astroid. This does not disable any rules or providers.
+
+The editor uses `python -m flowcheck.worker --root ROOT --providers none`, an
+internal JSON-lines protocol. Every request rebuilds application inputs and
+discards application inference; dependency ASTs stay warm. The worker retires
+after 20 requests or 60 idle seconds, and asks its client to restart when
+configuration, implementation, interpreter, installed package metadata or cached
+dependency source changes. Cancellation terminates the worker and its subprocess
+group on POSIX. Ordinary CLI commands continue to exit after one report.
 
 ## Rules
 
@@ -380,6 +428,35 @@ categories = 3
 functions = { cognitive = 12, lines = 60 }
 files = { lines = 400 }
 ```
+
+### Asking about the code: `flowcheck query`
+
+[query.py](src/flowcheck/query.py) answers precise questions for people and
+agents. Every answer names things the same way: an entity (module, class,
+function, method) by its qualified name and `file:line-end`, and a relation
+(`calls`, `references`, `imports`, `inherits`, `framework`) where it happens:
+the call site, the import line, the base class. Text is the default; `--json`
+gives the same answer as data.
+
+| Question | Answers |
+| --- | --- |
+| `locate TARGET` | file, lines, signature, docstring, parent |
+| `outline FILE` | classes and functions with lines; the file's role and domain |
+| `callers` / `callees TARGET` | who calls it or what it calls, with call-site lines (`--depth`, `--relations`) |
+| `imports` / `consumers FILE` | app imports with line, distance and cross-domain flag; third-party and standard-library packages; who imports it |
+| `path SOURCE TARGET` | the shortest chain between two entities, each step with its line |
+| `graph TARGET` | entities and relations around a target (`--depth`, `--direction`, `--relations`, `--mermaid`) |
+| `flow FILE:LINE` | value provenance at a line |
+| `inputs FUNCTION` | the values from outside a function its result depends on |
+| `behaviour [NAME]` | routes, lifespans and failure handling, or everything one runs (with the failure model's decisions and wiring) |
+| `metrics TARGET` | hotspot measurements against limits with explanations, complexity dimensions, the most concentrated region |
+| `findings TARGET` | findings inside a function, class or file (`--rule` prefix) |
+| `constraints FILE` | the declared architecture rules that apply to a file |
+
+`TARGET` is a qualified name, a short name or `Class.method`, a file, or
+`FILE:LINE` (the innermost function there). A short name matching several
+entities is an error listing them, never a guess. Lists stop at `--limit`
+(default 40) and say so. Most questions take one to two seconds.
 
 ### Complexity dimensions: what the code does versus how it is written
 

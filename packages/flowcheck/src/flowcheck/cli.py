@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from contextvars import copy_context
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,7 @@ from flowcheck import (
     providers,
     registry,
     rules,
+    timing,
     visual,
 )
 from flowcheck.checks import declared
@@ -37,30 +40,52 @@ TABLE_HEADER = (
 )
 
 
-def analyse_all(roots: list[Path], selected: list[str]) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
-    """Analyse each root; provider subprocesses for all roots run concurrently.
+def analyse_all(
+    roots: list[Path],
+    selected: list[str],
+    labels: list[str] | None = None,
+) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
+    """Start providers immediately; construct and analyse snapshots sequentially.
 
-    Projects are built one at a time because Grimp discovery temporarily changes
-    sys.path. Provider runs only spawn subprocesses, so they overlap with each
-    other and with the in-process rules; their output is parsed here.
+    Provider runners need only a root and configuration, so their subprocesses
+    overlap project parsing. Astroid and Grimp stay on the calling thread.
     """
-    projects = [Project(root) for root in roots]
-    for project in projects:  # type servers warm up alongside the providers
-        project.types.prepare()
-    policies = [policy.load(root) for root in roots]
-    with ThreadPoolExecutor(max_workers=max(1, len(roots) * len(selected))) as pool:
-        runs = [[(name, pool.submit(providers.PROVIDERS[name][0], p)) for name in selected] for p in projects]
+    labels = labels or (["current"] if len(roots) == 1 else ["after", "before", *(f"snapshot-{i + 1}" for i in range(2, len(roots)))])
+
+    def run_provider(name, root):
+        with timing.measure(f"provider.{name}.run"):
+            return providers.PROVIDERS[name][0](root)
+
+    with ThreadPoolExecutor(max_workers=max(1, len(roots) * len(selected))) as pool, ExitStack() as cleanup:
+        runs = []
+        for root, label in zip(roots, labels, strict=True):
+            with timing.snapshot(label):
+                runs.append([(name, pool.submit(copy_context().run, run_provider, name, root)) for name in selected])
+        projects = []
+        for root, label in zip(roots, labels, strict=True):
+            with timing.snapshot(label):
+                project = Project(root)
+                cleanup.callback(project.close)
+                project.types.prepare()
+                projects.append(project)
         results = []
-        for project, configured, jobs in zip(projects, policies, runs):
-            try:
-                findings = rules.analyse(project)
-            finally:
-                project.close()  # the type server is only needed by the rules
-            for name, job in jobs:
-                findings.extend(providers.PROVIDERS[name][1](project, job.result()))
-            findings, suppressed = policy.apply(project, findings, configured, selected)
-            results.append((project, ordered(findings), suppressed))
-    return results
+        for project, jobs, label in zip(projects, runs, labels, strict=True):
+            with timing.snapshot(label):
+                with timing.measure("policy.load"):
+                    configured = policy.load(project.root)
+                try:
+                    findings = rules.analyse(project)
+                finally:
+                    project.close()
+                for name, job in jobs:
+                    with timing.measure(f"provider.{name}.wait"):
+                        raw = job.result()
+                    with timing.measure(f"provider.{name}.parse"):
+                        findings.extend(providers.PROVIDERS[name][1](project, raw))
+                with timing.measure("policy.apply"):
+                    findings, suppressed = policy.apply(project, findings, configured, selected)
+                results.append((project, ordered(findings), suppressed))
+        return results
 
 
 def analyse(root: Path, selected: list[str]):
@@ -76,6 +101,23 @@ def report(
     output: Path = Path("flowcheck-graph.html"),
     sort: str = "complexity",
     location: str | None = None,
+    timings: bool = False,
+) -> tuple[dict, int]:
+    with timing.collect(timings) as measured:
+        result, code = _report(root, command, base, selected, output, sort, location)
+    if measured is not None:
+        result["timings"] = measured.to_dict()
+    return result, code
+
+
+def _report(
+    root: Path,
+    command: str,
+    base: str,
+    selected: list[str],
+    output: Path,
+    sort: str,
+    location: str | None,
 ) -> tuple[dict, int]:
     if command == "rules":
         return {
@@ -191,16 +233,28 @@ def report(
         result["diagnostics"] = [finding.to_dict() for finding in findings]
         result["suppressed"] = len(suppressed)
         result["scope"] = sorted(project.paths.values())
-        result["metrics"] = providers.metrics(project, findings, set(result["scope"]))
+        with timing.measure("report.metrics"):
+            result["metrics"] = providers.metrics(project, findings, set(result["scope"]))
         result["semantic_analysis"] = project.execution().summary()
         return result, int(any(finding.severity == "error" for finding in findings))
-    revision = git.resolve_base(root, base)
+    with timing.measure("git.resolve_base"):
+        revision = git.resolve_base(root, base)
     with tempfile.TemporaryDirectory(prefix="flowcheck-baseline-") as temporary:
         baseline_root = Path(temporary) / "before"
         current_root = Path(temporary) / "after"
-        git.snapshot(root, revision, baseline_root)
-        git.snapshot_worktree(root, current_root)
-        (project, findings, suppressed), (baseline, old_findings, _) = analyse_all([current_root, baseline_root], selected)
+        with timing.snapshot("before"), timing.measure("git.snapshot"):
+            git.snapshot(root, revision, baseline_root)
+        with timing.snapshot("after"), timing.measure("git.snapshot"):
+            git.snapshot_worktree(root, current_root)
+        with timing.measure("git.compare_inputs"):
+            identical = git.same_inputs(current_root, baseline_root)
+        if identical:
+            [(project, findings, suppressed)] = analyse_all([current_root], selected, labels=["after"])
+            baseline, old_findings = project, list(findings)
+            with timing.snapshot("before"), timing.measure("analysis.reused"):
+                pass
+        else:
+            (project, findings, suppressed), (baseline, old_findings, _) = analyse_all([current_root, baseline_root], selected)
         changes = git.changed_paths(baseline, project)
         if changes & git.CONFIGS:
             scope = set(baseline.paths.values()) | set(project.paths.values())
@@ -209,12 +263,13 @@ def report(
         old_findings = [finding for finding in old_findings if finding.path in scope]
         findings = [finding for finding in findings if finding.path in scope]
         comparison = git.compare(old_findings, findings, git.rename_map(root, revision))
-        before = providers.metrics(baseline, old_findings, scope)
-        after = providers.metrics(project, findings, scope)
-        semantic = {
-            "before": baseline.execution().summary(),
-            "after": project.execution().summary(),
-        }
+        with timing.snapshot("before"), timing.measure("report.metrics"):
+            before = providers.metrics(baseline, old_findings, scope)
+            before_semantic = baseline.execution().summary()
+        with timing.snapshot("after"), timing.measure("report.metrics"):
+            after = providers.metrics(project, findings, scope)
+            after_semantic = project.execution().summary()
+        semantic = {"before": before_semantic, "after": after_semantic}
     result.update(
         {
             "base": revision,
@@ -443,7 +498,24 @@ def display_locality(result: dict) -> None:
         print(f"      {' -> '.join(entry['chain'])}")
 
 
+def display_timings(result: dict) -> None:
+    measured = result["timings"]
+    print(f"\nTimings: {measured['total_seconds']:.3f}s wall time (inclusive; nested and concurrent measurements overlap)")
+    for category, title in (("stage", "Stages"), ("check", "Checks")):
+        print(f"{title}, slowest first:")
+        print(f"{'Total (s)':>10} {'Calls':>7} {'Max (s)':>10}  Snapshot / name")
+        for item in measured["measurements"]:
+            if item["category"] == category:
+                print(f"{item['total_seconds']:10.4f} {item['calls']:7d} {item['max_seconds']:10.4f}  {item['snapshot']} / {item['name']}")
+
+
 def display(result: dict) -> None:
+    _display(result)
+    if "timings" in result:
+        display_timings(result)
+
+
+def _display(result: dict) -> None:
     if result["command"] == "rules":
         for line in (*TABLE_HEADER, *registry.documentation_table()):
             print(line)
@@ -527,7 +599,15 @@ def display(result: dict) -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Architecture-aware static analysis for FlowForm")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["query"]:
+        from flowcheck import query  # noqa: PLC0415 - its own command line
+
+        return query.main(argv[1:])
+    parser = argparse.ArgumentParser(
+        description="Architecture-aware static analysis for FlowForm",
+        epilog="Questions about the code (where things are, how they connect): flowcheck query -h",
+    )
     parser.add_argument(
         "command",
         choices=[
@@ -550,6 +630,7 @@ def main(argv=None) -> int:
     parser.add_argument("--base", default="HEAD", help="Compare against this commit (diff only)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="FlowForm repository root")
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument("--timings", action="store_true", help="Include wall-clock timings for stages and individual checks, slowest first")
     parser.add_argument(
         "--sort",
         choices=files.NUMERIC,
@@ -582,6 +663,7 @@ def main(argv=None) -> int:
             arguments.output,
             arguments.sort,
             arguments.location,
+            timings=arguments.timings,
         )
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
         if arguments.format == "json":

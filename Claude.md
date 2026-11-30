@@ -200,3 +200,19 @@ FlowForm prioritizes simple, direct implementations with predictable contracts a
 **Eliminate complexity:** When implementation becomes repetitive or defensive, reconsider the underlying contracts and component responsibilities before introducing more code. Prefer removing the cause of complexity over hiding it behind abstractions.
 
 **Architectural freedom:** Existing implementation patterns are not constraints. Refactor or replace them when a simpler design better satisfies the architecture.
+
+## Finding your way around: `flowcheck query`
+
+Before reading files to work out how code connects, ask FlowCheck. Every answer gives `file:line` locations; add `--json` for structured output and `-h` on any question for its options and examples.
+
+```bash
+uv run --group flowcheck flowcheck query locate log_exception          # where it is: file, lines, signature
+uv run --group flowcheck flowcheck query outline app/api/errors.py     # a file's functions and classes with lines
+uv run --group flowcheck flowcheck query callers response_for          # who calls it, with call-site lines
+uv run --group flowcheck flowcheck query path create_app log_exception # how one thing reaches another
+uv run --group flowcheck flowcheck query graph app/api/errors.py --direction both
+uv run --group flowcheck flowcheck query inputs get_grant              # what a result depends on
+uv run --group flowcheck flowcheck query behaviour failure             # what a route or failure runs
+uv run --group flowcheck flowcheck query metrics get_grant             # measurements against limits, explained
+uv run --group flowcheck flowcheck query constraints app/features/surveys/routes.py  # import rules for a file
+```
