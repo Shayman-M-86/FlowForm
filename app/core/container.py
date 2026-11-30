@@ -1,4 +1,4 @@
-"""Instantiation: settings and the categories of products the app consumes."""
+"""Instantiation: settings and the categories of products the app consumes."""  # flowcheck: ignore[FF-C-005] the construction point reaches every layer it builds products from
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -13,9 +13,7 @@ from litestar.di import Provide
 from litestar.logging.config import LoggingConfig
 from litestar.middleware import DefineMiddleware
 from litestar.plugins import PluginProtocol
-from litestar.types import ExceptionHandlersMap
 
-from app.api.errors import exception_handlers, log_exception, problem_details_plugin
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.core.settings import Settings
@@ -43,7 +41,6 @@ class InstantiationCoordinator:
     def build_plugins(self) -> list[PluginProtocol]:
         return [
             SQLAlchemyPlugin(config=[self.core_db, self.response_db]),
-            problem_details_plugin(),
             *self.telemetry_plugins,
         ]
 
@@ -68,13 +65,9 @@ class InstantiationCoordinator:
                 "uvicorn.error": {"handlers": [], "propagate": True},
                 "httpx": {"level": "WARNING"},
             },
-            log_exceptions="always",
-            # Expected outcomes stay quiet; failures log (see app/api/errors.py).
-            exception_logging_handler=log_exception,
+            # The exception handlers log failures themselves (see app/api/errors.py).
+            log_exceptions="never",
         )
-
-    def build_exception_handlers(self) -> ExceptionHandlersMap:
-        return exception_handlers()
 
     def build_cors_config(self) -> CORSConfig | None:
         if not self.settings.cors_origins:

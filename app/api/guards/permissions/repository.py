@@ -1,6 +1,6 @@
 """Permission queries against the core database."""
 
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guards.permissions.tokens import Grant
@@ -16,16 +16,35 @@ from app.models.orm import (
 from app.models.schema.types import Auth0UserId, DatabaseId
 
 
+def granted(project_id: DatabaseId, survey_id: DatabaseId | None) -> ColumnElement[bool]:
+    """The membership's project role grants the permission, or, for a survey,
+    its role on that survey does."""
+    by_project_role = Permission.id.in_(
+        select(project_role_permissions.c.permission_id).where(project_role_permissions.c.role_id == ProjectMembership.role_id)
+    )
+    if survey_id is None:
+        return by_project_role
+    by_survey_role = Permission.id.in_(
+        select(survey_role_permissions.c.permission_id)
+        .join(
+            SurveyMembershipRole,
+            SurveyMembershipRole.role_id == survey_role_permissions.c.role_id,
+        )
+        .where(
+            SurveyMembershipRole.membership_id == ProjectMembership.id,
+            SurveyMembershipRole.project_id == project_id,
+            SurveyMembershipRole.survey_id == survey_id,
+        )
+    )
+    return or_(by_project_role, by_survey_role)
+
+
 async def get_grant(
     session: AsyncSession,
     auth0_user_id: Auth0UserId,
     project_id: DatabaseId,
     survey_id: DatabaseId | None = None,
 ) -> Grant | None:
-    allowed = Permission.id.in_(
-        select(project_role_permissions.c.permission_id).where(project_role_permissions.c.role_id == ProjectMembership.role_id)
-    )
-
     statement = (
         select(User.id.label("user_id"), Permission.name)
         .join(User.project_memberships)
@@ -41,23 +60,8 @@ async def get_grant(
             Survey,
             (Survey.id == survey_id) & (Survey.project_id == ProjectMembership.project_id),
         )
-        allowed = or_(
-            allowed,
-            Permission.id.in_(
-                select(survey_role_permissions.c.permission_id)
-                .join(
-                    SurveyMembershipRole,
-                    SurveyMembershipRole.role_id == survey_role_permissions.c.role_id,
-                )
-                .where(
-                    SurveyMembershipRole.membership_id == ProjectMembership.id,
-                    SurveyMembershipRole.project_id == project_id,
-                    SurveyMembershipRole.survey_id == survey_id,
-                )
-            ),
-        )
 
-    rows = (await session.execute(statement.join(Permission, allowed))).all()
+    rows = (await session.execute(statement.join(Permission, granted(project_id, survey_id)))).all()
     if not rows:
         return None
 

@@ -7,11 +7,13 @@ URLs, log messages and exceptions without an application privacy filter.
 
 import logging
 from collections.abc import AsyncGenerator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
+from functools import partial
 
 from litestar import Litestar
 from litestar.enums import ScopeType
 from litestar.plugins.opentelemetry import OpenTelemetryConfig, OpenTelemetryPlugin
+from litestar.types import Scope
 from opentelemetry import metrics, trace
 from opentelemetry._logs import set_logger_provider
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
@@ -33,6 +35,42 @@ from app.core.settings import Settings
 
 # Best-effort telemetry; durable audit trails belong in the database.
 audit_log = logging.getLogger("flowform.audit")
+
+
+def span_details(scope: Scope) -> tuple[str, dict[str, str]]:
+    """Method-only span names avoid resource IDs before routing is resolved."""
+    return (scope["method"] if scope["type"] == ScopeType.HTTP else "HTTP", {})
+
+
+@asynccontextmanager
+async def telemetry(
+    app: Litestar,
+    *,
+    engines: Sequence[AsyncEngine],
+    traces: TracerProvider,
+    meters: MeterProvider,
+    logs: LoggerProvider,
+) -> AsyncGenerator[None]:
+    """Instrument for the app's lifetime; every release runs, in reverse order."""
+    with ExitStack() as releases:
+        releases.callback(traces.shutdown)
+        releases.callback(meters.shutdown)
+        releases.callback(logs.shutdown)
+        # The instrumentor still declares SQLAlchemy < 2.1. Integration
+        # tests cover this application's queries on the locked 2.1 release.
+        SQLAlchemyInstrumentor().instrument(
+            engines=[engine.sync_engine for engine in engines],
+            tracer_provider=traces,
+            meter_provider=meters,
+            skip_dep_check=True,
+        )
+        releases.callback(SQLAlchemyInstrumentor().uninstrument)
+        HTTPXClientInstrumentor().instrument(tracer_provider=traces, meter_provider=meters)
+        releases.callback(HTTPXClientInstrumentor().uninstrument)
+        # The official handler captures the emitting span's context itself.
+        LoggingInstrumentor().instrument(set_logging_format=False)
+        releases.callback(LoggingInstrumentor().uninstrument)
+        yield
 
 
 def configure_observability(
@@ -61,41 +99,15 @@ def configure_observability(
     logs.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
     set_logger_provider(logs)
 
-    @asynccontextmanager
-    async def telemetry(app: Litestar) -> AsyncGenerator[None]:
-        try:
-            # The instrumentor still declares SQLAlchemy < 2.1. Integration
-            # tests cover this application's queries on the locked 2.1 release.
-            SQLAlchemyInstrumentor().instrument(
-                engines=[engine.sync_engine for engine in engines],
-                tracer_provider=traces,
-                meter_provider=meters,
-                skip_dep_check=True,
-            )
-            HTTPXClientInstrumentor().instrument(tracer_provider=traces, meter_provider=meters)
-            # The official handler captures the emitting span's context itself.
-            LoggingInstrumentor().instrument(set_logging_format=False)
-            yield
-        finally:
-            LoggingInstrumentor().uninstrument()
-            HTTPXClientInstrumentor().uninstrument()
-            SQLAlchemyInstrumentor().uninstrument()
-            logs.shutdown()
-            meters.shutdown()
-            traces.shutdown()
-
     plugin = OpenTelemetryPlugin(
         OpenTelemetryConfig(
             tracer_provider=traces,
             meter_provider=meters,
-            # Method-only names avoid resource IDs before routing is resolved.
-            scope_span_details_extractor=lambda scope: (
-                scope["method"] if scope["type"] == ScopeType.HTTP else "HTTP",
-                {},
-            ),
+            scope_span_details_extractor=span_details,
             scopes={ScopeType.HTTP},
             exclude=[r"^/health(?:/|$)", r"^/metrics(?:/|$)"],
             exclude_spans=["receive", "send"],
         )
     )
-    return [plugin], [telemetry]
+    lifespan = partial(telemetry, engines=engines, traces=traces, meters=meters, logs=logs)
+    return [plugin], [lifespan]

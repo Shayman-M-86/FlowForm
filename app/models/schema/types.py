@@ -1,13 +1,12 @@
-"""Shared field types for the ORM and API layers.  # flowcheck: ignore[FF-C-005] reason
+"""Shared field types for the ORM and API layers."""  # flowcheck: ignore[FF-C-005] the field vocabulary every model and schema imports
 
-Each alias is a plain Python type with Pydantic constraints attached through
-``Annotated``. Pydantic enforces the constraints wherever a model validates
-input. SQLAlchemy ignores them: ORM columns declare their SQL type explicitly
-(``mapped_column(Text)``), and no ``type_annotation_map`` is used.
-
-Constraints only protect paths that validate with Pydantic. Limits that must
-hold for every writer belong in a database CHECK constraint as well.
-"""
+# Each alias is a plain Python type with Pydantic constraints attached through
+# ``Annotated``. Pydantic enforces the constraints wherever a model validates
+# input. SQLAlchemy ignores them: ORM columns declare their SQL type explicitly
+# (``mapped_column(Text)``), and no ``type_annotation_map`` is used.
+#
+# Constraints only protect paths that validate with Pydantic. Limits that must
+# hold for every writer belong in a database CHECK constraint as well.
 
 from typing import Annotated, Any
 

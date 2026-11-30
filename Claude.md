@@ -201,15 +201,30 @@ FlowForm prioritizes simple, direct implementations with predictable contracts a
 
 **Architectural freedom:** Existing implementation patterns are not constraints. Refactor or replace them when a simpler design better satisfies the architecture.
 
+## Checking your work
+
+For changes to the application (`app/`, `tests/`):
+
+```bash
+uv run pytest                               # the app's tests, a few seconds
+uv run ruff check app && uv run pyrefly check
+uv run --group flowcheck flowcheck check    # architecture and complexity findings
+uv run --group flowcheck flowcheck diff     # only the findings your change introduces
+```
+
+Run FlowCheck's own suite (`uv run pytest packages/flowcheck/tests`, several minutes) only when `packages/flowcheck/` changes.
+
+To compare against the code before your change, use `flowcheck diff`, `git diff`, or a separate checkout (`git worktree add /tmp/baseline HEAD`). Never `git stash` the working tree to get a baseline: other sessions and editors share it, and stashing hides their uncommitted work while it is stashed.
+
 ## Finding your way around: `flowcheck query`
 
 Before reading files to work out how code connects, ask FlowCheck. Every answer gives `file:line` locations; add `--json` for structured output and `-h` on any question for its options and examples.
 
 ```bash
-uv run --group flowcheck flowcheck query locate log_exception          # where it is: file, lines, signature
+uv run --group flowcheck flowcheck query locate log_failure            # where it is: file, lines, signature
 uv run --group flowcheck flowcheck query outline app/api/errors.py     # a file's functions and classes with lines
 uv run --group flowcheck flowcheck query callers response_for          # who calls it, with call-site lines
-uv run --group flowcheck flowcheck query path create_app log_exception # how one thing reaches another
+uv run --group flowcheck flowcheck query path create_app log_failure   # how one thing reaches another
 uv run --group flowcheck flowcheck query graph app/api/errors.py --direction both
 uv run --group flowcheck flowcheck query inputs get_grant              # what a result depends on
 uv run --group flowcheck flowcheck query behaviour failure             # what a route or failure runs

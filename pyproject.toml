@@ -104,8 +104,20 @@ ignore_names = [
 # e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
 categories = 3
 
+[tool.flowcheck.hotspots.behaviours]
+# Limits are reached at their value. Every guarded route runs the
+# authentication middleware, the permission guard and its handler (3
+# mechanisms) across routes, service, guard and middleware (4 files): the
+# limits sit one above that baseline so only routes that add to it are flagged.
+mechanisms = 4
+files = 5
+
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/flowcheck/tests"]
+# The application's tests only. FlowCheck's suite (packages/flowcheck/tests)
+# copies and analyses the whole app and takes minutes: run it explicitly, and
+# only when packages/flowcheck changes.
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.uv.sources]
 # Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust

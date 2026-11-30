@@ -72,10 +72,5 @@ class SurveyLink(CoreBase, kw_only=True):
         ),
     )
 
-    @property
-    def is_single_use(self) -> bool:
-        """Single-use is derived from carrying a participant assignment."""
-        return self.assigned_participant_id is not None
-
     survey: Mapped[Survey] = relationship("Survey", foreign_keys=[project_id, survey_id], overlaps="project", init=False)
     project: Mapped[Project] = relationship("Project", foreign_keys=[project_id], overlaps="survey", init=False)

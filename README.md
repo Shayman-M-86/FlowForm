@@ -106,7 +106,7 @@ Each tool owns one job; the process and every tool's settings are declared in
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
 uv run pyrefly check         # type checking
-uv run python -m pytest      # tests
+uv run pytest                # the application's tests (seconds)
 ```
 
 Besides conventional lint, Ruff's selection runs the security rules (`S`),
@@ -136,7 +136,7 @@ uv run --group flowcheck flowcheck hotspots      # every measurement side by sid
 uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
 uv run --group flowcheck flowcheck rules         # every rule and where it applies
 uv run --group flowcheck flowcheck contracts
-uv run --group flowcheck python -m pytest
+uv run --group flowcheck pytest packages/flowcheck/tests  # FlowCheck's own suite (minutes; only when changing FlowCheck)
 ```
 
 FlowCheck reports its own architectural and semantic rules plus an allowlist of

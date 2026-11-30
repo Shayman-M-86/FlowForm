@@ -15,24 +15,25 @@ with ``status``, ``title`` and ``detail``), whoever raised the error:
 |                                           | unknown routes 404, wrong method 405   |
 | anything else (a bug)                     | 500, with no internal detail           |
 
+``EXCEPTION_HANDLERS`` is that table. Litestar picks the entry of a raised
+error's nearest class, and each handler both renders and logs its category,
+so nothing decides the class twice.
+
 Application errors show their class's ``detail``. Server errors never show an
 exception's message, only a fixed sentence.
 
-Logging (``log_exception``): client errors and the not found, conflict and
-rejected categories are expected outcomes and are not logged as failures.
-An unavailable dependency logs one warning line with its cause. Anything
-reported as a server error logs its full traceback.
+Logging: client errors and the not found, conflict and rejected categories are
+expected outcomes and are not logged as failures. An unavailable dependency
+logs one warning line with its cause. Anything reported as a server error logs
+its full traceback.
 """
 
-import sys
+import logging
+from functools import partial
 
 from litestar import Request, Response
 from litestar.exceptions import HTTPException
-from litestar.plugins.problem_details import (
-    ProblemDetailsConfig,
-    ProblemDetailsException,
-    ProblemDetailsPlugin,
-)
+from litestar.plugins.problem_details import ProblemDetailsException
 from litestar.status_codes import (
     HTTP_404_NOT_FOUND,
     HTTP_409_CONFLICT,
@@ -40,8 +41,7 @@ from litestar.status_codes import (
     HTTP_500_INTERNAL_SERVER_ERROR,
     HTTP_503_SERVICE_UNAVAILABLE,
 )
-from litestar.types import ExceptionHandlersMap, Scope
-from litestar.types.protocols import Logger
+from litestar.types import ExceptionHandlersMap
 
 from app.core.errors import (
     ApplicationError,
@@ -51,29 +51,62 @@ from app.core.errors import (
     UnavailableError,
 )
 
-# The category table. A raised error takes the entry of its nearest category.
-RESPONSES: dict[type[ApplicationError], tuple[int, str]] = {
-    NotFoundError: (HTTP_404_NOT_FOUND, "Not Found"),
-    ConflictError: (HTTP_409_CONFLICT, "Conflict"),
-    RejectedError: (HTTP_422_UNPROCESSABLE_ENTITY, "Unprocessable Content"),
-    UnavailableError: (HTTP_503_SERVICE_UNAVAILABLE, "Service Unavailable"),
-    ApplicationError: (HTTP_500_INTERNAL_SERVER_ERROR, "Internal Server Error"),
-}
+logger = logging.getLogger(__name__)
+
 UNEXPECTED_DETAIL = "An unexpected error occurred."
 
 
-def response_for(error: ApplicationError) -> tuple[int, str]:
-    category = next(cls for cls in type(error).__mro__ if cls in RESPONSES)
-    return RESPONSES[category]
+def log_failure(request: Request, error: Exception) -> None:
+    # Litestar's own wording, with the exception attached for log exporters.
+    logger.error(
+        "Uncaught exception (connection_type=%s, path=%r):",
+        request.scope["type"],
+        request.url.path,
+        exc_info=error,
+    )
 
 
-def application_error(error: ApplicationError) -> ProblemDetailsException:
-    status, title = response_for(error)
-    return ProblemDetailsException(status_code=status, title=title, detail=error.detail)
+# flowcheck: ignore[FF-C-007] one handler per category is how Litestar dispatches by class (FF-R8-007); these handlers are the response table
+def expected_outcome(request: Request, error: ApplicationError, *, status: int, title: str) -> Response:
+    """Not found, conflict, rejected: the answer to a valid request, not a failure."""
+    return ProblemDetailsException(status_code=status, title=title, detail=error.detail).to_response(request)
 
 
-def unexpected_error(request: Request, _: Exception) -> Response:
+def unavailable(request: Request, error: UnavailableError) -> Response:
+    cause = error.__cause__ or error
+    logger.warning("%s %s: %s (%s: %s)", request.method, request.url.path, error.detail, type(cause).__name__, cause)
+    return ProblemDetailsException(
+        status_code=HTTP_503_SERVICE_UNAVAILABLE,
+        title="Service Unavailable",
+        detail=error.detail,
+    ).to_response(request)
+
+
+def application_failure(request: Request, error: ApplicationError) -> Response:
+    """An application error with no more specific category."""
+    log_failure(request, error)
+    return ProblemDetailsException(
+        status_code=HTTP_500_INTERNAL_SERVER_ERROR,
+        title="Internal Server Error",
+        detail=error.detail,
+    ).to_response(request)
+
+
+def http_error(request: Request, error: HTTPException) -> Response:
+    """Litestar's own exceptions keep their status, headers and extra fields."""
+    if error.status_code >= HTTP_500_INTERNAL_SERVER_ERROR:
+        log_failure(request, error)
+    return ProblemDetailsException(
+        status_code=error.status_code,
+        title=error.detail,
+        extra=error.extra,
+        headers=error.headers,
+    ).to_response(request)
+
+
+def unexpected_error(request: Request, error: Exception) -> Response:
     """Anything that is neither an application error nor an HTTP exception."""
+    log_failure(request, error)
     return ProblemDetailsException(
         status_code=HTTP_500_INTERNAL_SERVER_ERROR,
         title="Internal Server Error",
@@ -81,41 +114,12 @@ def unexpected_error(request: Request, _: Exception) -> Response:
     ).to_response(request)
 
 
-def problem_details_plugin() -> ProblemDetailsPlugin:
-    return ProblemDetailsPlugin(
-        ProblemDetailsConfig(
-            # Litestar's own HTTP exceptions (400, 401, 403, 404, ...).
-            enable_for_all_http_exceptions=True,
-            # Every application error, by its nearest category in RESPONSES.
-            exception_to_problem_detail_map={ApplicationError: application_error},
-        )
-    )
-
-
-def exception_handlers() -> ExceptionHandlersMap:
-    # More specific handlers win, so HTTP and application errors keep theirs.
-    return {Exception: unexpected_error}
-
-
-def log_exception(logger: Logger, scope: Scope, traceback: list[str]) -> None:
-    """Litestar's exception logging hook: called for every raised exception."""
-    error = sys.exception()
-    where = f"{scope.get('method', '')} {scope.get('path', '')}".strip()
-    if isinstance(error, HTTPException):
-        status = error.status_code
-    elif isinstance(error, ApplicationError):
-        status = response_for(error)[0]
-    else:
-        status = HTTP_500_INTERNAL_SERVER_ERROR
-    if status < HTTP_500_INTERNAL_SERVER_ERROR:
-        return  # an expected outcome, not a failure
-    if isinstance(error, UnavailableError):
-        cause = error.__cause__ or error
-        logger.warning("%s: %s (%s: %s)", where, error.detail, type(cause).__name__, cause)
-        return
-    # Litestar's own wording, with the exception attached for log exporters.
-    logger.exception(
-        "Uncaught exception (connection_type=%s, path=%r):",
-        scope["type"],
-        scope["path"],
-    )
+EXCEPTION_HANDLERS: ExceptionHandlersMap = {
+    NotFoundError: partial(expected_outcome, status=HTTP_404_NOT_FOUND, title="Not Found"),
+    ConflictError: partial(expected_outcome, status=HTTP_409_CONFLICT, title="Conflict"),
+    RejectedError: partial(expected_outcome, status=HTTP_422_UNPROCESSABLE_ENTITY, title="Unprocessable Content"),
+    UnavailableError: unavailable,
+    ApplicationError: application_failure,
+    HTTPException: http_error,
+    Exception: unexpected_error,
+}

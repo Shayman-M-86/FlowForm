@@ -55,8 +55,8 @@ app/
 
 ### `app/api/errors.py`: HTTP error mapping
 **Responsibility:** Translates application errors into HTTP Problem Details responses.
-**Owns:** `problem_details_plugin()` and the error-to-response map. Each new feature error that needs a specific status is registered here.
-**Exposes:** A configured `ProblemDetailsPlugin`.
+**Owns:** `EXCEPTION_HANDLERS`, one handler per error category that renders the response and logs failures. A new feature error subclasses a category and needs no wiring here.
+**Exposes:** `EXCEPTION_HANDLERS`.
 **Does not own:** Defining the errors. Those live in `core/errors.py` and each feature's `errors.py`.
 **Consumers:** `core/app.py`.
 

@@ -4,12 +4,14 @@ from litestar import Litestar
 from litestar.openapi import OpenAPIConfig
 from litestar.openapi.plugins import ScalarRenderPlugin
 
+from app.api.errors import EXCEPTION_HANDLERS
 from app.api.guards.permissions.before_send import attach_permission_token
 from app.api.routers import routers
 from app.core.container import InstantiationCoordinator
 from app.core.settings import Settings
 
 
+# flowcheck: ignore[FF-C-004] the composition root: wiring every product into the app is its one operation
 def create_app(
     settings: Settings | None = None,
 ) -> Litestar:
@@ -21,7 +23,7 @@ def create_app(
         dependencies=coordinator.build_dependencies(),
         logging_config=coordinator.build_logging_config(),
         middleware=coordinator.build_middlewares(),
-        exception_handlers=coordinator.build_exception_handlers(),
+        exception_handlers=EXCEPTION_HANDLERS,
         before_send=[attach_permission_token],
         cors_config=coordinator.build_cors_config(),
         plugins=coordinator.build_plugins(),
