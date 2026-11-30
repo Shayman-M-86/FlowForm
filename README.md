@@ -19,6 +19,10 @@ Both database URLs are required. The example environment explicitly selects sepa
 
 ## Architecture
 
+The proposed [encryption, linkage, and submission authorisation architecture](docs/architecture/encryption-architecture-idea/README.md)
+has a high-level introduction and linked technical sections. It is an exploratory
+design, separate from the implemented application described below.
+
 | Package | Responsibility |
 | --- | --- |
 | `app/api` | App composition, HTTP error mapping, and request execution |
