@@ -12,9 +12,11 @@ from flowcheck import architecture as a
 from flowcheck import (
     behaviour,
     constraints,
+    dimensions,
     files,
     flows,
     git,
+    hotspots,
     locality,
     policy,
     providers,
@@ -35,9 +37,7 @@ TABLE_HEADER = (
 )
 
 
-def analyse_all(
-    roots: list[Path], selected: list[str]
-) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
+def analyse_all(roots: list[Path], selected: list[str]) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
     """Analyse each root; provider subprocesses for all roots run concurrently.
 
     Projects are built one at a time because Grimp discovery temporarily changes
@@ -49,10 +49,7 @@ def analyse_all(
         project.types.prepare()
     policies = [policy.load(root) for root in roots]
     with ThreadPoolExecutor(max_workers=max(1, len(roots) * len(selected))) as pool:
-        runs = [
-            [(name, pool.submit(providers.PROVIDERS[name][0], p)) for name in selected]
-            for p in projects
-        ]
+        runs = [[(name, pool.submit(providers.PROVIDERS[name][0], p)) for name in selected] for p in projects]
         results = []
         for project, configured, jobs in zip(projects, policies, runs):
             try:
@@ -96,6 +93,31 @@ def report(
             "sort": sort,
             "files": rows,
         }, 0
+    if command == "hotspots":
+        [(project, findings, _)] = analyse_all([root], selected)
+        return {
+            "schema_version": 1,
+            "command": "hotspots",
+            **hotspots.report(project, findings),
+        }, 0
+    if command == "dimensions":
+        project = Project(root)
+        try:
+            found = dimensions.profiles(project)
+            if location:
+                path, _, line = location.partition(":")
+                module = project.module_of.get(path)
+                found = {
+                    name: item
+                    for name, item in found.items()
+                    if module
+                    and name.startswith(f"{module}.")
+                    and (not line or project.functions[name].fromlineno <= int(line) <= (project.functions[name].tolineno or 0))
+                }
+            rows = [item.to_dict() for item in found.values()]
+        finally:
+            project.close()
+        return {"schema_version": 1, "command": "dimensions", "dimensions": list(dimensions.DIMENSIONS), "functions": rows}, 0
     if command == "complexity":
         [(project, findings, _)] = analyse_all([root], selected)
         measured = behaviour.measure(project, findings)
@@ -119,14 +141,11 @@ def report(
                         "primitives": sorted(
                             key
                             for key, value in vars(item).items()
-                            if key not in {"target", "message", "suggestion"}
-                            and value not in (None, (), False, "")
+                            if key not in {"target", "message", "suggestion"} and value not in (None, (), False, "")
                         ),
                     }
                 )
-            rules.append(
-                {"rule": spec.id, "severity": spec.severity, "constraints": items}
-            )
+            rules.append({"rule": spec.id, "severity": spec.severity, "constraints": items})
         return {
             "schema_version": 1,
             "command": "architecture",
@@ -142,9 +161,7 @@ def report(
         }, 0
     if command == "visualize":
         [(project, findings, _)] = analyse_all([root], selected)
-        output.write_text(
-            visual.render(visual.build(project, findings)), encoding="utf-8"
-        )
+        output.write_text(visual.render(visual.build(project, findings)), encoding="utf-8")
         return {
             "schema_version": 1,
             "command": "visualize",
@@ -167,10 +184,7 @@ def report(
     result: dict[str, Any] = {
         "schema_version": 1,
         "command": command,
-        "providers": {
-            name: version(name)
-            for name in ["astroid", "grimp", "complexipy", *selected]
-        },
+        "providers": {name: version(name) for name in ["astroid", "grimp", "complexipy", *selected]},
     }
     if command == "check":
         [(project, findings, suppressed)] = analyse_all([root], selected)
@@ -186,9 +200,7 @@ def report(
         current_root = Path(temporary) / "after"
         git.snapshot(root, revision, baseline_root)
         git.snapshot_worktree(root, current_root)
-        (project, findings, suppressed), (baseline, old_findings, _) = analyse_all(
-            [current_root, baseline_root], selected
-        )
+        (project, findings, suppressed), (baseline, old_findings, _) = analyse_all([current_root, baseline_root], selected)
         changes = git.changed_paths(baseline, project)
         if changes & git.CONFIGS:
             scope = set(baseline.paths.values()) | set(project.paths.values())
@@ -208,10 +220,7 @@ def report(
             "base": revision,
             "changed_paths": sorted(changes),
             "scope": sorted(scope),
-            "diagnostics": {
-                status: [finding.to_dict() for finding in group]
-                for status, group in comparison.items()
-            },
+            "diagnostics": {status: [finding.to_dict() for finding in group] for status, group in comparison.items()},
             "suppressed": sum(finding.path in scope for finding in suppressed),
             "metrics": {
                 key: {
@@ -224,18 +233,14 @@ def report(
             "semantic_analysis": semantic,
         }
     )
-    return result, int(
-        any(finding.severity == "error" for finding in comparison["introduced"])
-    )
+    return result, int(any(finding.severity == "error" for finding in comparison["introduced"]))
 
 
 def explain(root: Path, location: str | None) -> dict:
     """Provenance of every point at FILE:LINE (see flows.py)."""
     path, _, line = (location or "").rpartition(":")
     if not path or not line.isdigit():
-        raise ValueError(
-            "flow needs FILE:LINE, e.g. flowcheck flow app/api/errors.py:72"
-        )
+        raise ValueError("flow needs FILE:LINE, e.g. flowcheck flow app/api/errors.py:72")
     project = Project(root)
     try:
         graph = flows.Flows(project, project.types)
@@ -277,9 +282,80 @@ def display_flow(result: dict) -> None:
                 print(f"  {title}:")
                 for text in item[key]:
                     print(f"    {text}")
+        print(f"  ({len(item['origins'])} points in its backward slice; --format json lists them)\n")
+
+
+def display_hotspots(result: dict) -> None:
+    def cell(row, name, limits):
+        value = row["metrics"][name]
+        mark = "!" if name in row["over"] else "~" if name in row["near"] else " "
+        return f"{value:>{max(len(name), 3)}}{mark}"
+
+    for unit, extra in (("behaviours", ()), ("functions", ("findings",)), ("files", ("findings", "changes"))):
+        limits = result["limits"][unit]
+        rows = [row for row in result[unit] if row["over"] or row["near"]][:15]
+        if not rows:
+            print(f"No {unit} near any limit.\n")
+            continue
+        width = max(len(row["name"]) for row in rows)
+        names = list(limits)
+        print(f"{unit.capitalize()} (marked: ! at or over the limit, ~ within 75%)")
         print(
-            f"  ({len(item['origins'])} points in its backward slice; --format json lists them)\n"
+            f"{'':{width}}  load over  "
+            + " ".join(f"{name:>{max(len(name), 3)}} " for name in names)
+            + " "
+            + " ".join(f"{name:>8}" for name in extra)
         )
+        print(f"{'limit':>{width}}            " + " ".join(f"{limits[name]:>{max(len(name), 3)}} " for name in names))
+        for row in rows:
+            flag = "*" if row["hotspot"] else " "
+            print(
+                f"{row['name']:{width}} {row['load']:5.2f} {len(row['over']):3}{flag}  "
+                + " ".join(cell(row, name, limits) for name in names)
+                + " "
+                + " ".join(f"{row[name]:>8}" for name in extra)
+                + (f"  region {row['region']['start']}-{row['region']['end']}" if row.get("region") else "")
+            )
+            if row.get("decisions_detail") and "decisions" in row["over"] + row["near"]:
+                print(f"{'':{width}}   {row['decided'].rsplit('.', 1)[-1]}'s class is decided {len(row['decisions_detail'])} times:")
+                for decision in row["decisions_detail"]:
+                    print(f"{'':{width}}     {decision}")
+            if row.get("setup_detail") and "setup" in row["over"] + row["near"]:
+                print(f"{'':{width}}   wired up by: {', '.join(item.rsplit('.', 1)[-1] for item in row['setup_detail'])}")
+        print()
+    hot = [row["name"] for unit in ("behaviours", "functions", "files") for row in result[unit] if row["hotspot"]]
+    print(
+        f"{len(hot)} hotspots (* over the limit in {result['categories']}+ categories; "
+        "FF-C-006/FF-C-002/FF-C-003 report them). Limits: [tool.flowcheck.hotspots] in pyproject.toml. "
+        "load: the sum of value/limit. findings and changes (commits in 90 days) never count. "
+        "region: the lines where a function's complexity is most concentrated."
+    )
+
+
+def display_dimensions(result: dict) -> None:
+    rows = sorted(result["functions"], key=lambda row: -sum(row["values"].values()))
+    shown = (
+        rows
+        if len(rows) <= 12
+        else [row for row in rows if any(row["detail"].get(key) for key in ("captured", "exposed", "inline", "global_writes"))][:12]
+    )
+    for row in shown:
+        print(row["function"])
+        for dimension, values in row["vector"].items():
+            parts = "  ".join(
+                f"{name} {value}" + (f" (line {row['where'][name]})" if value and name in row["where"] else "") for name, value in values.items()
+            )
+            print(f"  {dimension:<16} {parts}")
+        for name, items in row["detail"].items():
+            if items:
+                print(f"  {'':16} {name}: {'; '.join(items)}")
+        print()
+    print(
+        "Each dimension is measured on its own, at the scope where it exists, and never summed: "
+        "visual (expressions), structural (statements), configurational (constructions and global state), "
+        "contextual (captured and live values), lifecycle (releases), behavioural (deferred code and roles). "
+        "Pass a path or path:line to see one file or function."
+    )
 
 
 def display_complexity(result: dict) -> None:
@@ -331,21 +407,11 @@ def display_files(result: dict) -> None:
         ("warnings", "warn"),
     )
     width = max(len(row["path"]) for row in result["files"])
-    print(
-        f"{'file':{width}}  "
-        + " ".join(f"{label:>5}" for _, label in columns)
-        + "  most complex"
-    )
+    print(f"{'file':{width}}  " + " ".join(f"{label:>5}" for _, label in columns) + "  most complex")
     for row in result["files"]:
-        values = " ".join(
-            f"{'-' if row[key] is None else row[key]:>5}" for key, _ in columns
-        )
+        values = " ".join(f"{'-' if row[key] is None else row[key]:>5}" for key, _ in columns)
         hardest = row["most_complex"]
-        detail = (
-            f"{hardest['function']} ({hardest['complexity']})"
-            if hardest and hardest["complexity"]
-            else ""
-        )
+        detail = f"{hardest['function']} ({hardest['complexity']})" if hardest and hardest["complexity"] else ""
         print(f"{row['path']:{width}}  {values}  {detail}")
     print(
         f"\nSorted by {result['sort']}. cplx: cognitive complexity; imp/cons: app files "
@@ -367,10 +433,7 @@ def display_locality(result: dict) -> None:
     print("\nBy domain (imports made):")
     for name, stats in result["domains"].items():
         mean = stats["distance_total"] / stats["imports"]
-        print(
-            f"  {name:28} {stats['imports']:3} imports  mean {mean:4.2f}  "
-            f"max {stats['distance_max']}  cross-domain {stats['cross_domain']}"
-        )
+        print(f"  {name:28} {stats['imports']:3} imports  mean {mean:4.2f}  max {stats['distance_max']}  cross-domain {stats['cross_domain']}")
     print("\nFurthest imports:")
     for item in result["imports"][:10]:
         print(f"  {item['distance']}  {item['importer']} -> {item['imported']}")
@@ -397,19 +460,21 @@ def display(result: dict) -> None:
     if result["command"] == "flow":
         display_flow(result)
         return
+    if result["command"] == "dimensions":
+        display_dimensions(result)
+        return
     if result["command"] == "complexity":
         display_complexity(result)
+        return
+    if result["command"] == "hotspots":
+        display_hotspots(result)
         return
     if result["command"] == "architecture":
         for rule in result["rules"]:
             print(f"{rule['rule']} ({rule['severity']})")
             for item in rule["constraints"]:
                 groups = f" in {len(item['groups'])} groups" if item["groups"] else ""
-                matched = (
-                    f"{item['files']} files{groups}"
-                    if item["files"]
-                    else "matches nothing yet"
-                )
+                matched = f"{item['files']} files{groups}" if item["files"] else "matches nothing yet"
                 print(f"  {', '.join(item['target'])}: {matched}")
                 print(f"    {', '.join(item['primitives'])}")
         return
@@ -418,12 +483,8 @@ def display(result: dict) -> None:
         return
     if result["command"] == "graph":
         for entry in result["entries"]:
-            print(
-                f"{entry['phase']}: {entry['symbol']} [{entry['lifetime']}] {entry['path']}"
-            )
-        print(
-            f"{result['call_edges']} call edges; {len(result['unresolved'])} unresolved sites"
-        )
+            print(f"{entry['phase']}: {entry['symbol']} [{entry['lifetime']}] {entry['path']}")
+        print(f"{result['call_edges']} call edges; {len(result['unresolved'])} unresolved sites")
         return
     if result["command"] == "contracts":
         for row in result["contracts"]:
@@ -456,23 +517,17 @@ def display(result: dict) -> None:
     print("; ".join(summary))
     for name, value in result["metrics"].items():
         if isinstance(value, dict):
-            print(
-                f"{name}: {value['before']} -> {value['after']} ({value['change']:+d})"
-            )
+            print(f"{name}: {value['before']} -> {value['after']} ({value['change']:+d})")
         else:
             print(f"{name}: {value}")
     semantic = result.get("semantic_analysis", {})
     current = semantic.get("after", semantic)
     if current and not current["complete"]:
-        print(
-            f"Semantic coverage: {len(current['unresolved'])} unresolved sites; inspect with flowcheck graph --format json"
-        )
+        print(f"Semantic coverage: {len(current['unresolved'])} unresolved sites; inspect with flowcheck graph --format json")
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Architecture-aware static analysis for FlowForm"
-    )
+    parser = argparse.ArgumentParser(description="Architecture-aware static analysis for FlowForm")
     parser.add_argument(
         "command",
         choices=[
@@ -487,17 +542,13 @@ def main(argv=None) -> int:
             "files",
             "flow",
             "complexity",
+            "dimensions",
+            "hotspots",
         ],
     )
-    parser.add_argument(
-        "location", nargs="?", help="flow: FILE:LINE whose values to explain"
-    )
-    parser.add_argument(
-        "--base", default="HEAD", help="Compare against this commit (diff only)"
-    )
-    parser.add_argument(
-        "--root", type=Path, default=Path.cwd(), help="FlowForm repository root"
-    )
+    parser.add_argument("location", nargs="?", help="flow: FILE:LINE whose values to explain; dimensions: FILE or FILE:LINE")
+    parser.add_argument("--base", default="HEAD", help="Compare against this commit (diff only)")
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="FlowForm repository root")
     parser.add_argument("--format", choices=["text", "json"], default="text")
     parser.add_argument(
         "--sort",
@@ -514,17 +565,14 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--providers",
         default=",".join(providers.PROVIDERS),
-        help=f"Allowlisted provider diagnostics: {','.join(providers.PROVIDERS)} "
-        "or a subset (none for flowcheck rules only)",
+        help=f"Allowlisted provider diagnostics: {','.join(providers.PROVIDERS)} or a subset (none for flowcheck rules only)",
     )
     arguments = parser.parse_args(argv)
     selected = list(dict.fromkeys(arguments.providers.split(",")))
     if selected == ["none"]:
         selected = []
     if unknown := set(selected) - set(providers.PROVIDERS):
-        parser.error(
-            f"unknown providers {sorted(unknown)}; choose from {list(providers.PROVIDERS)} or none"
-        )
+        parser.error(f"unknown providers {sorted(unknown)}; choose from {list(providers.PROVIDERS)} or none")
     try:
         result, exit_code = report(
             arguments.root.resolve(),

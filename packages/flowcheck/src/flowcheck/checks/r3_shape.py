@@ -26,10 +26,7 @@ def routes_content(site, ctx):
     if not isinstance(function.parent, nodes.Module):
         return  # nested helpers inside a handler belong to it
     decorators = function.decorators.nodes if function.decorators else []
-    targets = {
-        ctx.project.resolve(d.func if isinstance(d, nodes.Call) else d)
-        for d in decorators
-    }
+    targets = {ctx.project.resolve(d.func if isinstance(d, nodes.Call) else d) for d in decorators}
     if not targets & v.HTTP_DECORATORS:
         yield hit(
             function,

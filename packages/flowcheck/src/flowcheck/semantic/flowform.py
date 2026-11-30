@@ -29,9 +29,7 @@ from flowcheck.syntax import annotation_of, parameters, path_slots
 
 @CALLS.symbol(a.SETTINGS)
 def settings(call):
-    return call.fresh(
-        call.symbol, "settings", lifetime="application", fields=call.kwargs
-    )
+    return call.fresh(call.symbol, "settings", lifetime="application", fields=call.kwargs)
 
 
 @CALLS.method("get_secret_value", "__str__", kinds={"settings", "configuration"})
@@ -84,9 +82,7 @@ class FlowFormApplication:
 
     def entry(self, symbol, kind, lifetime, phase, node, path="", guarantees=()):
         node = self.project.functions.get(symbol, node)
-        self.e.graph.entries.append(
-            Entry(symbol, kind, lifetime, phase, self.e.source(node), path, guarantees)
-        )
+        self.e.graph.entries.append(Entry(symbol, kind, lifetime, phase, self.e.source(node), path, guarantees))
 
     def invoke_callable(self, value, kwargs, state, frame, node):
         if value.symbol in self.project.functions:
@@ -103,11 +99,7 @@ class FlowFormApplication:
             return self.invoke_callable(
                 fields.get("arg0", UNKNOWN),
                 {
-                    **{
-                        key: val
-                        for key, val in fields.items()
-                        if not key.startswith("arg")
-                    },
+                    **{key: val for key, val in fields.items() if not key.startswith("arg")},
                     **kwargs,
                 },
                 state,
@@ -158,9 +150,7 @@ class FlowFormApplication:
         for plugin in self.e.contents(options.get("plugins", UNKNOWN), self.e.base):
             if self.symbol(plugin, self.e.base) != v.SQLALCHEMY_PLUGIN:
                 continue
-            for config in self.e.contents(
-                self.fields(plugin, self.e.base).get("config", UNKNOWN), self.e.base
-            ):
+            for config in self.e.contents(self.fields(plugin, self.e.base).get("config", UNKNOWN), self.e.base):
                 fields = self.fields(config, self.e.base)
                 for attribute, kind in (
                     ("session_dependency_key", "session"),
@@ -184,9 +174,7 @@ class FlowFormApplication:
             self.mount(handler, "", providers, [], {}, options, app, frame, set())
         self.workers()
 
-    def mount(
-        self, value, prefix, inherited, guards, opt, app_options, app, startup, seen
-    ):
+    def mount(self, value, prefix, inherited, guards, opt, app_options, app, startup, seen):
         state = self.e.base
         if value.refs:
             if value.refs & seen:
@@ -209,9 +197,7 @@ class FlowFormApplication:
                     *guards,
                     *self.e.contents(fields.get("guards", UNKNOWN), state),
                 ]
-                for handler in self.e.contents(
-                    fields.get("route_handlers", UNKNOWN), state
-                ):
+                for handler in self.e.contents(fields.get("route_handlers", UNKNOWN), state):
                     self.mount(
                         handler,
                         prefix + str(path.constant or ""),
@@ -233,21 +219,10 @@ class FlowFormApplication:
             )
             return
         for decorator in function.decorators.nodes:
-            if (
-                not isinstance(decorator, nodes.Call)
-                or self.project.resolve(decorator.func) not in v.HTTP_DECORATORS
-            ):
+            if not isinstance(decorator, nodes.Call) or self.project.resolve(decorator.func) not in v.HTTP_DECORATORS:
                 continue
-            fields = {
-                keyword.arg: self.e.eval(keyword.value, state, startup)
-                for keyword in decorator.keywords
-                if keyword.arg
-            }
-            path = (
-                self.e.eval(decorator.args[0], state, startup)
-                if decorator.args
-                else fields.get("path", self.e.constant(""))
-            )
+            fields = {keyword.arg: self.e.eval(keyword.value, state, startup) for keyword in decorator.keywords if keyword.arg}
+            path = self.e.eval(decorator.args[0], state, startup) if decorator.args else fields.get("path", self.e.constant(""))
             route_path = prefix + str(path.constant or "")
             providers = {
                 **inherited,
@@ -269,9 +244,7 @@ class FlowFormApplication:
                 self.project.resolve(decorator.func).rsplit(".", 1)[-1],
             )
 
-    def authenticate(
-        self, function, method, path, opt, options, connection, state, frame
-    ):
+    def authenticate(self, function, method, path, opt, options, connection, state, frame):
         """Seed a verified identity when the reviewed middleware applies."""
         authenticated = False
         if method == "route":
@@ -280,22 +253,14 @@ class FlowFormApplication:
                 "route",
                 "Multi-method route authentication policy is unresolved",
             )
-        bypass = (
-            method in {"options", "route"}
-            or path == a.SCHEMA_PATH
-            or path.startswith(a.SCHEMA_PATH + "/")
-        )
-        if bypass or (
-            opt.get("exclude_from_auth", UNKNOWN).known
-            and opt["exclude_from_auth"].constant
-        ):
+        bypass = method in {"options", "route"} or path == a.SCHEMA_PATH or path.startswith(a.SCHEMA_PATH + "/")
+        if bypass or (opt.get("exclude_from_auth", UNKNOWN).known and opt["exclude_from_auth"].constant):
             return False
         for middleware in self.e.contents(options.get("middleware", UNKNOWN), state):
             middleware_fields = self.fields(middleware, state)
             target = middleware_fields.get("arg0", UNKNOWN)
             if ("exclude_from_auth" in opt and not opt["exclude_from_auth"].known) or (
-                "exclude" in middleware_fields
-                and middleware_fields["exclude"].constant != a.AUTH_EXCLUSION
+                "exclude" in middleware_fields and middleware_fields["exclude"].constant != a.AUTH_EXCLUSION
             ):
                 self.e.note(
                     function,
@@ -303,16 +268,12 @@ class FlowFormApplication:
                     "Authentication exclusion is unresolved; identity guarantee withheld",
                 )
                 continue
-            if target.symbol == a.AUTH and self.contract(
-                contracts.AUTHENTICATION, function
-            ):
+            if target.symbol == a.AUTH and self.contract(contracts.AUTHENTICATION, function):
                 evidence = (
                     f"Registered authentication middleware {a.AUTH}",
                     "Successful middleware validates signature/issuer/audience/expiry and a nonempty string sub",
                 )
-                identity = self.e.fresh(
-                    state, function, frame, "str", "identity", proof=evidence
-                )
+                identity = self.e.fresh(state, function, frame, "str", "identity", proof=evidence)
                 self.fields(connection, state)["user"] = identity
                 self.fields(connection, state)["auth"] = self.e.fresh(
                     state,
@@ -363,9 +324,7 @@ class FlowFormApplication:
             if guard_type == a.GUARD_ENTRY:
                 if not self.contract(contracts.GUARD_DELEGATE, function):
                     continue
-                guard = self.fields(
-                    self.fields(app, state).get("state", UNKNOWN), state
-                ).get(a.PERMISSION_GUARD_STATE, UNKNOWN)
+                guard = self.fields(self.fields(app, state).get("state", UNKNOWN), state).get(a.PERMISSION_GUARD_STATE, UNKNOWN)
                 guard_type = self.symbol(guard, state)
                 if guard_type != a.GUARD:
                     self.e.note(
@@ -390,12 +349,7 @@ class FlowFormApplication:
                 opt.get("permission", UNKNOWN),
                 opt.get("resource", UNKNOWN),
             )
-            if not (
-                authenticated
-                and permission.known
-                and resource.known
-                and self.contract(contracts.GUARD, function)
-            ):
+            if not (authenticated and permission.known and resource.known and self.contract(contracts.GUARD, function)):
                 self.e.note(
                     function,
                     a.GUARD,
@@ -406,23 +360,15 @@ class FlowFormApplication:
             params = self.fields(path_params, state)
             project_parameter, survey_parameter = a.GUARD_RESOURCE_PARAMETERS
             project = params.get(project_parameter, UNKNOWN)
-            survey = (
-                params.get(survey_parameter, UNKNOWN)
-                if resource.constant == "survey"
-                else self.e.constant(None)
-            )
+            survey = params.get(survey_parameter, UNKNOWN) if resource.constant == "survey" else self.e.constant(None)
             if project == UNKNOWN or survey == UNKNOWN:
-                self.e.note(
-                    function, a.GUARD, "Guard resource parameters are unresolved"
-                )
+                self.e.note(function, a.GUARD, "Guard resource parameters are unresolved")
                 continue
             fresh = opt.get("fresh", UNKNOWN).constant is True
             proof = (
                 *self.e.facts(subject, state).proof,
                 f"{a.GUARD} authorizes {permission.constant} on this {resource.constant}",
-                "Fresh database grant required"
-                if fresh
-                else "Guard's cached-grant freshness policy applies",
+                "Fresh database grant required" if fresh else "Guard's cached-grant freshness policy applies",
             )
             grant = self.e.fresh(
                 state,
@@ -439,9 +385,7 @@ class FlowFormApplication:
                 },
             )
             for ref in grant.refs:
-                state.heap[ref].authorization = Authorization(
-                    subject, project, survey, str(permission.constant), fresh, proof
-                )
+                state.heap[ref].authorization = Authorization(subject, project, survey, str(permission.constant), fresh, proof)
             self.fields(request_state, state)["permission"] = grant
             self.entry(
                 f"{a.GUARD}.__call__",
@@ -457,16 +401,12 @@ class FlowFormApplication:
 
     def request(self, function, path, providers, guards, opt, options, app, method):
         state = self.e.base.copy()
-        context = Context(
-            f"request:{method}:{path}:{function.qname()}", "request", "request"
-        )
+        context = Context(f"request:{method}:{path}:{function.qname()}", "request", "request")
         frame = Frame(function.qname(), function, {}, context)
         request_state = self.e.fresh(state, function, frame, kind="request_state")
         path_params = self.e.fresh(state, function, frame, kind="dict")
         for name, kind in path_slots(path).items():
-            self.fields(path_params, state)[name] = self.e.fresh(
-                state, function, frame, kind or "str", "path_parameter"
-            )
+            self.fields(path_params, state)[name] = self.e.fresh(state, function, frame, kind or "str", "path_parameter")
         connection = self.e.fresh(
             state,
             function,
@@ -475,9 +415,7 @@ class FlowFormApplication:
             "connection",
             fields={"state": request_state, "path_params": path_params, "app": app},
         )
-        authenticated = self.authenticate(
-            function, method, path, opt, options, connection, state, frame
-        )
+        authenticated = self.authenticate(function, method, path, opt, options, connection, state, frame)
         authorized = self.authorize(
             function,
             path,
@@ -520,9 +458,7 @@ class FlowFormApplication:
                         model,
                         "model",
                         validated=frozenset({model}),
-                        proof=(
-                            f"Litestar validates request body at {self.e.source(function).describe()}",
-                        ),
+                        proof=(f"Litestar validates request body at {self.e.source(function).describe()}",),
                     )
         guarantees = tuple(
             item
@@ -561,28 +497,20 @@ class FlowFormApplication:
                 f"sqlalchemy.{kind}",
                 kind,
                 lifetime="request" if kind == "session" else "application",
-                proof=(
-                    f"Advanced Alchemy {name}; database={fields.get('database', UNKNOWN).constant}",
-                ),
+                proof=(f"Advanced Alchemy {name}; database={fields.get('database', UNKNOWN).constant}",),
                 fields={"database": fields.get("database", UNKNOWN)},
             )
         else:
             target = fields.get("target", registration)
             function = self.project.functions.get(target.symbol)
             if not function:
-                self.e.note(
-                    frame.node, target.symbol, "Dependency provider is unresolved"
-                )
+                self.e.note(frame.node, target.symbol, "Dependency provider is unresolved")
                 return UNKNOWN
-            self.entry(
-                target.symbol, frame.context.name, "request", "dependency", function
-            )
+            self.entry(target.symbol, frame.context.name, "request", "dependency", function)
             kwargs = {}
             for argument, _ in parameters(function):
                 if argument.name in providers:
-                    kwargs[argument.name] = self.provider(
-                        argument.name, providers, state, frame, app, resolving | {name}
-                    )
+                    kwargs[argument.name] = self.provider(argument.name, providers, state, frame, app, resolving | {name})
                 elif argument.name == "state":
                     kwargs["state"] = self.fields(app, state).get("state", UNKNOWN)
                 elif argument.name in {"request", "connection"}:
@@ -637,11 +565,7 @@ class FlowFormApplication:
             return
         parameters = a.GET_GRANT_PARAMETERS
         values = {
-            name: args[index]
-            if index < len(args)
-            else kwargs.get(
-                name, self.e.constant(None) if name == "survey_id" else UNKNOWN
-            )
+            name: args[index] if index < len(args) else kwargs.get(name, self.e.constant(None) if name == "survey_id" else UNKNOWN)
             for index, name in enumerate(parameters)
         }
         if self.e.facts(values["session"], state).databases != (a.CORE_DATABASE,):

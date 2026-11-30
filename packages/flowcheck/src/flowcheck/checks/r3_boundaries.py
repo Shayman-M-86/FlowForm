@@ -91,9 +91,7 @@ def request_reference(project, node, arguments, seen=frozenset()):
     if id(assigned) in arguments:
         return arguments[id(assigned)] in {"request", "connection"}
     if isinstance(assigned.parent, (nodes.Assign, nodes.AnnAssign)):
-        return request_reference(
-            project, assigned.parent.value, arguments, seen | {id(node)}
-        )
+        return request_reference(project, assigned.parent.value, arguments, seen | {id(node)})
     return False
 
 
@@ -109,27 +107,14 @@ def input_references(project, node, inputs, arguments, seen=frozenset()):
         if id(assigned) in arguments:
             name = arguments[id(assigned)]
             return {name} if name in inputs else set()
-        if isinstance(assigned, nodes.AssignName) and isinstance(
-            assigned.parent, (nodes.Assign, nodes.AnnAssign)
-        ):
-            return input_references(
-                project, assigned.parent.value, inputs, arguments, seen
-            )
+        if isinstance(assigned, nodes.AssignName) and isinstance(assigned.parent, (nodes.Assign, nodes.AnnAssign)):
+            return input_references(project, assigned.parent.value, inputs, arguments, seen)
         return set()
-    if (
-        isinstance(node, nodes.Attribute)
-        and node.attrname in v.REQUEST_FIELDS
-        and request_reference(project, node.expr, arguments)
-    ):
+    if isinstance(node, nodes.Attribute) and node.attrname in v.REQUEST_FIELDS and request_reference(project, node.expr, arguments):
         return {f"request.{node.attrname}"}
     if isinstance(node, (nodes.Lambda, *FUNCTION, nodes.ClassDef)):
         return set()
-    return set().union(
-        *(
-            input_references(project, child, inputs, arguments, seen)
-            for child in node.get_children()
-        )
-    )
+    return set().union(*(input_references(project, child, inputs, arguments, seen) for child in node.get_children()))
 
 
 def exception_target(project, expression, seen=frozenset()):
@@ -141,9 +126,7 @@ def exception_target(project, expression, seen=frozenset()):
     if target in v.GENERIC_ERRORS:
         return target
     assigned = definition(project, expression)
-    if isinstance(assigned, nodes.AssignName) and isinstance(
-        assigned.parent, (nodes.Assign, nodes.AnnAssign)
-    ):
+    if isinstance(assigned, nodes.AssignName) and isinstance(assigned.parent, (nodes.Assign, nodes.AnnAssign)):
         return exception_target(project, assigned.parent.value, seen | {id(expression)})
     return target
 
@@ -153,11 +136,7 @@ def manual_route_validation(handler, ctx):
     project, function, entry = ctx.project, handler.function, handler.entry
     arguments = {id(param.argument): param.name for param in handler.params}
     inputs = set(handler.slots) | {"data"}
-    inputs.update(
-        param.name
-        for param in handler.params
-        if annotation(project, param.annotation).marker
-    )
+    inputs.update(param.name for param in handler.params if annotation(project, param.annotation).marker)
     for raised in function.nodes_of_class(nodes.Raise):
         if raised.scope() is not function:
             continue

@@ -2,6 +2,7 @@
 
 from astroid import nodes
 
+from flowcheck import similarity
 from flowcheck.failures import Pipeline
 from flowcheck.flows import CONTROL, DATA, RETURN
 from flowcheck.registry import hit, rule
@@ -23,6 +24,15 @@ DERIVED_TWICE = rule(
     detection="A function calls the same side-effect-free app function twice with arguments built from the same values, on paths that both run",
     message="This value was already computed earlier in the function from the same inputs.",
     suggestion="Reuse the earlier result.",
+)
+
+DUPLICATED_LOGIC = rule(
+    "FF-R6-004",
+    root_cause="R6",
+    severity="warning",
+    detection=f"Two functions, or the derivations of a result inside them, have the same value-provenance graph up to local names (Weisfeiler-Lehman hash; at least {similarity.FUNCTION} points for a function, {similarity.SLICE} for a slice)",
+    message="This logic is already implemented elsewhere: the same calls, fields and decisions combine the same way, only the names differ.",
+    suggestion="Keep one implementation and call it from both places, or make the difference between them explicit.",
 )
 
 
@@ -49,11 +59,7 @@ def failure_reclassified(_site, ctx):
 
 
 def inputs(flows, point) -> frozenset:
-    return frozenset(
-        source
-        for source, _, edge in flows.graph.in_edges(point, data=True)
-        if edge["kind"] == DATA
-    )
+    return frozenset(source for source, _, edge in flows.graph.in_edges(point, data=True) if edge["kind"] == DATA)
 
 
 def exclusive(a, b) -> bool:
@@ -81,20 +87,13 @@ def exclusive(a, b) -> bool:
             break
         for block in blocks(ancestor):
             inside = any(a is item or item in a.node_ancestors() for item in block)
-            if (
-                inside
-                and block
-                and stops(block[-1])
-                and not any(b is item or item in b.node_ancestors() for item in block)
-            ):
+            if inside and block and stops(block[-1]) and not any(b is item or item in b.node_ancestors() for item in block):
                 return True
     return False
 
 
 def stops(statement) -> bool:
-    return isinstance(
-        statement, (nodes.Return, nodes.Raise, nodes.Continue, nodes.Break)
-    )
+    return isinstance(statement, (nodes.Return, nodes.Raise, nodes.Continue, nodes.Break))
 
 
 def blocks(node) -> list[list]:
@@ -119,11 +118,7 @@ def derived_twice(site, ctx):
         arguments = flows.arguments(call)
         if not arguments:
             continue
-        direct = frozenset(
-            source
-            for source, _, edge in flows.graph.in_edges(call, data=True)
-            if edge["kind"] not in {CONTROL, RETURN}
-        )
+        direct = frozenset(source for source, _, edge in flows.graph.in_edges(call, data=True) if edge["kind"] not in {CONTROL, RETURN})
         key = (
             call.name,
             tuple((argument.name, inputs(flows, argument)) for argument in arguments),
@@ -141,3 +136,19 @@ def derived_twice(site, ctx):
             f"{call.name} has no side effects",
             f"The same call with the same inputs ran at line {earlier.lineno}",
         )
+
+
+@DUPLICATED_LOGIC.check(ProjectSite)
+def duplicated_logic(_site, ctx):
+    flows = ctx.graph.flows
+    for group in similarity.duplicates(ctx.project, flows):
+        first = group[0]
+        for item in group[1:]:
+            what = "function" if item.granularity == "function" else f"derivation of the {item.anchor.kind} at line {item.anchor.line}"
+            node = ctx.project.functions[item.function] if item.granularity == "function" else flows.nodes[item.anchor]
+            yield hit(
+                node,
+                f"The {what} in {item.function} has {item.size} provenance points",
+                f"{first.function} ({first.anchor.path}:{first.anchor.line}) has the same graph",
+                symbol=item.function,
+            )

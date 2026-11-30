@@ -56,19 +56,12 @@ def revalidation(events, ctx):
     target = events[0].target
     if (
         ctx.project.has_custom_validation(target)
-        or any(
-            event.node.scope().qname() in ctx.execution.opaque_callbacks
-            for event in events
-        )
+        or any(event.node.scope().qname() in ctx.execution.opaque_callbacks for event in events)
         or any(event.detail for event in events)  # explicit validation options
-        or not all(
-            event.inputs and target in event.inputs[0].validated for event in events
-        )
+        or not all(event.inputs and target in event.inputs[0].validated for event in events)
     ):
         return
-    yield event_hit(
-        events[0], *(proof for event in events for proof in event.inputs[0].proof)
-    )
+    yield event_hit(events[0], *(proof for event in events for proof in event.inputs[0].proof))
 
 
 @PERMISSION_RELOOKUP.check(EventKind.PERMISSION_LOOKUP)
@@ -93,11 +86,7 @@ def guarded_routes(ctx) -> frozenset[str]:
     """Request contexts with an authorization entry (an attached guard)."""
     return ctx.memo(
         "guarded_routes",
-        lambda: frozenset(
-            entry.context
-            for entry in ctx.execution.entries
-            if entry.phase == "authorization"
-        ),
+        lambda: frozenset(entry.context for entry in ctx.execution.entries if entry.phase == "authorization"),
     )
 
 
@@ -105,29 +94,16 @@ def routes(ctx) -> dict[str, str]:
     """Request context -> mounted path, for contexts that run a handler."""
     return ctx.memo(
         "routes",
-        lambda: {
-            entry.context: entry.path
-            for entry in ctx.execution.entries
-            if entry.phase == "handler"
-        },
+        lambda: {entry.context: entry.path for entry in ctx.execution.entries if entry.phase == "handler"},
     )
 
 
 @UNGUARDED_WRITE.check(EventKind.WRITE)
 @UNGUARDED_WRITE.check(EventKind.DATABASE)
 def unguarded_write(events, ctx):
-    writes = [
-        event
-        for event in events
-        if event.kind == EventKind.WRITE
-        or event.target.rsplit(".", 1)[-1] in v.SESSION_WRITES
-    ]
+    writes = [event for event in events if event.kind == EventKind.WRITE or event.target.rsplit(".", 1)[-1] in v.SESSION_WRITES]
     mounted, guarded = routes(ctx), guarded_routes(ctx)
-    unguarded = [
-        event
-        for event in writes
-        if event.context in mounted and event.context not in guarded
-    ]
+    unguarded = [event for event in writes if event.context in mounted and event.context not in guarded]
     if unguarded:
         paths = sorted({mounted[event.context] for event in unguarded})
         yield event_hit(

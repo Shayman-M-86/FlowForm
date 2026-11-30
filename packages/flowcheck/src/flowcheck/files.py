@@ -63,11 +63,7 @@ def measure(project, graph: nx.DiGraph, findings: list[Diagnostic]) -> list[dict
         hardest = max(complexity.functions, key=lambda f: f.complexity, default=None)
         out = outgoing.get(path, [])
         fan_in = len(consumers.get(path, ()))
-        external = {
-            imported.split(".")[0]
-            for imported in project.graph.find_modules_directly_imported_by(module)
-            if imported not in project.modules
-        }
+        external = {imported.split(".")[0] for imported in project.graph.find_modules_directly_imported_by(module) if imported not in project.modules}
         rows.append(
             {
                 "path": path,
@@ -76,23 +72,15 @@ def measure(project, graph: nx.DiGraph, findings: list[Diagnostic]) -> list[dict
                 "lines": len(source.splitlines()),
                 "functions": len(complexity.functions),
                 "complexity": complexity.complexity,
-                "most_complex": (
-                    {"function": hardest.name, "complexity": hardest.complexity}
-                    if hardest
-                    else None
-                ),
+                "most_complex": ({"function": hardest.name, "complexity": hardest.complexity} if hardest else None),
                 "imports": len(out),
                 "external": len(external),
                 "consumers": fan_in,
-                "instability": (
-                    round(len(out) / (len(out) + fan_in), 2) if out or fan_in else None
-                ),
+                "instability": (round(len(out) / (len(out) + fan_in), 2) if out or fan_in else None),
                 "distance_total": sum(item.distance for item in out),
                 "distance_max": max((item.distance for item in out), default=0),
                 "cross_domain": sum(item.cross_domain for item in out),
-                "composition_distance": composition[path][0]
-                if path in composition
-                else None,
+                "composition_distance": composition[path][0] if path in composition else None,
                 "errors": severities[(path, "error")],
                 "warnings": severities[(path, "warning")],
             }

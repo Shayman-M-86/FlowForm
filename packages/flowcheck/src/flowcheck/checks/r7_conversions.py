@@ -1,9 +1,11 @@
-"""R7: unnecessary data-shape conversions."""
+"""R7: unnecessary data-shape conversions, and expressions with a simpler
+equivalent form (equality saturation, egraph.py)."""
 
 from astroid import nodes
 
+from flowcheck import egraph
 from flowcheck.registry import hit, rule
-from flowcheck.sites import CallSite
+from flowcheck.sites import CallSite, FunctionSite
 from flowcheck.syntax import body_call, call_arguments
 
 MODEL_ROUND_TRIP = rule(
@@ -15,13 +17,32 @@ MODEL_ROUND_TRIP = rule(
     suggestion="Construct the required result directly if the intermediate schema adds no validation or transformation.",
 )
 
+SIMPLER_FORM = rule(
+    "FF-R7-002",
+    root_cause="R7",
+    severity="warning",
+    detection=f"Equality saturation over a function's side-effect-free expressions finds an equivalent form at least {egraph.SIMPLER} operations cheaper than the one written (tuple built to be indexed, double negation, identical branches, literal decisions, pure one-line helpers)",
+    message="This expression builds or computes more than its value needs: an equivalent, simpler form exists.",
+    suggestion="Write the simpler form.",
+)
+
+
+def saturated(ctx, function) -> egraph.Function:
+    return ctx.memo(("egraph", function.qname()), lambda: egraph.analyse(ctx.project, function, ctx.effects.is_pure))
+
+
+@SIMPLER_FORM.check(FunctionSite)
+def simpler_form(site, ctx):
+    for expression, written, cheapest, form in saturated(ctx, site.node).simpler():
+        yield hit(
+            expression,
+            f"`{expression.as_string()}` costs {written} operations as written",
+            f"An equivalent form costs {cheapest}: `{form}`",
+        )
+
 
 def is_model_validate(project, call) -> bool:
-    return (
-        isinstance(call.func, nodes.Attribute)
-        and call.func.attrname == "model_validate"
-        and project.is_model(project.resolve(call.func.expr))
-    )
+    return isinstance(call.func, nodes.Attribute) and call.func.attrname == "model_validate" and project.is_model(project.resolve(call.func.expr))
 
 
 def dumped_receiver(value):
@@ -47,10 +68,7 @@ def local_model(project, receiver) -> str:
     constructed = body_call(definitions[0].parent)
     if not constructed:
         return ""
-    if (
-        isinstance(constructed.func, nodes.Attribute)
-        and constructed.func.attrname == "model_validate"
-    ):
+    if isinstance(constructed.func, nodes.Attribute) and constructed.func.attrname == "model_validate":
         return project.resolve(constructed.func.expr)
     return project.resolve(constructed.func)
 

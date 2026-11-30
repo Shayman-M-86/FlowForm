@@ -105,10 +105,7 @@ class State:
 
     def copy(self) -> "State":
         return State(
-            {
-                key: replace(obj, fields=obj.fields.copy())
-                for key, obj in self.heap.items()
-            },
+            {key: replace(obj, fields=obj.fields.copy()) for key, obj in self.heap.items()},
             self.reads.copy(),
             self.providers.copy(),
         )
@@ -205,20 +202,12 @@ class ExecutionGraph:
     opaque_callbacks: set[str] = field(default_factory=set)
 
     def summary(self) -> dict:
-        issues = sorted(
-            {
-                (item.source.path, item.source.line, item.target, item.reason)
-                for item in self.coverage
-            }
-        )
+        issues = sorted({(item.source.path, item.source.line, item.target, item.reason) for item in self.coverage})
         return {
             "complete": not issues,
             "entry_points": len(self.entries),
             "call_edges": len(self.edges),
-            "unresolved": [
-                {"path": path, "line": line, "target": target, "reason": reason}
-                for path, line, target, reason in issues
-            ],
+            "unresolved": [{"path": path, "line": line, "target": target, "reason": reason} for path, line, target, reason in issues],
         }
 
     def to_dict(self) -> dict:

@@ -22,6 +22,8 @@ uv run --group flowcheck flowcheck locality              # import distances by d
 uv run --group flowcheck flowcheck files                 # metrics for every file (--sort consumers, ...)
 uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from, what decides it runs
 uv run --group flowcheck flowcheck complexity            # a score per behaviour and per function, by all it runs
+uv run --group flowcheck flowcheck hotspots              # every measurement side by side; spots high in many at once
+uv run --group flowcheck flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
 uv run --group flowcheck flowcheck architecture          # declared rules and what they match
 uv run --group flowcheck flowcheck contracts             # reviewed security models
 uv run --group flowcheck flowcheck rules                 # the rule registry as a table
@@ -57,6 +59,15 @@ JSON output records the provider versions used.
 | Rule | Root cause | Detection | Applies to | Severity |
 | --- | --- | --- | --- | --- |
 | `FF-C-001` | — | A function nests 4 or more different execution mechanisms (loop, try, with, async with, branch, match) on one path | all of `app/` | Warning |
+| `FF-C-002` | — | A function at or over its limit in several hotspot categories at once (cognitive and structural complexity, conditions, reach, fan-out, fan-in, inputs, length; 3 by default, see `flowcheck hotspots`) | all of `app/` | Warning |
+| `FF-C-003` | — | A file at or over its limit in several hotspot categories at once (complexity, structure, functions, imports, consumers, external packages, import distance, cross-domain imports, length; 3 by default) | all of `app/` | Warning |
+| `FF-C-004` | — | A function at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-002 reports those) | all of `app/` | Warning |
+| `FF-C-005` | — | A file at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-003 reports those) | all of `app/` | Warning |
+| `FF-C-006` | — | A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: functions, files, cognitive complexity, conditions, framework mechanisms, how often one exception's class is decided on, and the wiring it needs (3 by default) | all of `app/` | Warning |
+| `FF-C-007` | — | A behaviour at or over its limit in one or more categories, but fewer than make it a hotspot (FF-C-006 reports those) | all of `app/` | Warning |
+| `FF-C-008` | — | A nested function reads 3 or more of its definer's locals without receiving them, and is handed out of its definer (returned, passed or stored) to run later | all of `app/` | Warning |
+| `FF-C-009` | — | A lambda containing a decision (conditional, comparison, boolean operator or comprehension) passed as an argument to an object being constructed | all of `app/` | Warning |
+| `FF-C-010` | — | A function with 3 or more distinct roles: constructing objects, installing process-wide state, defining behaviour that runs later, owning a resource lifecycle | all of `app/` | Warning |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
 | `FF-R1-002` | R1 | A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
@@ -64,6 +75,7 @@ JSON output records the provider versions used.
 | `FF-R2-003` | R2 | An application-owned object retains execution-scoped resources or context through calls, fields or container aliases | all of `app/` | Error for sessions/connections; warning for identity/authorization data |
 | `FF-R2-004` | R2 | A cached provider retains an execution-scoped resource in its returned object graph | all of `app/` | Error |
 | `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | all of `app/` | Error |
+| `FF-R2-006` | R2 | A `finally` block releases two or more resources in sequence (shutdown, close, uninstrument, dispose, ...): if one release raises, the rest never run | all of `app/` | Warning |
 | `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms | all of `app/` | Error |
 | `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not `app/features/*/routes.py` | Error |
 | `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | all of `app/` | Error |
@@ -82,15 +94,21 @@ JSON output records the provider versions used.
 | `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | all of `app/` | Error |
 | `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | `app/features/*/routes.py` | Error |
 | `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | all of `app/` | Warning |
+| `FF-R5-007` | R5 | A failure callback compares its own status for an exception with an HTTP status, and Z3 finds an exception for which that status differs from the one Litestar responds with | all of `app/` | Warning |
+| `FF-R5-008` | R5 | The exception logging hook leaves an exception whose response is a server error (5xx) unlogged, or logs one whose response is a client error at warning level or above, proven with Z3 over every modelled exception | all of `app/` | Warning |
 | `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | all of `app/` | Warning |
 | `FF-R6-002` | R6 | Two callbacks Litestar runs for the same raised exception (exception handler, problem-details map, exception logging hook) each pass the exception to the same app function | all of `app/` | Warning |
 | `FF-R6-003` | R6 | A function calls the same side-effect-free app function twice with arguments built from the same values, on paths that both run | all of `app/` | Warning |
+| `FF-R6-004` | R6 | Two functions, or the derivations of a result inside them, have the same value-provenance graph up to local names (Weisfeiler-Lehman hash; at least 12 points for a function, 10 for a slice) | all of `app/` | Warning |
 | `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | all of `app/` | Warning |
+| `FF-R7-002` | R7 | Equality saturation over a function's side-effect-free expressions finds an equivalent form at least 2 operations cheaper than the one written (tuple built to be indexed, double negation, identical branches, literal decisions, pure one-line helpers) | all of `app/` | Warning |
 | `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | all of `app/` | Warning |
 | `FF-R8-002` | R8 | A call whose result is discarded, to a function with no side effects, so the call does nothing | all of `app/` | Warning |
 | `FF-R8-003` | R8 | A callback Litestar runs for a raised exception tests the exception against a type Litestar already dispatches on (a registered handler or problem-details key, or HTTPException) | all of `app/` | Warning |
 | `FF-R8-004` | R8 | A value assigned to a local that is read elsewhere in the function, but never read before it is replaced or the function ends | all of `app/` | Warning |
 | `FF-R8-005` | R8 | An `if` in a function whose condition is built only from literals, so it always takes the same branch | all of `app/` | Warning |
+| `FF-R8-006` | R8 | A branch in a failure callback that no exception Litestar routes to it can take, proven with Z3 (status codes included) | all of `app/` | Warning |
+| `FF-R8-007` | R8 | A callback Litestar selects by the exception's class (an exception handler or problem-details converter) decides on the class again, through isinstance, an MRO walk or a class-keyed table, and returns different responses for the classes it receives | all of `app/` | Warning |
 | `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | all of `app/` | Warning |
 | `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | all of `app/` | Warning |
 | `FF-S-002` | — | An inline suppression no longer matches any finding | all of `app/` | Warning |
@@ -312,8 +330,135 @@ scores almost nothing there, while four nested `if`s and that stack have the
 same nesting depth. The profile counts depth, distinct mechanisms on one
 nesting path, changes of mechanism between nesting levels, context managers
 active at once, exception constructs, suspension points and the ratio of
-mechanism blocks to plain operations. FF-C-001 warns when one path stacks four
-or more different mechanisms.
+mechanism blocks to plain operations, and the Shannon entropy of the mechanisms
+on its densest path (0 bits for if/if/if/if, 2 for for/try/with/async with).
+FF-C-001 warns when one path stacks four or more different mechanisms.
+
+Concentration says where, not how much. Every statement is weighted (1 for a
+plain operation, more for a mechanism block, extra for awaits, exception
+translation and dynamic lookups such as `getattr`, `__mro__` or
+`sys.exception()`), and nesting a different mechanism adds an edge weight. The
+most concentrated region is the run of 3-20 consecutive statements, with
+everything nested in them, maximising weight / statements^0.75. Its score is
+the `concentration` hotspot measurement, its lines are shown by
+`flowcheck hotspots`, and hotspot findings name it when it is only part of the
+function.
+
+`flowcheck hotspots` puts every measurement side by side, for each function
+(cognitive and structural complexity, concentration, expression overhead,
+conditions, reach, fan-out, fan-in, the independent inputs its result depends
+on, length) and each file (complexity,
+summed structure, functions, imports, consumers, external packages, import
+distance, cross-domain imports, length). Each has a fixed limit: a value at or
+over it is marked `!`, within 75% `~`, and `load` sums value/limit for ranking.
+Behaviours are graded too (each route, lifespan and the handling of a raised
+exception; startup is the composition root, covered by `create_app`'s row):
+functions run, files, cognitive complexity, conditions, framework mechanisms,
+and for failure handling the failure model's `decisions` (most times one
+exception's class is decided on: Litestar's handler lookup plus every
+`isinstance`, MRO walk or class-keyed table in the callbacks) and `setup`
+(registering and building functions, class-keyed tables). A behaviour's
+complexity is spread over small pieces, so no function or file limit sees it.
+A spot over its limit in three or more categories is a hotspot, reported as a
+warning by FF-C-002 (functions), FF-C-003 (files) and FF-C-006 (behaviours). A spot over in fewer
+categories is still reported by `flowcheck check`, as FF-C-004 (functions),
+FF-C-005 (files) and FF-C-007 (behaviours), so every limit is a guard and each spot is reported once.
+Findings and recent changes are shown but never count, so a hotspot depends
+only on the code.
+Every finding says what its measurements are made of and what to do about
+each ([explain.py](src/flowcheck/explain.py)): which parameters, model columns,
+constants and callee results make up `inputs`, which lines carry the cognitive
+complexity, which path stacks mechanisms, which statement makes a function
+long, which files a file imports or is imported by. `inputs` stops at the
+function's boundary (`Flows.inputs`): where callers got their arguments, or how
+a model declares its columns, is not the function's input.
+Limits and the number of categories are set in `[tool.flowcheck.hotspots]`:
+
+```toml
+[tool.flowcheck.hotspots]
+categories = 3
+functions = { cognitive = 12, lines = 60 }
+files = { lines = 400 }
+```
+
+### Complexity dimensions: what the code does versus how it is written
+
+Configuring a telemetry SDK is inherently involved; that does not oblige the
+code to be visually or structurally involved too. `flowcheck dimensions`
+([dimensions.py](src/flowcheck/dimensions.py)) measures each function along
+separate dimensions, each at the scope where it exists and each pointing at
+the line responsible, and never sums them:
+
+| Dimension | Scope | Measurements |
+| --- | --- | --- |
+| Visual | expressions, annotations | composite expression depth, call width, behaviour inlined into arguments (lambdas, conditionals, comprehensions), annotation depth |
+| Structural | statements | structural execution complexity (shape) |
+| Configurational | construction graph | constructions, construction nesting, locals shared between calls, process-wide state installed (`set_*`) |
+| Contextual | lexical scope | enclosing locals a nested function captures, nested functions that escape, the frontier (most live values plus open blocks at one statement) |
+| Lifecycle | resource states | releases, and releases exposed in one `finally` (skipped if an earlier one raises) |
+| Behavioural | execution boundaries | code defined here that runs later, distinct roles |
+
+No dimension counts functions or statements, so extracting a nested function
+into a top-level one bound with `functools.partial` is not penalised. The
+configurational measurements describe what the code has to do and stay put
+under such a refactor; the others describe how it is written and fall.
+`tests/fixtures/observability/` holds such a pair (the current
+`app/integrations/observability.py` and a refactor keeping every provider and
+instrumentor), and `test_dimensions.py` checks exactly that.
+
+Four rules report the patterns by cause: an escaping closure that captures
+three or more of its definer's locals (FF-C-008), a lambda carrying a decision
+passed into an object being constructed (FF-C-009), a function with three or
+more roles that run at different times (FF-C-010), and a `finally` block
+releasing several resources in sequence, where one failing release skips the
+rest (FF-R2-006; `ExitStack` runs them all).
+
+### Solvers: the failure model, equality saturation and graph similarity
+
+Three analyses go beyond pattern matching, each scoped to this codebase and
+the framework it uses rather than to Python in general.
+
+**The Litestar failure model** ([failure_model.py](src/flowcheck/failure_model.py),
+[symbolic.py](src/flowcheck/symbolic.py)) describes, in code, how the installed
+Litestar turns a raised exception into a response: status-code entries first,
+then the nearest class in the exception's MRO among `exception_handlers`, with
+the problem-details plugin's entries (`HTTPException` when
+`enable_for_all_http_exceptions` is set, every key of
+`exception_to_problem_detail_map`) replacing the app's; with no handler, an
+HTTP exception keeps its status and anything else is a 500. The exceptions are
+finite: the app's, Litestar's HTTP exceptions (client exceptions carry 4xx,
+server exceptions 5xx) and `Other`. Every failure callback is executed
+symbolically once per exception class that reaches it, with `isinstance`, MRO
+walks and class-keyed tables decided concretely and an HTTP exception's
+`status_code` kept as a Z3 integer. Z3 then proves, or finds a counterexample
+for: a callback deciding on a status other than the response's (FF-R5-007), a
+server error the logging hook leaves unlogged or a client error it logs as a
+failure (FF-R5-008), a branch no exception reaching the callback can take
+(FF-R8-006), and a callback Litestar selected by class that dispatches on the
+class again to return different responses (FF-R8-007): registering each class
+as its own key would let Litestar do it. A callback using anything the evaluator does not model is skipped,
+never guessed about.
+
+**Equality saturation** ([egraph.py](src/flowcheck/egraph.py)) puts a function's
+side-effect-free expressions in an e-graph (parameters, single-assignment
+locals replaced by their value, attribute reads, subscripts, tuples,
+comparisons, boolean operators, conditionals, pure builtins and app functions
+the effect analysis proves pure) and applies rewrites that are safe for those:
+indexing a literal tuple, double negation, negated comparisons, identical
+branches, `True if c else False`, literal folding, and inlining a pure
+one-line helper. Extraction picks the cheapest form of each class (1 per
+operation, names and constants free). FF-R7-002 reports a written expression
+with an equivalent form at least two operations cheaper. The function's
+`overhead` (written cost minus the cheapest DAG, where an equivalence class
+computed twice is paid once) is a minimum-description-length view of repeated
+and reducible computation, and a hotspot measurement.
+
+**Graph similarity** ([similarity.py](src/flowcheck/similarity.py)) fingerprints
+each function's provenance graph, and the backward slice of each return or
+raise in it, with Weisfeiler-Lehman hashing over labels that leave local names
+out (parameters by position, calls by callee, fields, globals and conditions).
+Equal fingerprints in different functions are duplicated logic that renaming
+and reordering cannot hide (FF-R6-004).
 
 Locality is a measurement of structural complexity, never a finding: moving a
 module closer to one consumer can move it away from others, and flattening
@@ -434,10 +579,10 @@ and import graphs and value provenance (`ctx.graph`), side-effect analysis
 | Declared architecture | [architecture.toml](src/flowcheck/architecture.toml), [constraints.py](src/flowcheck/constraints.py) | File roles and structural rules as data; the constraint primitives that evaluate them |
 | Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, path scoping, building diagnostics, rule interactions |
 | Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, conventions and symbols, and the path pattern language; library symbol catalogs |
-| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [flows.py](src/flowcheck/flows.py), [failures.py](src/flowcheck/failures.py), [effects.py](src/flowcheck/effects.py), [contribution.py](src/flowcheck/contribution.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, value provenance, the request-failure pipeline, side-effect analysis and abstraction contribution |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [flows.py](src/flowcheck/flows.py), [failures.py](src/flowcheck/failures.py), [failure_model.py](src/flowcheck/failure_model.py), [symbolic.py](src/flowcheck/symbolic.py), [effects.py](src/flowcheck/effects.py), [contribution.py](src/flowcheck/contribution.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, value provenance, the request-failure pipeline, side-effect analysis and abstraction contribution |
 | Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
 | Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [settings.py](src/flowcheck/settings.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions and per-folder configuration, provider allowlist and runners, metrics, diff |
-| Measurement and views | [locality.py](src/flowcheck/locality.py), [files.py](src/flowcheck/files.py), [behaviour.py](src/flowcheck/behaviour.py), [structure.py](src/flowcheck/structure.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality, per-file metrics, behaviour and structural complexity; the interactive diagram |
+| Measurement and views | [locality.py](src/flowcheck/locality.py), [files.py](src/flowcheck/files.py), [behaviour.py](src/flowcheck/behaviour.py), [structure.py](src/flowcheck/structure.py), [hotspots.py](src/flowcheck/hotspots.py), [dimensions.py](src/flowcheck/dimensions.py), [egraph.py](src/flowcheck/egraph.py), [similarity.py](src/flowcheck/similarity.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality, per-file metrics, behaviour and structural complexity, hotspots; the interactive diagram |
 
 The engine visits the project, its files, imports, functions, their calls,
 mounted handlers and semantic event groups once each, and hands every subject

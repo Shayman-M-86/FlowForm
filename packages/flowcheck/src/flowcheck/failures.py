@@ -98,11 +98,7 @@ class Pipeline:
             parameter = self.flows.parameter(function, names[index])
             if parameter:
                 points.append(parameter)
-        points.extend(
-            point
-            for point in self.flows.within(function, "call")
-            if point.name in ACTIVE_EXCEPTION
-        )
+        points.extend(point for point in self.flows.within(function, "call") if point.name in ACTIVE_EXCEPTION)
         return tuple(points)
 
     @cached_property
@@ -120,8 +116,7 @@ class Pipeline:
     def is_exception(self, qualified: str) -> bool:
         if qualified in self.project.classes:
             return any(
-                ancestor in {"Exception", "BaseException", "builtins.Exception"}
-                or ancestor.endswith(("Error", "Exception"))
+                ancestor in {"Exception", "BaseException", "builtins.Exception"} or ancestor.endswith(("Error", "Exception"))
                 for ancestor in self.project.ancestors(qualified) - {qualified}
             ) or qualified.endswith(("Error", "Exception"))
         return qualified.endswith(("Error", "Exception"))
@@ -152,12 +147,7 @@ class Pipeline:
             if not origins & set(participant.exception):
                 continue
             test = self.flows.nodes.get(guard)
-            named = {
-                self.project.resolve(item)
-                for item in (
-                    test.nodes_of_class((nodes.Name, nodes.Attribute)) if test else ()
-                )
-            }
+            named = {self.project.resolve(item) for item in (test.nodes_of_class((nodes.Name, nodes.Attribute)) if test else ())}
             for symbol in sorted(named & self.dispatched):
                 found.append((guard, symbol))
                 break

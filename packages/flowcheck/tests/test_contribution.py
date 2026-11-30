@@ -58,11 +58,7 @@ def found(app_copy):
     append(app_copy, SERVICE, dedent(PROBES))
     contributions = classify(Project(app_copy))
     prefix = "app.features.surveys.service."
-    return {
-        name.removeprefix(prefix): item
-        for name, item in contributions.items()
-        if name.startswith(prefix)
-    }
+    return {name.removeprefix(prefix): item for name, item in contributions.items() if name.startswith(prefix)}
 
 
 @pytest.mark.parametrize(

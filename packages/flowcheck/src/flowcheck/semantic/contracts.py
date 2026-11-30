@@ -44,9 +44,7 @@ def fingerprint(function) -> str:
 
 def reviewed(project, symbol: str) -> bool:
     function = project.functions.get(symbol)
-    return function is not None and fingerprint(function) == SECURITY_CONTRACTS.get(
-        symbol
-    )
+    return function is not None and fingerprint(function) == SECURITY_CONTRACTS.get(symbol)
 
 
 def contract_status(project) -> list[dict]:
@@ -58,11 +56,7 @@ def contract_status(project) -> list[dict]:
         rows.append(
             {
                 "symbol": symbol,
-                "status": "reviewed"
-                if current == expected
-                else "missing"
-                if current is None
-                else "changed",
+                "status": "reviewed" if current == expected else "missing" if current is None else "changed",
                 "reviewed": expected,
                 "current": current,
             }

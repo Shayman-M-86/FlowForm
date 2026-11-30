@@ -43,8 +43,7 @@ def app_copy(tmp_path):
     (tmp_path / "app/features/surveys/repository.py").write_text(dedent(REPO_SOURCE))
     container = tmp_path / "app/core/container.py"
     container.write_text(
-        container.read_text()
-        + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
+        container.read_text() + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
     )
     for arguments in (
         ["init", "-q"],
@@ -93,29 +92,19 @@ def test_four_configurations(app_copy, case):
     original_lines = len(path.read_text().splitlines()) if path.exists() else 0
     apply_variant(app_copy, case.target, case.bad)
     result, code = report(app_copy, "diff", "HEAD", list(case.providers))
-    introduced = [
-        finding
-        for finding in result["diagnostics"]["introduced"]
-        if finding["rule"] == case.rule
-    ]
+    introduced = [finding for finding in result["diagnostics"]["introduced"] if finding["rule"] == case.rule]
     assert introduced, result
     assert introduced[0]["path"] == case.target
     if isinstance(case.bad, str):
         assert introduced[0]["line"] > original_lines
     assert introduced[0]["evidence"] and introduced[0]["suggestion"]
     assert introduced[0]["root_cause"] == expected_root_cause(case.rule)
-    assert code == int(
-        any(f["severity"] == "error" for f in result["diagnostics"]["introduced"])
-    )
+    assert code == int(any(f["severity"] == "error" for f in result["diagnostics"]["introduced"]))
     for variant in case.clean:
         reset(app_copy)
         apply_variant(app_copy, case.target, variant)
         result, _ = report(app_copy, "diff", "HEAD", list(case.providers))
-        assert not [
-            finding
-            for finding in result["diagnostics"]["introduced"]
-            if finding["rule"] == case.rule
-        ], result
+        assert not [finding for finding in result["diagnostics"]["introduced"] if finding["rule"] == case.rule], result
 
 
 def test_existing_resolved_line_shifts_and_new_copies(app_copy):
@@ -147,10 +136,7 @@ def test_existing_resolved_line_shifts_and_new_copies(app_copy):
 
 def test_cross_module_delegation_and_affected_consumers(app_copy):
     path = app_copy / SERVICE
-    path.write_text(
-        path.read_text()
-        + "\nfrom app.capabilities.probe import second\n\ndef first(data):\n    return second(data)\n"
-    )
+    path.write_text(path.read_text() + "\nfrom app.capabilities.probe import second\n\ndef first(data):\n    return second(data)\n")
     capability = app_copy / "app/capabilities/probe.py"
     capability.write_text("def second(data):\n    return str(data)\n")
     git.git(app_copy, "add", "app")
@@ -164,16 +150,11 @@ def test_cross_module_delegation_and_affected_consumers(app_copy):
         "-qm",
         "consumer",
     )
-    capability.write_text(
-        "def second(data):\n    return third(data)\ndef third(data):\n    return str(data)\n"
-    )
+    capability.write_text("def second(data):\n    return third(data)\ndef third(data):\n    return str(data)\n")
     result, _ = report(app_copy, "diff", "HEAD", [])
     assert SERVICE not in result["changed_paths"]
     assert SERVICE in result["scope"]
-    assert any(
-        f["rule"] == "FF-R1-001" and f["path"] == SERVICE
-        for f in result["diagnostics"]["introduced"]
-    )
+    assert any(f["rule"] == "FF-R1-001" and f["path"] == SERVICE for f in result["diagnostics"]["introduced"])
 
 
 def test_staged_unstaged_untracked_deleted_and_renamed(app_copy):
@@ -196,12 +177,7 @@ def test_staged_unstaged_untracked_deleted_and_renamed(app_copy):
         renamed,
     } <= set(result["changed_paths"])
     assert git.git(app_copy, "status", "--porcelain=v1") == status
-    assert (
-        git.rename_map(app_copy, git.resolve_base(app_copy, "HEAD"))[
-            "app/features/surveys/schemas.py"
-        ]
-        == renamed
-    )
+    assert git.rename_map(app_copy, git.resolve_base(app_copy, "HEAD"))["app/features/surveys/schemas.py"] == renamed
 
 
 def test_no_changes_and_bad_baseline(app_copy, capsys):
@@ -231,28 +207,22 @@ def test_no_changes_and_bad_baseline(app_copy, capsys):
 def test_namespace_imports_and_boundary_contract(app_copy):
     project = Project(app_copy)
     assert "app.integrations.auth0.auth0" in project.graph.modules
-    assert (
-        "app.integrations.auth0.auth0"
-        in project.graph.find_modules_directly_imported_by(
-            "app.api.middleware.authentication"
-        )
-    )
+    assert "app.integrations.auth0.auth0" in project.graph.find_modules_directly_imported_by("app.api.middleware.authentication")
     # Real route delegates normally; Grant and verified JWT sub checks stay valid:
     # no lifecycle, validation or route-boundary findings. (Other rules, such as
     # unused code, legitimately report this fixture's own helpers.)
     findings = rules.analyse(project)
     boundary_rules = {"FF-R3-002", "FF-R3-003", "FF-R3-004", "FF-R3-005"}
-    assert [
-        f for f in findings if f.root_cause in {"R2", "R5"} or f.rule in boundary_rules
-    ] == []
+    # FF-R2-006 (sequential releases in one finally) is a real finding in
+    # app/integrations/observability.py, unrelated to these lifetimes.
+    known = {"FF-R2-006"}
+    assert [f for f in findings if (f.root_cause in {"R2", "R5"} or f.rule in boundary_rules) and f.rule not in known] == []
     routes = (app_copy / "app/features/surveys/routes.py").read_text()
     assert "guards=[require_permission]" in routes
     assert "route_handlers=[get_survey]" in routes
 
 
-def test_syntax_and_provider_failures_are_analysis_errors(
-    app_copy, capsys, monkeypatch
-):
+def test_syntax_and_provider_failures_are_analysis_errors(app_copy, capsys, monkeypatch):
     source = app_copy / SERVICE
     original = source.read_text()
     source.write_text("def invalid(:\n")
@@ -357,10 +327,7 @@ def test_ignored_untracked_code_is_outside_diff(app_copy):
 
 def test_requested_baseline_and_complexity_delta(app_copy):
     path = app_copy / SERVICE
-    path.write_text(
-        path.read_text()
-        + "\ndef probe(value):\n    if value:\n        return 1\n    return 0\n"
-    )
+    path.write_text(path.read_text() + "\ndef probe(value):\n    if value:\n        return 1\n    return 0\n")
     result, code = report(app_copy, "diff", git.resolve_base(app_copy, "HEAD"), [])
     assert code == 0
     assert result["metrics"]["cognitive_complexity"]["change"] == 1

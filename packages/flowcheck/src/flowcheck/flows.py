@@ -122,11 +122,7 @@ class Flows:
         # Optional type server: resolves method calls on values whose class
         # the syntax does not show (``grant.applies_to()``).
         self.types = types
-        self.methods = {
-            function.name
-            for function in project.functions.values()
-            if isinstance(function.parent, nodes.ClassDef)
-        }
+        self.methods = {function.name for function in project.functions.values() if isinstance(function.parent, nodes.ClassDef)}
         self.graph = nx.DiGraph()
         self.at: dict[nodes.NodeNG, Point] = {}
         self.nodes: dict[Point, nodes.NodeNG] = {}  # the node each point came from
@@ -172,9 +168,7 @@ class Flows:
 
     def global_point(self, module: str, name: str) -> Point:
         definitions = self.project.modules[module].locals.get(name, ())
-        return self.make(
-            "global", module, name, definitions[0] if definitions else None
-        )
+        return self.make("global", module, name, definitions[0] if definitions else None)
 
     def field_point(self, cls: str, name: str) -> Point:
         owner = self.field_owner(cls, name)
@@ -191,27 +185,18 @@ class Flows:
         if name in self.project.classes[cls].locals:
             return cls
         for ancestor in sorted(self.project.ancestors(cls)):
-            if (
-                ancestor in self.project.classes
-                and name in self.project.classes[ancestor].locals
-            ):
+            if ancestor in self.project.classes and name in self.project.classes[ancestor].locals:
                 return ancestor
         return cls
 
     def symbol_point(self, qualified: str) -> Point:
-        definition = self.project.functions.get(qualified) or self.project.classes.get(
-            qualified
-        )
+        definition = self.project.functions.get(qualified) or self.project.classes.get(qualified)
         return self.make("symbol", qualified, "", definition)
 
     def parameter(self, function: str, name: str) -> Point | None:
         """The point for a parameter of an app function."""
         node = self.project.functions.get(function)
-        argument = (
-            next((arg for arg in node.args.arguments if arg.name == name), None)
-            if node
-            else None
-        )
+        argument = next((arg for arg in node.args.arguments if arg.name == name), None) if node else None
         return self.make("parameter", function, name, argument) if argument else None
 
     def returns(self, function: str) -> Point:
@@ -223,29 +208,17 @@ class Flows:
         return, raise or condition statement, or a function (its return)."""
         if isinstance(node, FUNCTION) and node.qname() in self.project.functions:
             return self.returns(node.qname())
-        return self.at.get(unawait(node)) or (
-            self.at.get(node.test)
-            if isinstance(node, (nodes.If, nodes.While))
-            else None
-        )
+        return self.at.get(unawait(node)) or (self.at.get(node.test) if isinstance(node, (nodes.If, nodes.While)) else None)
 
     def argument(self, call: nodes.Call, key: str | int) -> Point | None:
         """The point for one argument of an external call, by keyword or position."""
-        value = (
-            call.args[key]
-            if isinstance(key, int) and key < len(call.args)
-            else next((k.value for k in call.keywords if k.arg == key), None)
-        )
+        value = call.args[key] if isinstance(key, int) and key < len(call.args) else next((k.value for k in call.keywords if k.arg == key), None)
         return self.at.get(value) if value is not None else None
 
     def functions_in(self, start: Point) -> set[str]:
         """App functions referenced in ``start``'s backward slice: the callbacks
         a registration hands over, through builders and dictionaries."""
-        return {
-            point.symbol
-            for point in self.origins(start, control=False)
-            if point.kind == "symbol" and point.symbol in self.project.functions
-        }
+        return {point.symbol for point in self.origins(start, control=False) if point.kind == "symbol" and point.symbol in self.project.functions}
 
     def points(self, path: str, line: int) -> list[Point]:
         """Every point at a source line, for exploration."""
@@ -258,15 +231,8 @@ class Flows:
         signature = function.args
         positional = [*signature.posonlyargs, *(signature.args or [])]
         values = signature.defaults or []
-        defaults = {
-            arg.name: default
-            for arg, default in zip(positional[len(positional) - len(values) :], values)
-        }
-        defaults.update(
-            (arg.name, default)
-            for arg, default in zip(signature.kwonlyargs, signature.kw_defaults or [])
-            if default is not None
-        )
+        defaults = {arg.name: default for arg, default in zip(positional[len(positional) - len(values) :], values)}
+        defaults.update((arg.name, default) for arg, default in zip(signature.kwonlyargs, signature.kw_defaults or []) if default is not None)
         for argument in signature.arguments:
             point = self.make("parameter", name, argument.name, argument)
             self.at[argument] = point
@@ -323,9 +289,7 @@ class Flows:
             return True
         if isinstance(node, nodes.Raise):
             raised = node.exc.func if isinstance(node.exc, nodes.Call) else node.exc
-            point = self.make(
-                "raise", scope.symbol, label(raised) if raised else "(re-raise)", node
-            )
+            point = self.make("raise", scope.symbol, label(raised) if raised else "(re-raise)", node)
             self.at[node] = point
             inputs = self.expr(node.exc, scope) if node.exc else frozenset()
             if node.cause:
@@ -367,11 +331,7 @@ class Flows:
 
     def loop(self, node, scope: Scope) -> bool:
         test = node.test if isinstance(node, nodes.While) else node.iter
-        name = (
-            None
-            if isinstance(node, nodes.While)
-            else f"for {label(node.target)} in {label(node.iter)}"
-        )
+        name = None if isinstance(node, nodes.While) else f"for {label(node.target)} in {label(node.iter)}"
         guard = self.guard(test, scope, name)
         before = scope.env.copy()
         body = scope.branch(guard)
@@ -395,9 +355,7 @@ class Flows:
             caught = label(handler.type) if handler.type else "everything"
             guard = self.make("guard", scope.symbol, f"except {caught}", handler)
             self.at[handler] = guard
-            self.link(
-                self.expr(handler.type, scope) if handler.type else (), guard, scope
-            )
+            self.link(self.expr(handler.type, scope) if handler.type else (), guard, scope)
             branch = Scope(
                 scope.symbol,
                 scope.kind,
@@ -429,10 +387,7 @@ class Flows:
             for capture in case.pattern.nodes_of_class(nodes.AssignName):
                 self.store(capture, frozenset({guard}), branch)
             branches.append((branch, self.block(case.body, branch)))
-        irrefutable = any(
-            isinstance(case.pattern, nodes.MatchAs) and case.pattern.pattern is None
-            for case in node.cases
-        )
+        irrefutable = any(isinstance(case.pattern, nodes.MatchAs) and case.pattern.pattern is None for case in node.cases)
         if not irrefutable:
             branches.append((scope.branch(), False))
         return self.merge(scope, branches)
@@ -462,23 +417,17 @@ class Flows:
                 self.at[target] = point
                 self.link(inputs, point, scope)
             else:
-                self.update(
-                    target.expr, inputs | self.expr(target.expr, scope), target, scope
-                )
+                self.update(target.expr, inputs | self.expr(target.expr, scope), target, scope)
         elif isinstance(target, nodes.Subscript):
             inputs |= self.expr(target.slice, scope)
-            self.update(
-                target.value, inputs | self.expr(target.value, scope), target, scope
-            )
+            self.update(target.value, inputs | self.expr(target.value, scope), target, scope)
 
     def update(self, owner, inputs: frozenset[Point], node, scope: Scope):
         """``owner`` was changed in place (an attribute, item or method call):
         later reads of it depend on ``inputs`` too. A nested owner
         (``app.state.x = v``) changes the object its chain starts from."""
         while isinstance(owner, (nodes.Attribute, nodes.Subscript)):
-            if isinstance(owner, nodes.Attribute) and (
-                cls := self.self_class(owner.expr)
-            ):
+            if isinstance(owner, nodes.Attribute) and (cls := self.self_class(owner.expr)):
                 self.link(inputs, self.field_point(cls, owner.attrname), scope)
                 return
             owner = owner.expr if isinstance(owner, nodes.Attribute) else owner.value
@@ -511,11 +460,7 @@ class Flows:
             return self.definitions(target, scope)
         if isinstance(target, nodes.AssignAttr):
             cls = self.self_class(target.expr)
-            return (
-                frozenset({self.field_point(cls, target.attrname)})
-                if cls
-                else self.expr(target.expr, scope)
-            )
+            return frozenset({self.field_point(cls, target.attrname)}) if cls else self.expr(target.expr, scope)
         return self.expr(target, scope)
 
     # Expressions -------------------------------------------------------------------
@@ -534,9 +479,7 @@ class Flows:
             return frozenset({self.call(node, scope)})
         if isinstance(node, (nodes.Yield, nodes.YieldFrom)):
             if scope.kind == "function":
-                self.link(
-                    self.expr(node.value, scope), self.returns(scope.symbol), scope
-                )
+                self.link(self.expr(node.value, scope), self.returns(scope.symbol), scope)
             return frozenset()
         if isinstance(node, nodes.NamedExpr):
             inputs = self.expr(node.value, scope)
@@ -553,9 +496,7 @@ class Flows:
                 for condition in generator.ifs:
                     inputs |= self.expr(condition, inner)
             if isinstance(node, nodes.DictComp):
-                return (
-                    inputs | self.expr(node.key, inner) | self.expr(node.value, inner)
-                )
+                return inputs | self.expr(node.key, inner) | self.expr(node.value, inner)
             return inputs | self.expr(node.elt, inner)
         if isinstance(node, nodes.Lambda):
             return self.expr(node.body, scope)
@@ -593,9 +534,7 @@ class Flows:
             return {self.field_point(owner.qname(), definition.name)}
         if isinstance(owner, FUNCTION) and owner.qname() in self.project.functions:
             if isinstance(definition.parent, nodes.Arguments):
-                return {
-                    self.make("parameter", owner.qname(), definition.name, definition)
-                }
+                return {self.make("parameter", owner.qname(), definition.name, definition)}
             return {self.make("definition", owner.qname(), definition.name, definition)}
         return set()  # lambda and comprehension variables
 
@@ -604,35 +543,23 @@ class Flows:
             return set()
         module, _, name = qualified.rpartition(".")
         tree = self.project.modules.get(module)
-        if tree is not None and any(
-            isinstance(item, nodes.AssignName) for item in tree.locals.get(name, ())
-        ):
+        if tree is not None and any(isinstance(item, nodes.AssignName) for item in tree.locals.get(name, ())):
             return {self.global_point(module, name)}
         return {self.symbol_point(qualified)}
 
     def attribute(self, node, scope: Scope) -> frozenset[Point]:
         cls = self.self_class(node.expr)
         if cls:  # this object's field: depends on the field and on the object
-            return frozenset({self.field_point(cls, node.attrname)}) | self.expr(
-                node.expr, scope
-            )
-        inputs = (
-            frozenset() if self.imported(node.expr) else self.expr(node.expr, scope)
-        )
+            return frozenset({self.field_point(cls, node.attrname)}) | self.expr(node.expr, scope)
+        inputs = frozenset() if self.imported(node.expr) else self.expr(node.expr, scope)
         for owner in self.classes_of(node.expr):
-            if (
-                node.attrname
-                in self.project.classes[self.field_owner(owner, node.attrname)].locals
-            ):
+            if node.attrname in self.project.classes[self.field_owner(owner, node.attrname)].locals:
                 inputs |= {self.field_point(owner, node.attrname)}
         resolved = self.project.resolve(node)
         module, _, name = resolved.rpartition(".")
         if module in self.project.modules:
             inputs |= self.symbol(resolved)
-        elif (
-            module in self.project.classes
-            and name in self.project.classes[module].locals
-        ):
+        elif module in self.project.classes and name in self.project.classes[module].locals:
             inputs |= {self.field_point(module, name)}
         return inputs
 
@@ -646,11 +573,7 @@ class Flows:
         receiver = (
             self.expr(node.func.expr, scope)
             if isinstance(node.func, nodes.Attribute)
-            else (
-                self.expr(node.func, scope)
-                if not isinstance(node.func, nodes.Name)
-                else frozenset()
-            )
+            else (self.expr(node.func, scope) if not isinstance(node.func, nodes.Name) else frozenset())
         )
         if isinstance(node.func, nodes.Name) and node.func.name in scope.env:
             receiver = scope.env[node.func.name]  # a local callable
@@ -665,9 +588,7 @@ class Flows:
                 *((keyword.arg or "**", keyword.value) for keyword in node.keywords),
             ]
             for key, argument in given:
-                slot = self.make(
-                    "argument", scope.symbol, f"{key} of {callee}", argument
-                )
+                slot = self.make("argument", scope.symbol, f"{key} of {callee}", argument)
                 self.at[argument] = slot
                 self.link(self.expr(argument, scope), slot, scope)
                 self.link((slot,), point)
@@ -675,9 +596,7 @@ class Flows:
         self.callers.setdefault(function, set()).add(point)
         signature = self.project.functions[function].args
         named = [arg.name for arg, _ in parameters(self.project.functions[function])]
-        positional = [
-            arg.name for arg in [*signature.posonlyargs, *(signature.args or [])]
-        ]
+        positional = [arg.name for arg in [*signature.posonlyargs, *(signature.args or [])]]
         constructed = function.endswith(".__init__") and not bound
         if bound or constructed:
             positional = positional[1:]
@@ -725,11 +644,7 @@ class Flows:
             return (initializer, False) if initializer else ("", False)
         if resolved in functions:
             function = functions[resolved]
-            bound = (
-                isinstance(node.func, nodes.Attribute)
-                and isinstance(function.parent, nodes.ClassDef)
-                and not self.staticmethod(function)
-            )
+            bound = isinstance(node.func, nodes.Attribute) and isinstance(function.parent, nodes.ClassDef) and not self.staticmethod(function)
             return resolved, bound
         if isinstance(node.func, nodes.Attribute):
             for cls in self.classes_of(node.func.expr):
@@ -747,9 +662,7 @@ class Flows:
             _, found = expr.lookup(expr.name)
         except Exception:
             return False
-        return bool(found) and all(
-            isinstance(item, (nodes.Import, nodes.ImportFrom)) for item in found
-        )
+        return bool(found) and all(isinstance(item, (nodes.Import, nodes.ImportFrom)) for item in found)
 
     def method(self, cls: str, name: str) -> str:
         for owner in [cls, *sorted(self.project.ancestors(cls) - {cls})]:
@@ -780,9 +693,7 @@ class Flows:
         if known or self.types is None:
             return known
         parent = expr.parent
-        if not (
-            isinstance(parent, nodes.Attribute) and parent.attrname in self.methods
-        ):
+        if not (isinstance(parent, nodes.Attribute) and parent.attrname in self.methods):
             return []
         return sorted(self.types.symbols(expr) & self.project.classes.keys())
 
@@ -805,12 +716,7 @@ class Flows:
                 (arguments.kwonlyargs, arguments.kwonlyargs_annotations),
             )
             hint = next(
-                (
-                    h
-                    for names, hints in groups
-                    for n, h in zip(names, hints)
-                    if n is definition
-                ),
+                (h for names, hints in groups for n, h in zip(names, hints) if n is definition),
                 None,
             )
         elif isinstance(definition.parent, nodes.Assign):
@@ -822,10 +728,7 @@ class Flows:
             return []
         # Every class named in the hint: ``Grant``, ``Grant | None``, ``Optional[Grant]``.
         candidates = [hint, *hint.nodes_of_class((nodes.Name, nodes.Attribute))]
-        return sorted(
-            {self.project.resolve(item) for item in candidates}
-            & self.project.classes.keys()
-        )
+        return sorted({self.project.resolve(item) for item in candidates} & self.project.classes.keys())
 
     # Queries -----------------------------------------------------------------------
 
@@ -891,14 +794,7 @@ class Flows:
         globals and fields built from constants, external symbols and calls.
         Conditions count, so a function returning one of several constants has
         the inputs of its conditions as sources."""
-        return {
-            point
-            for point in self.origins(start)
-            if not any(
-                edge["kind"] != CONTROL
-                for *_, edge in self.graph.in_edges(point, data=True)
-            )
-        }
+        return {point for point in self.origins(start) if not any(edge["kind"] != CONTROL for *_, edge in self.graph.in_edges(point, data=True))}
 
     def guards(self, start: Point, callers: bool = False) -> list[Point]:
         """The conditions deciding whether ``start`` runs, innermost first.
@@ -934,13 +830,34 @@ class Flows:
     def runs_app_function(self, call: Point) -> bool:
         return call.kind == "call" and call.name in self.project.functions
 
+    def inputs(self, function: str) -> list[Point]:
+        """What ``function``'s result depends on from outside its own body: its
+        parameters, the globals, fields and symbols it reads, and the results
+        of the app functions it calls. Unlike ``sources``, the slice stops at
+        the function's boundary: where callers got their arguments, and how a
+        model declares its columns, are not this function's inputs."""
+        inside = set(self.within(function))
+        end = self.returns(function)
+        found: set[Point] = set()
+        seen, pending = {end}, [end]
+        while pending:
+            point = pending.pop()
+            for source in self.graph.predecessors(point):
+                if source in seen:
+                    continue
+                seen.add(source)
+                if source.kind == "parameter" and source.symbol == function:
+                    if source.name not in {"self", "cls"}:
+                        found.add(source)
+                elif source in inside:
+                    pending.append(source)
+                elif source.kind in {"symbol", "global", "field", "return"}:
+                    found.add(source)
+        return sorted(found)
+
     def within(self, function: str, kind: str | None = None) -> list[Point]:
         """The points of one function (or module or class body)."""
-        return [
-            point
-            for point in self.by_symbol.get(function, ())
-            if kind is None or point.kind == kind
-        ]
+        return [point for point in self.by_symbol.get(function, ()) if kind is None or point.kind == kind]
 
     @cached_property
     def by_symbol(self) -> dict[str, list[Point]]:

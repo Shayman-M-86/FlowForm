@@ -71,9 +71,7 @@ def shared_service(root, source):
         # building a scenario that is never wired in.
         assert old in text, f"update shared_service: container lacks {old!r}"
         text = text.replace(old, new, 1)
-    container.write_text(
-        text + "\nfrom app.features.surveys.service import SurveyService\n"
-    )
+    container.write_text(text + "\nfrom app.features.surveys.service import SurveyService\n")
 
 
 def validation_route(
@@ -98,9 +96,7 @@ def validation_route(
     (root / ROUTES).write_text(source)
 
 
-def path_route(
-    root, project="PathDatabaseId", survey="PathDatabaseId", extra="", other=""
-):
+def path_route(root, project="PathDatabaseId", survey="PathDatabaseId", extra="", other=""):
     project_arg = "project_id" + (f": {project}" if project else "")
     survey_arg = "survey_id" + (f": {survey}" if survey else "")
     (root / ROUTES).write_text(

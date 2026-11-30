@@ -52,11 +52,7 @@ def unreachable(site, ctx):
     if isinstance(enclosing, FUNCTION) and enclosing.qname() not in graph.reachable:
         return
     callers = (
-        sorted(
-            caller
-            for caller in graph.calls.predecessors(site.name)
-            if graph.calls.edges[caller, site.name]["via"] != "module"
-        )
+        sorted(caller for caller in graph.calls.predecessors(site.name) if graph.calls.edges[caller, site.name]["via"] != "module")
         if site.name in graph.calls
         else []
     )
@@ -116,12 +112,8 @@ def failure_redispatched(_site, ctx):
 def overwritten(site, ctx):
     flows = ctx.graph.flows
     function = site.node
-    if any(
-        isinstance(node, (nodes.Global, nodes.Nonlocal))
-        for node in function.nodes_of_class((nodes.Global, nodes.Nonlocal))
-    ) or any(
-        isinstance(call.func, nodes.Name) and call.func.name in {"locals", "vars"}
-        for call in function.nodes_of_class(nodes.Call)
+    if any(isinstance(node, (nodes.Global, nodes.Nonlocal)) for node in function.nodes_of_class((nodes.Global, nodes.Nonlocal))) or any(
+        isinstance(call.func, nodes.Name) and call.func.name in {"locals", "vars"} for call in function.nodes_of_class(nodes.Call)
     ):
         return
     read = {name.name for name in function.nodes_of_class(nodes.Name)}
@@ -129,9 +121,7 @@ def overwritten(site, ctx):
         node = flows.nodes.get(point)
         if (
             not isinstance(node, nodes.AssignName)
-            or not isinstance(
-                node.parent, (nodes.Assign, nodes.AnnAssign, nodes.AugAssign)
-            )
+            or not isinstance(node.parent, (nodes.Assign, nodes.AnnAssign, nodes.AugAssign))
             or point.name.startswith("_")
             or point.name not in read
             or flows.graph.out_degree(point)
@@ -151,10 +141,7 @@ def constant_condition(site, ctx):
         test = flows.nodes.get(guard)
         if not (isinstance(test.parent, nodes.If) and test.parent.test is test):
             continue
-        if any(
-            edge["kind"] != CONTROL
-            for *_, edge in flows.graph.in_edges(guard, data=True)
-        ):
+        if any(edge["kind"] != CONTROL for *_, edge in flows.graph.in_edges(guard, data=True)):
             continue
         if any(test.nodes_of_class(nodes.Name)):
             continue  # a builtin or unresolved name: not provably literal

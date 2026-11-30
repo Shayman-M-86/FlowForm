@@ -52,11 +52,7 @@ def forwarded_call(function) -> nodes.Call | None:
     parameters = {arg.name for arg in function.args.arguments} - {"self", "cls"}
     forwarded = call_arguments(call)
     names = [arg.name for arg in forwarded if isinstance(arg, nodes.Name)]
-    if (
-        len(forwarded) == len(parameters)
-        and len(names) == len(forwarded)
-        and set(names) == parameters
-    ):
+    if len(forwarded) == len(parameters) and len(names) == len(forwarded) and set(names) == parameters:
         return call
     return None
 
@@ -64,10 +60,7 @@ def forwarded_call(function) -> nodes.Call | None:
 def forwarders(ctx) -> dict[str, nodes.Call | None]:
     return ctx.memo(
         "forwarders",
-        lambda: {
-            name: forwarded_call(function)
-            for name, function in ctx.project.functions.items()
-        },
+        lambda: {name: forwarded_call(function) for name, function in ctx.project.functions.items()},
     )
 
 

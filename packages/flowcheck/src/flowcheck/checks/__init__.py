@@ -12,10 +12,12 @@ from flowcheck.checks import (  # noqa: F401
     r3_boundaries,
     r3_shape,
     r4_hidden_io,
+    r5_failure_model,
     r5_validation,
     r6_derivations,
     r6_r9_reads,
     r7_conversions,
     r8_unnecessary,
+    representation,
     structure_rules,
 )

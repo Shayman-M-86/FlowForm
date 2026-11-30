@@ -46,17 +46,12 @@ def setup(root, kind, variant):
         )
         container = root / "app/core/container.py"
         cached = variant != "corrected"
-        target = (
-            "provide_request_service" if variant != "necessary" else "provide_key_cache"
-        )
+        target = "provide_request_service" if variant != "necessary" else "provide_key_cache"
         text = container.read_text().replace(
             'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
             f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide({target}, use_cache={cached}, sync_to_thread=False)}}',
         )
-        container.write_text(
-            text
-            + "\nfrom app.features.surveys.service import provide_request_service\n"
-        )
+        container.write_text(text + "\nfrom app.features.surveys.service import provide_request_service\n")
         route(root, "return None", "surveys: NamedDependency[object]")
     elif kind == "fork":
         if variant == "incorrect":
@@ -79,9 +74,7 @@ def setup(root, kind, variant):
         append(
             root,
             SERVICE,
-            "from app.api.guards.permissions import repository\nasync def submit(grant, session):\n    "
-            + body
-            + "\n",
+            "from app.api.guards.permissions import repository\nasync def submit(grant, session):\n    " + body + "\n",
         )
         route(
             root,
@@ -91,11 +84,7 @@ def setup(root, kind, variant):
     elif kind == "guard":
         if variant != "corrected":
             composition = root / ROUTES
-            composition.write_text(
-                composition.read_text().replace(
-                    "guards=[require_permission]", "guards=[]"
-                )
-            )
+            composition.write_text(composition.read_text().replace("guards=[require_permission]", "guards=[]"))
         if variant == "necessary":
             routes = root / ROUTES
             routes.write_text(
@@ -106,11 +95,7 @@ def setup(root, kind, variant):
             )
     elif kind == "read":
         middle = "await session.commit()\n    " if variant == "necessary" else ""
-        second = (
-            "second = first"
-            if variant == "corrected"
-            else "second = await repository.get(session, survey_id)"
-        )
+        second = "second = first" if variant == "corrected" else "second = await repository.get(session, survey_id)"
         append(
             root,
             SERVICE,
@@ -134,10 +119,7 @@ def main():
         "app/core/container.py",
         "app/features/surveys/repository.py",
     ]
-    originals = {
-        name: (root / name).read_bytes() if (root / name).exists() else None
-        for name in touched
-    }
+    originals = {name: (root / name).read_bytes() if (root / name).exists() else None for name in touched}
     status = git.git(root, "status", "--porcelain=v1", "-z")
 
     def restore():
@@ -165,11 +147,7 @@ def main():
                 (root / "app/features/surveys/repository.py").write_text(REPO_SOURCE)
                 setup(root, kind, variant)
                 result, _ = report(root, "diff", "HEAD", [])
-                observed = [
-                    item
-                    for item in result["diagnostics"]["introduced"]
-                    if item["rule"] == rule
-                ]
+                observed = [item for item in result["diagnostics"]["introduced"] if item["rule"] == rule]
                 assert bool(observed) == (variant == "incorrect"), (
                     rule,
                     variant,
@@ -181,10 +159,7 @@ def main():
     finally:
         restore()
     assert status == git.git(root, "status", "--porcelain=v1", "-z")
-    assert all(
-        ((root / name).read_bytes() if (root / name).exists() else None) == original
-        for name, original in originals.items()
-    )
+    assert all(((root / name).read_bytes() if (root / name).exists() else None) == original for name, original in originals.items())
     print(json.dumps({"checks": checks, "restored": True}, indent=2))
 
 

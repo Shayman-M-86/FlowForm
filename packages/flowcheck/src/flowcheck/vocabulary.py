@@ -20,9 +20,7 @@ VALUE_TYPES = MODELS | {
     "enum.Flag",
     "enum.IntFlag",
 }
-PYDANTIC_VALIDATORS = frozenset(
-    {"pydantic.field_validator", "pydantic.model_validator"}
-)
+PYDANTIC_VALIDATORS = frozenset({"pydantic.field_validator", "pydantic.model_validator"})
 GENERIC_ERRORS = frozenset(
     f"builtins.{name}"
     for name in (
@@ -82,9 +80,7 @@ PURE_FUNCTIONS = frozenset(
     )
 )
 PROPERTY_DECORATORS = frozenset({"builtins.property", "functools.cached_property"})
-LOG_METHODS = frozenset(
-    {"debug", "info", "warning", "error", "exception", "critical", "log"}
-)
+LOG_METHODS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
 
 # Database and HTTP infrastructure -------------------------------------------
 
@@ -131,16 +127,11 @@ SESSION_OPERATIONS = frozenset(
 # Session methods that persist changes (FF-R5-006).
 SESSION_WRITES = frozenset({"flush", "commit"})
 # Session methods after which remembered reads and authorization are stale.
-TRANSACTION_BOUNDARIES = frozenset(
-    {"flush", "commit", "rollback", "refresh", "begin", "close"}
-)
+TRANSACTION_BOUNDARIES = frozenset({"flush", "commit", "rollback", "refresh", "begin", "close"})
 
 # Litestar ----------------------------------------------------------------------
 
-HTTP_DECORATORS = frozenset(
-    f"litestar.{name}"
-    for name in ("get", "post", "put", "patch", "delete", "route", "head", "options")
-)
+HTTP_DECORATORS = frozenset(f"litestar.{name}" for name in ("get", "post", "put", "patch", "delete", "route", "head", "options"))
 HTTP_EXCEPTIONS = frozenset(
     {
         "litestar.exceptions.HTTPException",
@@ -182,10 +173,7 @@ PARAMETER_MARKERS = {
         "Parameter",
     )
 }
-PARAMETER_SOURCES = {
-    f"litestar.params.From{name}": f"{name}Parameter"
-    for name in ("Path", "Query", "Header", "Cookie")
-}
+PARAMETER_SOURCES = {f"litestar.params.From{name}": f"{name}Parameter" for name in ("Path", "Query", "Header", "Cookie")}
 SKIP_VALIDATION = "litestar.params.SkipValidation"
 SKIP_VALIDATION_MARKER = "litestar.params.SkipValidationMarker"
 # Request attributes that expose raw client input.

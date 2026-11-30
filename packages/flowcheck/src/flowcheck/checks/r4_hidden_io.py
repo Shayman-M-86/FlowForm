@@ -23,8 +23,7 @@ def unused_result(function, statement) -> bool:
     if isinstance(statement, nodes.Assign) and len(statement.targets) == 1:
         target = statement.targets[0]
         return isinstance(target, nodes.AssignName) and not any(
-            item.name == target.name and (item.lineno or 0) > (statement.lineno or 0)
-            for item in function.nodes_of_class(nodes.Name)
+            item.name == target.name and (item.lineno or 0) > (statement.lineno or 0) for item in function.nodes_of_class(nodes.Name)
         )
     return False
 
@@ -41,11 +40,7 @@ def hidden_operation(function, ctx):
         if call is None or not unused_result(function.node, statement):
             continue
         target = project.resolve(call.func)
-        chain = (
-            (function.name, target)
-            if project.operation(call)
-            else project.operation_chain(target)
-        )
+        chain = (function.name, target) if project.operation(call) else project.operation_chain(target)
         if chain:
             yield hit(call, " -> ".join(chain))
 

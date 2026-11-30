@@ -96,9 +96,7 @@ def test_readme_tables_are_generated_from_the_registry(start, end, provider):
     text = README.read_text()
     assert start in text and end in text
     block = text.split(start, 1)[1].split(end, 1)[0].strip().splitlines()
-    assert block == [*TABLE_HEADER, *registry.documentation_table(provider)], (
-        "Regenerate the README tables with `flowcheck rules`"
-    )
+    assert block == [*TABLE_HEADER, *registry.documentation_table(provider)], "Regenerate the README tables with `flowcheck rules`"
 
 
 def test_rules_command_lists_the_registry(capsys):
@@ -154,9 +152,7 @@ def test_new_rule_needs_only_a_declaration_and_a_check(app_copy, temporary_rules
     assert policy.known(rule.id)
 
 
-def test_primary_report_replaces_fallback_and_supersedes_drops(
-    app_copy, temporary_rules
-):
+def test_primary_report_replaces_fallback_and_supersedes_drops(app_copy, temporary_rules):
     append(app_copy, SERVICE, "def probe(value):\n    return str(value)\n")
     project = Project(app_copy)
     primary = temporary_rules("FF-R8-902")
@@ -200,9 +196,7 @@ def test_event_checks_receive_one_group_per_site_and_target(app_copy, temporary_
     append(
         app_copy,
         SERVICE,
-        "from app.features.surveys import repository\n"
-        "async def probe(session, survey_id):\n"
-        "    return await repository.get(session, survey_id)\n",
+        "from app.features.surveys import repository\nasync def probe(session, survey_id):\n    return await repository.get(session, survey_id)\n",
     )
     rule = temporary_rules("FF-R8-906")
     groups = []
@@ -227,17 +221,13 @@ def test_allowlisted_ruff_codes_exist_and_are_stable():
         text=True,
         check=True,
     )
-    stable = {
-        item["code"] for item in json.loads(completed.stdout) if not item.get("preview")
-    }
+    stable = {item["code"] for item in json.loads(completed.stdout) if not item.get("preview")}
     assert set(registry.provider_rules("ruff")) <= stable
 
 
 def test_rules_only_see_subjects_in_their_paths(app_copy, temporary_rules):
     seen = []
-    rule = temporary_rules(
-        "FF-R8-907", paths=("app/integrations/**", "!app/integrations/auth0/**")
-    )
+    rule = temporary_rules("FF-R8-907", paths=("app/integrations/**", "!app/integrations/auth0/**"))
 
     @rule.check(FunctionSite)
     def functions(site, ctx):
@@ -263,8 +253,5 @@ def test_roles_and_path_patterns():
     assert a.matches("app/features/x/service.py", a.feature_business_paths())
     assert not a.matches("app/features/x/routes.py", a.feature_business_paths())
     assert a.matches("app/core/app.py", ())  # no patterns: everywhere
-    assert (
-        a.feature_package("app/features/surveys/services/export.py")
-        == "app/features/surveys"
-    )
+    assert a.feature_package("app/features/surveys/services/export.py") == "app/features/surveys"
     assert a.feature_package("app/features/__init__.py") == ""

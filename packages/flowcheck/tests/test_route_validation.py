@@ -28,10 +28,7 @@ def test_actual_route_guard_is_an_error_at_raise_statement(app_copy):
     assert "ValueError" in item.message and "HTTP 500" in item.message
     assert "project_id, survey_id" in "\n".join(item.evidence)
     assert "not project_id or not survey_id" in "\n".join(item.evidence)
-    assert (
-        "raise ValueError"
-        in (app_copy / ROUTES).read_text().splitlines()[item.line - 1]
-    )
+    assert "raise ValueError" in (app_copy / ROUTES).read_text().splitlines()[item.line - 1]
     assert item.column == 9
 
 
@@ -149,9 +146,7 @@ def test_framework_and_application_errors_are_not_banned(app_copy, exception):
         ),
     ],
 )
-def test_unexpected_failures_and_unrelated_scopes_are_not_request_validation(
-    app_copy, body, extra
-):
+def test_unexpected_failures_and_unrelated_scopes_are_not_request_validation(app_copy, body, extra):
     route(app_copy, body, extra=extra)
     assert findings(app_copy) == []
 
@@ -169,10 +164,7 @@ def test_service_and_unmounted_handler_remain_outside_route_scope(app_copy):
     """,
     )
     service = app_copy / "app/features/surveys/service.py"
-    service.write_text(
-        service.read_text()
-        + "\ndef helper(value):\n    if not value:\n        raise ValueError('service validation')\n"
-    )
+    service.write_text(service.read_text() + "\ndef helper(value):\n    if not value:\n        raise ValueError('service validation')\n")
     assert findings(app_copy) == []
 
 
@@ -189,9 +181,7 @@ def test_git_reports_introduced_and_resolved_manual_validation(app_copy):
         "-qm",
         "native validation",
     )
-    route(
-        app_copy, "if not project_id:\n    raise ValueError('invalid input')\nreturn {}"
-    )
+    route(app_copy, "if not project_id:\n    raise ValueError('invalid input')\nreturn {}")
     result, code = report(app_copy, "diff", "HEAD", [])
     introduced = [d for d in result["diagnostics"]["introduced"] if d["rule"] == RULE]
     assert code == 1 and len(introduced) == 1

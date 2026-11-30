@@ -82,10 +82,7 @@ def build(project, findings: list[Diagnostic]) -> dict:
                 "guarantees": list(entry.guarantees),
             }
         )
-        if (
-            entry.phase in {"handler", "startup", "lifespan", "worker"}
-            or not context["label"]
-        ):
+        if entry.phase in {"handler", "startup", "lifespan", "worker"} or not context["label"]:
             context["label"] = context_label(entry)
             context["path"] = entry.path
         node(entry.symbol, kind="entry", phase=entry.phase)
@@ -116,9 +113,7 @@ def build(project, findings: list[Diagnostic]) -> dict:
         if edge.context not in contexts:
             contexts[edge.context] = {
                 "id": edge.context,
-                "label": "Module import"
-                if edge.phase == "import"
-                else f"Unbound · {short(edge.context)}",
+                "label": "Module import" if edge.phase == "import" else f"Unbound · {short(edge.context)}",
                 "lifetime": edge.lifetime,
                 "entries": [],
             }
@@ -129,9 +124,7 @@ def build(project, findings: list[Diagnostic]) -> dict:
         source = qualified(event.source.path, event.source.symbol)
         if not source:
             continue
-        name = (
-            f"event:{event.kind}:{event.source.path}:{event.source.line}:{event.target}"
-        )
+        name = f"event:{event.kind}:{event.source.path}:{event.source.line}:{event.target}"
         node(source)
         nodes.setdefault(
             name,
@@ -195,12 +188,7 @@ def build(project, findings: list[Diagnostic]) -> dict:
 
 def modules(project, graphs: Graphs) -> dict:
     cyclic = {m for m in graphs.import_components if graphs.module_cycle(m)}
-    feature_cycles = {
-        feature
-        for component in nx.strongly_connected_components(graphs.features)
-        if len(component) > 1
-        for feature in component
-    }
+    feature_cycles = {feature for component in nx.strongly_connected_components(graphs.features) if len(component) > 1 for feature in component}
     groups = {}
     nodes = []
     for module in sorted(project.modules):

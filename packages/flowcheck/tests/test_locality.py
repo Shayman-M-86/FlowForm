@@ -42,12 +42,8 @@ def test_locality_command_reports_chains_from_the_composition_root(app_copy, cap
     assert "app/api/routers.py" in consumers
     metrics = result["metrics"]
     assert metrics["internal_imports"] == len(result["imports"])
-    assert metrics["import_distance_total"] == sum(
-        i["distance"] for i in result["imports"]
-    )
-    assert metrics["cross_domain_imports"] == sum(
-        i["cross_domain"] for i in result["imports"]
-    )
+    assert metrics["import_distance_total"] == sum(i["distance"] for i in result["imports"])
+    assert metrics["cross_domain_imports"] == sum(i["cross_domain"] for i in result["imports"])
 
 
 def test_files_command_measures_each_file(app_copy, capsys):
@@ -55,9 +51,7 @@ def test_files_command_measures_each_file(app_copy, capsys):
     assert main([*arguments, "--format", "json", "--sort", "consumers"]) == 0
     rows = json.loads(capsys.readouterr().out)["files"]
     by_path = {row["path"]: row for row in rows}
-    assert [row["consumers"] for row in rows] == sorted(
-        (row["consumers"] for row in rows), reverse=True
-    )
+    assert [row["consumers"] for row in rows] == sorted((row["consumers"] for row in rows), reverse=True)
 
     settings = by_path["app/core/settings.py"]
     assert settings["role"] == "core" and settings["consumers"] >= 3

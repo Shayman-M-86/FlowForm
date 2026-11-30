@@ -132,6 +132,7 @@ uv run --group flowcheck flowcheck locality      # import distances, a measureme
 uv run --group flowcheck flowcheck files         # metrics for every file: complexity, connections, findings
 uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from
 uv run --group flowcheck flowcheck complexity    # a score per behaviour (route, startup, failure handling)
+uv run --group flowcheck flowcheck hotspots      # every measurement side by side; flags spots high in many
 uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
 uv run --group flowcheck flowcheck rules         # every rule and where it applies
 uv run --group flowcheck flowcheck contracts

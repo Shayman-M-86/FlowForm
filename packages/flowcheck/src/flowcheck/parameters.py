@@ -72,9 +72,7 @@ def annotation(project, node, seen=frozenset(), *, metadata=False) -> Annotation
             return Annotation()
         target = project.resolve(node.func)
         if target in v.PARAMETER_MARKERS:
-            return Annotation(
-                marker=v.PARAMETER_MARKERS[target], evidence=(node.as_string(),)
-            )
+            return Annotation(marker=v.PARAMETER_MARKERS[target], evidence=(node.as_string(),))
         if target == v.SKIP_VALIDATION_MARKER:
             return Annotation(skipped=True)
         return Annotation()

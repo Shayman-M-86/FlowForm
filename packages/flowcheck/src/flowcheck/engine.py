@@ -17,7 +17,7 @@ from collections import defaultdict
 from functools import cached_property
 
 from flowcheck import architecture as a
-from flowcheck import contribution, registry
+from flowcheck import contribution, registry, timing
 from flowcheck.architecture import Architecture
 from flowcheck.effects import Effects
 from flowcheck.graphs import Graphs
@@ -48,16 +48,19 @@ class Context:
         return self.project.execution()
 
     @cached_property
+    @timing.timed("shared.contributions")
     def contributions(self):
         """What each function adds: forwards, constant, ... (see contribution.py)."""
         return contribution.classify(self.project)
 
     @cached_property
+    @timing.timed("shared.effects")
     def effects(self):
         """Which functions are provably free of side effects (see effects.py)."""
         return Effects(self.project)
 
     @cached_property
+    @timing.timed("shared.graphs")
     def graph(self):
         """Call, reachability and import graphs (see graphs.py)."""
         return Graphs(self.project, self.execution)
@@ -70,7 +73,9 @@ class Context:
     def memo(self, key, factory):
         """Cache a derived fact for this analysis (e.g. per function)."""
         if key not in self._memo:
-            self._memo[key] = factory()
+            name = key[0] if isinstance(key, tuple) else key
+            with timing.measure(f"shared.{name}"):
+                self._memo[key] = factory()
         return self._memo[key]
 
     @cached_property
@@ -95,9 +100,7 @@ def handlers(project, graph):
 def event_groups(graph):
     groups = defaultdict(list)
     for event in graph.events:
-        groups[(event.kind, event.source.path, event.source.line, event.target)].append(
-            event
-        )
+        groups[(event.kind, event.source.path, event.source.line, event.target)].append(event)
     return sorted(groups.items(), key=lambda item: item[0])
 
 
@@ -123,9 +126,7 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
     else:
         module = node.root().name
         scope = node.scope()
-        name = hit.symbol or (
-            scope.qname() if hasattr(scope, "qname") else getattr(scope, "name", "")
-        )
+        name = hit.symbol or (scope.qname() if hasattr(scope, "qname") else getattr(scope, "name", ""))
         path = project.paths[module]
         line = node.lineno or 1
         symbol = name.removeprefix(module + ".")
@@ -145,6 +146,7 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
     )
 
 
+@timing.timed("rules.run")
 def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnostic]]:
     project.types.prepare()  # warms up while the semantic model is built
     ctx = Context(project)
@@ -169,8 +171,10 @@ def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnos
         for check in subscribed.get(subject, ()):
             if not applies(check, arguments[0]):
                 continue
-            for hit in check.function(*arguments, ctx) or ():
-                reports.append((check, diagnostic(project, check, hit)))
+            name = f"{check.rule.id} {check.function.__module__}.{check.function.__qualname__}"
+            with timing.measure(name, "check"):
+                for hit in check.function(*arguments, ctx) or ():
+                    reports.append((check, diagnostic(project, check, hit)))
 
     if ProjectSite in subscribed:
         dispatch(ProjectSite, ProjectSite(project))
@@ -199,6 +203,7 @@ def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnos
     return reports
 
 
+@timing.timed("rules.resolve")
 def resolve(reports: list[tuple[Check, Diagnostic]]) -> list[Diagnostic]:
     """Apply declared rule interactions, remove duplicates and order findings."""
     rules = registry.rules()

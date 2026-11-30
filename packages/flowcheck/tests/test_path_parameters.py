@@ -27,11 +27,7 @@ def findings(root):
 
 def test_actual_assignment_alias_and_mounted_router_prefix(app_copy):
     project = Project(app_copy)
-    entry = next(
-        item
-        for item in project.execution().entries
-        if item.phase == "handler" and item.source.path == ROUTES
-    )
+    entry = next(item for item in project.execution().entries if item.phase == "handler" and item.source.path == ROUTES)
     assert entry.path == "/projects/{project_id:int}/surveys/{survey_id:int}"
     assert findings(app_copy) == []
 
@@ -54,16 +50,9 @@ def test_missing_wrong_or_disabled_path_metadata(app_copy, project, survey, name
     route(app_copy, project, survey)
     found = findings(app_copy)
     assert len(found) == len(names)
-    assert {
-        name for item in found for name in names if f"'{name}'" in item.message
-    } == names
-    assert all(
-        item.severity == "error" and item.confidence == "confirmed" for item in found
-    )
-    assert all(
-        item.path == ROUTES and "Mounted path: /projects/" in item.evidence[0]
-        for item in found
-    )
+    assert {name for item in found for name in names if f"'{name}'" in item.message} == names
+    assert all(item.severity == "error" and item.confidence == "confirmed" for item in found)
+    assert all(item.path == ROUTES and "Mounted path: /projects/" in item.evidence[0] for item in found)
     assert len({(item.line, item.column) for item in found}) == len(names)
     if project == "SkipValidation[PathDatabaseId]":
         assert "SkipValidation" in found[0].message
@@ -128,10 +117,7 @@ def test_named_type_alias_hides_native_metadata(app_copy):
 def test_query_parameters_and_service_arguments_are_outside_scope(app_copy):
     route(app_copy, other=", limit: int = 20")
     service = app_copy / "app/features/surveys/service.py"
-    service.write_text(
-        service.read_text()
-        + "\ndef helper(project_id: int, survey_id: int):\n    return project_id\n"
-    )
+    service.write_text(service.read_text() + "\ndef helper(project_id: int, survey_id: int):\n    return project_id\n")
     assert findings(app_copy) == []
 
 
@@ -152,15 +138,9 @@ def test_unconsumed_url_slots_and_unmounted_handlers_need_no_annotations(app_cop
 
 
 def test_alias_import_reexport_and_keyword_only_argument(app_copy):
-    (app_copy / "app/api/path_types.py").write_text(
-        "from app.models.schema.types import PathDatabaseId as PathId\n"
-    )
+    (app_copy / "app/api/path_types.py").write_text("from app.models.schema.types import PathDatabaseId as PathId\n")
     route(app_copy, "PathId", "PathId", "from app.api.path_types import PathId")
-    source = (
-        (app_copy / ROUTES)
-        .read_text()
-        .replace("async def example(project_id:", "async def example(*, project_id:")
-    )
+    source = (app_copy / ROUTES).read_text().replace("async def example(project_id:", "async def example(*, project_id:")
     (app_copy / ROUTES).write_text(source)
     assert findings(app_copy) == []
     (app_copy / "app/api/path_types.py").write_text("PathId = int\n")
@@ -213,9 +193,7 @@ def test_git_alias_changes_affect_unchanged_routes_and_resolve_findings(app_copy
 
 def test_rule_is_available_to_project_policy(app_copy):
     route(app_copy, "int", "int")
-    (app_copy / "pyproject.toml").write_text(
-        '[tool.flowcheck]\nignore = ["FF-R5-005"]\n'
-    )
+    (app_copy / "pyproject.toml").write_text('[tool.flowcheck]\nignore = ["FF-R5-005"]\n')
     result, _ = report(app_copy, "check", "HEAD", [])
     assert not [d for d in result["diagnostics"] if d["rule"] == RULE]
 

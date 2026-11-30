@@ -58,14 +58,10 @@ class Policy:
     paths: tuple[Override, ...] = ()
 
     def ignores(self, finding: Diagnostic) -> bool:
-        return finding.rule in self.ignore or any(
-            finding.rule in item.ignore for item in self.covering(finding.path)
-        )
+        return finding.rule in self.ignore or any(finding.rule in item.ignore for item in self.covering(finding.path))
 
     def downgrades(self, finding: Diagnostic) -> bool:
-        return finding.rule in self.warn or any(
-            finding.rule in item.warn for item in self.covering(finding.path)
-        )
+        return finding.rule in self.warn or any(finding.rule in item.warn for item in self.covering(finding.path))
 
     def covering(self, path: str) -> list[Override]:
         return [item for item in self.paths if a.matches(path, item.match)]
@@ -101,25 +97,17 @@ def load(root: Path) -> Policy:
     settings = tomllib.loads(pyproject.read_text()).get("tool", {}).get("flowcheck")
     if settings is None:
         return Policy()
-    if unexpected := settings.keys() - {"ignore", "warn", "paths"}:
-        raise ValueError(
-            f"[tool.flowcheck]: unknown keys {sorted(unexpected)}; expected ignore, warn, paths"
-        )
+    if unexpected := settings.keys() - {"ignore", "warn", "paths", "hotspots"}:
+        raise ValueError(f"[tool.flowcheck]: unknown keys {sorted(unexpected)}; expected ignore, warn, paths, hotspots")
     overrides = []
     for index, item in enumerate(settings.get("paths", [])):
         where = f"[[tool.flowcheck.paths]] #{index + 1}"
         if not isinstance(item, dict):
             raise ValueError(f"{where} must be a table")
         if unexpected := item.keys() - {"match", "ignore", "warn"}:
-            raise ValueError(
-                f"{where}: unknown keys {sorted(unexpected)}; expected match, ignore, warn"
-            )
+            raise ValueError(f"{where}: unknown keys {sorted(unexpected)}; expected match, ignore, warn")
         match = item.get("match")
-        if (
-            not match
-            or not isinstance(match, list)
-            or not all(isinstance(p, str) for p in match)
-        ):
+        if not match or not isinstance(match, list) or not all(isinstance(p, str) for p in match):
             raise ValueError(f"{where}.match must be a non-empty list of path patterns")
         overrides.append(Override(tuple(match), **rule_lists(item, where)))
     return Policy(**rule_lists(settings, "[tool.flowcheck]"), paths=tuple(overrides))
@@ -173,15 +161,9 @@ def diagnostic(item: Suppression, rule, message=None, suggestion=None):
     )
 
 
-def apply(
-    project, findings: list[Diagnostic], policy: Policy, selected: list[str]
-) -> tuple[list[Diagnostic], list[Diagnostic]]:
+def apply(project, findings: list[Diagnostic], policy: Policy, selected: list[str]) -> tuple[list[Diagnostic], list[Diagnostic]]:
     """Split findings into those reported and those suppressed inline."""
-    findings = [
-        replace(f, severity="warning") if policy.downgrades(f) else f
-        for f in findings
-        if not policy.ignores(f)
-    ]
+    findings = [replace(f, severity="warning") if policy.downgrades(f) else f for f in findings if not policy.ignores(f)]
     # A provider suppression is only stale when that provider actually ran.
     active = tuple(f"{name}/" for name in selected)
     by_site: dict[tuple[str, int], list[Suppression]] = {}
@@ -205,11 +187,7 @@ def apply(
                 by_site.setdefault((item.path, item.line), []).append(item)
     for finding in findings:
         match = next(
-            (
-                item
-                for item in by_site.get((finding.path, finding.line), ())
-                if finding.rule in item.rules
-            ),
+            (item for item in by_site.get((finding.path, finding.line), ()) if finding.rule in item.rules),
             None,
         )
         if match is None:
@@ -220,12 +198,7 @@ def apply(
     for items in by_site.values():
         for item in items:
             stale = [
-                rule
-                for rule in item.rules
-                if (item, rule) not in used
-                and (
-                    registry.rules()[rule].kind != "provider" or rule.startswith(active)
-                )
+                rule for rule in item.rules if (item, rule) not in used and (registry.rules()[rule].kind != "provider" or rule.startswith(active))
             ]
             if stale:
                 notes.append(

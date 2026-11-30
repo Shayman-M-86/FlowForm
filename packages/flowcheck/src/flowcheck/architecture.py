@@ -47,9 +47,7 @@ READ_PREFIXES = ("get_", "fetch_", "find_", "load_")
 # Repository functions treated as reads by the semantic model.
 REPOSITORY_READ_VERBS = frozenset({"get", "find", "fetch", "load"})
 # Call names treated as reads by the straight-line structural fallback.
-STRUCTURAL_READ_NAMES = frozenset(
-    {"get", "get_grant", "fetch", "find", "load", "select", "scalar", "scalars"}
-)
+STRUCTURAL_READ_NAMES = frozenset({"get", "get_grant", "fetch", "find", "load", "select", "scalar", "scalars"})
 # Free functions in these packages are analysed as context-free roots.
 UNBOUND_ROOT_PACKAGES = (f"{FEATURES}.", f"{CAPABILITIES}.", f"{WORKERS}.")
 # Modules a tool executes directly, outside the application (FF-R8-001 roots).
@@ -81,9 +79,7 @@ PERMISSION_MODULES = (
     "app.api.guards.permissions.",
     "app.api.extensions.authorization.",
 )
-PERMISSION_OPERATIONS = frozenset(
-    {"get_grant", "read", "verify_permissions", "__call__"}
-)
+PERMISSION_OPERATIONS = frozenset({"get_grant", "read", "verify_permissions", "__call__"})
 
 # Classification -------------------------------------------------------------------
 
@@ -155,9 +151,7 @@ def matches(path: str, patterns, values: dict[str, str] | None = None) -> bool:
     bound = [bind(p, values or {}) for p in patterns]
     include = [p for p in bound if not p.startswith("!")]
     exclude = [p[1:] for p in bound if p.startswith("!")]
-    return (
-        not include or any(capture(path, p) is not None for p in include)
-    ) and not any(capture(path, p) is not None for p in exclude)
+    return (not include or any(capture(path, p) is not None for p in include)) and not any(capture(path, p) is not None for p in exclude)
 
 
 def role(path: str) -> str:
@@ -211,11 +205,7 @@ def is_feature_business(module: str) -> bool:
 
 def is_runtime_business(module: str) -> bool:
     """Code that runs per request or job and must receive shared dependencies."""
-    return (
-        is_feature_business(module)
-        or below(module, WORKERS)
-        or below(module, CAPABILITIES)
-    )
+    return is_feature_business(module) or below(module, WORKERS) or below(module, CAPABILITIES)
 
 
 def is_repository_module(module: str) -> bool:
@@ -224,16 +214,12 @@ def is_repository_module(module: str) -> bool:
 
 def is_repository_symbol(symbol: str) -> bool:
     """A function defined in an application repository module."""
-    return symbol.startswith(APP + ".") and any(
-        part in REPOSITORY_PARTS for part in symbol.split(".")[:-1]
-    )
+    return symbol.startswith(APP + ".") and any(part in REPOSITORY_PARTS for part in symbol.split(".")[:-1])
 
 
 def is_repository_read(symbol: str) -> bool:
     leaf = symbol.rsplit(".", 1)[-1]
-    return (
-        leaf in REPOSITORY_READ_VERBS or leaf.startswith(READ_PREFIXES)
-    ) and "or_create" not in leaf
+    return (leaf in REPOSITORY_READ_VERBS or leaf.startswith(READ_PREFIXES)) and "or_create" not in leaf
 
 
 def is_integration(symbol: str) -> bool:
@@ -241,10 +227,7 @@ def is_integration(symbol: str) -> bool:
 
 
 def is_permission_operation(symbol: str) -> bool:
-    return (
-        symbol.startswith(PERMISSION_MODULES)
-        and symbol.rsplit(".", 1)[-1] in PERMISSION_OPERATIONS
-    )
+    return symbol.startswith(PERMISSION_MODULES) and symbol.rsplit(".", 1)[-1] in PERMISSION_OPERATIONS
 
 
 class Architecture:
@@ -266,6 +249,5 @@ class Architecture:
             for name, calls in project.calls.items()
             if below(name, CORE)
             for call in calls
-            if (target := project.resolve(call.func)) in project.classes
-            and not project.is_value_type(target)
+            if (target := project.resolve(call.func)) in project.classes and not project.is_value_type(target)
         )

@@ -14,14 +14,10 @@ from test_flowcheck import app_copy as app_copy  # noqa: E402
 
 def evaluate(root, **spec):
     project = Project(root)
-    found = constraints.evaluate(
-        Constraint(**spec), project, constraints.edges(project)
-    )
+    found = constraints.evaluate(Constraint(**spec), project, constraints.edges(project))
     return [
         (
-            project.paths[project.module_of.get(h.location.path, "")]
-            if h.location
-            else project.paths[h.node.root().name],
+            project.paths[project.module_of.get(h.location.path, "")] if h.location else project.paths[h.node.root().name],
             h.evidence,
         )
         for h in found
@@ -33,26 +29,14 @@ def files(found):
 
 
 def test_patterns_capture_and_bind():
-    assert a.capture(
-        "app/features/surveys/schemas.py", "app/features/{feature}/schemas.py"
-    ) == {"feature": "surveys"}
+    assert a.capture("app/features/surveys/schemas.py", "app/features/{feature}/schemas.py") == {"feature": "surveys"}
     assert a.capture("app/features/a/b/routes.py", "app/features/*/routes.py") is None
-    assert a.matches("app/b.py", ["app/**/b.py"]) and a.matches(
-        "app/x/y/b.py", ["app/**/b.py"]
-    )
-    assert a.matches(
-        "app/features/x/service.py", ["app/features/**", "!app/features/*/routes.py"]
-    )
-    assert not a.matches(
-        "app/features/x/routes.py", ["app/features/**", "!app/features/*/routes.py"]
-    )
+    assert a.matches("app/b.py", ["app/**/b.py"]) and a.matches("app/x/y/b.py", ["app/**/b.py"])
+    assert a.matches("app/features/x/service.py", ["app/features/**", "!app/features/*/routes.py"])
+    assert not a.matches("app/features/x/routes.py", ["app/features/**", "!app/features/*/routes.py"])
     values = {"feature": "surveys"}
-    assert a.matches(
-        "app/features/surveys/service.py", ["app/features/{feature}/**"], values
-    )
-    assert not a.matches(
-        "app/features/health/service.py", ["app/features/{feature}/**"], values
-    )
+    assert a.matches("app/features/surveys/service.py", ["app/features/{feature}/**"], values)
+    assert not a.matches("app/features/health/service.py", ["app/features/{feature}/**"], values)
 
 
 def test_consumer_counts_per_group(app_copy):
@@ -60,9 +44,7 @@ def test_consumer_counts_per_group(app_copy):
     existing = files(evaluate(app_copy, **spec, max_consumers=0))
     assert existing  # health's own modules import its schemas
     for module in ("app/api/errors.py", "app/core/errors.py"):
-        append(
-            app_copy, module, "from app.features.health.schemas import HealthStatus\n"
-        )
+        append(app_copy, module, "from app.features.health.schemas import HealthStatus\n")
     limit = len(existing) + 1
     found = evaluate(app_copy, **spec, max_consumers=limit)
     assert len(found) == 1  # only the consumer beyond the limit
@@ -81,9 +63,7 @@ def test_consumer_counts_per_group(app_copy):
 
 
 def test_forbidden_consumers_and_allowed_dependencies(app_copy):
-    found = evaluate(
-        app_copy, target=("app/models/**",), forbidden_consumers=("app/api/**",)
-    )
+    found = evaluate(app_copy, target=("app/models/**",), forbidden_consumers=("app/api/**",))
     assert found and all(path.startswith("app/api/") for path in files(found))
     narrow = evaluate(
         app_copy,
@@ -111,26 +91,17 @@ def test_transitive_dependencies_follow_import_chains(app_copy):
         forbidden_dependencies=("app/database/**",),
     )
     assert evaluate(app_copy, **spec) == []  # no direct import
-    append(
-        app_copy, "app/features/surveys/schemas.py", "from app.database import config\n"
-    )
+    append(app_copy, "app/features/surveys/schemas.py", "from app.database import config\n")
     chained = evaluate(app_copy, **spec, transitive=True)
     assert chained and "app/features/surveys/schemas.py" in chained[0][1][1]
 
 
 def test_exclude_and_type_checking(app_copy):
-    (app_copy / "app/models/probe.py").write_text(
-        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.api import errors\n"
-    )
+    (app_copy / "app/models/probe.py").write_text("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.api import errors\n")
     spec = dict(target=("app/models/**",), forbidden_dependencies=("app/api/**",))
     assert evaluate(app_copy, **spec) == []  # type-only imports never execute
-    assert files(evaluate(app_copy, **spec, type_checking=True)) == [
-        "app/models/probe.py"
-    ]
-    assert (
-        evaluate(app_copy, **spec, type_checking=True, exclude=("app/models/probe.py",))
-        == []
-    )
+    assert files(evaluate(app_copy, **spec, type_checking=True)) == ["app/models/probe.py"]
+    assert evaluate(app_copy, **spec, type_checking=True, exclude=("app/models/probe.py",)) == []
 
 
 @pytest.mark.parametrize(
@@ -197,9 +168,7 @@ def test_exclude_and_type_checking(app_copy):
                 "detection": "d",
                 "message": "m",
                 "suggestion": "s",
-                "constraint": [
-                    {"target": ["app/features/{f}/**"], "require_roles": ["routes"]}
-                ],
+                "constraint": [{"target": ["app/features/{f}/**"], "require_roles": ["routes"]}],
             },
             "needs group_by",
         ),

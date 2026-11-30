@@ -92,9 +92,7 @@ def metrics(project, graph: nx.DiGraph, paths: set[str]) -> dict[str, int]:
         "import_distance_total": sum(item.distance for item in scoped),
         "import_distance_max": max((item.distance for item in scoped), default=0),
         "cross_domain_imports": sum(item.cross_domain for item in scoped),
-        "composition_distance_max": max(
-            (distances[path][0] for path in paths if path in distances), default=0
-        ),
+        "composition_distance_max": max((distances[path][0] for path in paths if path in distances), default=0),
     }
 
 
@@ -115,16 +113,11 @@ def report(project, graph: nx.DiGraph) -> dict:
         consumers.setdefault(item.imported, set()).add(item.importer)
     return {
         "metrics": metrics(project, graph, set(project.paths.values())),
-        "imports": [
-            asdict(item)
-            for item in sorted(found, key=lambda i: (-i.distance, i.importer))
-        ],
+        "imports": [asdict(item) for item in sorted(found, key=lambda i: (-i.distance, i.importer))],
         "domains": dict(sorted(domains.items())),
         "composition": {
             path: {"distance": length, "chain": chain}
-            for path, (length, chain) in sorted(
-                composition(project, graph).items(), key=lambda item: -item[1][0]
-            )
+            for path, (length, chain) in sorted(composition(project, graph).items(), key=lambda item: -item[1][0])
         },
         "consumers": {path: sorted(users) for path, users in sorted(consumers.items())},
     }

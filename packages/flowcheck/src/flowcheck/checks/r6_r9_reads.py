@@ -55,19 +55,13 @@ class StraightLine:
 
 
 def is_read(project, call) -> bool:
-    name = (
-        getattr(call.func, "attrname", "") or project.resolve(call.func).split(".")[-1]
-    )
-    return project.operation(call) == "database" and (
-        name in a.STRUCTURAL_READ_NAMES or name.startswith(a.READ_PREFIXES)
-    )
+    name = getattr(call.func, "attrname", "") or project.resolve(call.func).split(".")[-1]
+    return project.operation(call) == "database" and (name in a.STRUCTURAL_READ_NAMES or name.startswith(a.READ_PREFIXES))
 
 
 def simple_read(call) -> bool:
     # Repeating a nested call or a mutable expression is not equivalent work.
-    return all(
-        isinstance(arg, (nodes.Name, nodes.Const)) for arg in call_arguments(call)
-    )
+    return all(isinstance(arg, (nodes.Name, nodes.Const)) for arg in call_arguments(call))
 
 
 def missing_result_guard(statement, read_results) -> bool:
@@ -112,11 +106,7 @@ def scan(project, function) -> StraightLine:
             if call is not None and is_read(project, call) and simple_read(call):
                 key = call.as_string()
                 arguments = {item.name for item in call.nodes_of_class(nodes.Name)}
-                assigned = {
-                    target.name
-                    for target in getattr(statement, "targets", ())
-                    if isinstance(target, nodes.AssignName)
-                }
+                assigned = {target.name for target in getattr(statement, "targets", ()) if isinstance(target, nodes.AssignName)}
                 if key in reads:
                     found.repeats.append((call, reads[key]))
                 # Assigning a call's own input changes the next read's key.
@@ -126,19 +116,13 @@ def scan(project, function) -> StraightLine:
                     reads = {
                         key: previous
                         for key, previous in reads.items()
-                        if not any(
-                            item.name in assigned
-                            for item in previous.nodes_of_class(nodes.Name)
-                        )
+                        if not any(item.name in assigned for item in previous.nodes_of_class(nodes.Name))
                     }
                 read_results.update(assigned)
                 # Consolidation needs equivalent stable inputs and no
                 # dependency on previous query results.
                 signature = tuple(arg.as_string() for arg in call.args)
-                if (
-                    sequence
-                    and tuple(arg.as_string() for arg in sequence[0].args) != signature
-                ):
+                if sequence and tuple(arg.as_string() for arg in sequence[0].args) != signature:
                     finish_sequence()
                 if all(previous.as_string() != key for previous in sequence):
                     sequence.append(call)
@@ -160,9 +144,7 @@ def scan(project, function) -> StraightLine:
 
 
 def straight_line(ctx, function: FunctionSite) -> StraightLine:
-    return ctx.memo(
-        ("straight_line", function.name), lambda: scan(ctx.project, function.node)
-    )
+    return ctx.memo(("straight_line", function.name), lambda: scan(ctx.project, function.node))
 
 
 @REPEATED_READ.check(FunctionSite, fallback=True)

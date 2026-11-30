@@ -1,5 +1,7 @@
 """The request-failure pipeline (failures.py) and behaviour complexity (behaviour.py)."""
 
+from types import SimpleNamespace
+
 import pytest
 from astroid import extract_node
 
@@ -8,8 +10,9 @@ pytest.importorskip("flowcheck")
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
+from flowcheck.hotspots import LIMITS, grade, settings  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
-from flowcheck.structure import profile  # noqa: E402
+from flowcheck.structure import profile, region  # noqa: E402
 from test_flowcheck import REPOSITORY  # noqa: E402
 
 ERRORS = "app.api.errors"
@@ -32,9 +35,7 @@ def test_registrations_are_traced_through_builders(pipeline):
 
 
 def test_each_participant_knows_where_the_exception_is(pipeline):
-    exception = {
-        p.function: [e.kind for e in p.exception] for p in pipeline.participants
-    }
+    exception = {p.function: [e.kind for e in p.exception] for p in pipeline.participants}
     assert exception[f"{ERRORS}.application_error"] == ["parameter"]
     assert exception[f"{ERRORS}.log_exception"] == ["call"]  # sys.exception()
 
@@ -65,15 +66,14 @@ def test_complexity_scores_behaviours_and_functions():
 def test_structural_profile_of_the_database_probe():
     project = Project(REPOSITORY)
     try:
-        shape = profile(
-            project.functions["app.features.health.service.check_databases"]
-        )
+        shape = profile(project.functions["app.features.health.service.check_databases"])
     finally:
         project.close()
     assert shape.densest == ("loop", "try", "context", "async context")
     assert (shape.depth, shape.path_kinds, shape.contexts) == (4, 4, 3)
     assert shape.exceptions == 3  # try, handler, raise ... from
     assert shape.suspensions == 2  # async with, await
+    assert shape.entropy == 2.0  # four different mechanisms on one path
 
 
 def test_elif_chains_and_nested_ifs_are_one_mechanism():
@@ -94,3 +94,78 @@ def test_elif_chains_and_nested_ifs_are_one_mechanism():
         1,
         0,
     )
+    assert shape.entropy == 0.0
+
+
+def test_region_finds_where_complexity_concentrates():
+    function = extract_node("""
+    async def probe(items, sessions, lock):
+        total = 0
+        names = []
+        for item in items:
+            names.append(item)
+        total = len(names)
+        for session in sessions:
+            try:
+                with lock:
+                    async with session.begin():
+                        await session.execute(getattr(session, "query"))
+            except OSError as error:
+                raise RuntimeError() from error
+        summary = str(total)
+        label = summary.upper()
+        return label
+    """)
+    found = region(function)
+    # Inside the stacked loop (lines 8-14), not among the plain statements.
+    assert 8 <= found.start <= found.end <= 14
+    assert 0 < found.share < 1
+    assert region(extract_node("def tiny():\n    return 1")) is None
+
+
+def test_grading_marks_over_and_near_limits():
+    graded = grade({"a": 10, "b": 8, "c": 1}, {"a": 10, "b": 10, "c": 10})
+    assert graded == {"over": ["a"], "near": ["b"], "load": 1.9}
+
+
+def test_hotspot_limits_can_be_configured(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[tool.flowcheck.hotspots]\ncategories = 2\nfunctions = { cognitive = 4 }\n")
+    limits, categories = settings(SimpleNamespace(root=tmp_path))
+    assert categories == 2
+    assert limits["functions"]["cognitive"] == 4
+    assert limits["functions"]["lines"] == LIMITS["functions"]["lines"]
+    assert limits["files"] == LIMITS["files"]
+
+
+def test_hotspots_command_combines_every_measurement():
+    result, code = report(REPOSITORY, "hotspots", "HEAD", [])
+    assert code == 0
+    functions = {row["name"]: row for row in result["functions"]}
+    root = functions["app.core.app.create_app"]
+    assert {"reach", "fan_out"} <= set(root["over"])
+    probe = functions["app.features.health.service.check_databases"]
+    assert "shape" in probe["over"]
+    assert (probe["region"]["start"], probe["region"]["end"]) == (15, 24)
+    assert set(probe["metrics"]) == set(result["limits"]["functions"])
+    files = {row["name"]: row for row in result["files"]}
+    assert files["app/models/schema/types.py"]["metrics"]["consumers"] >= 10
+    loads = [(len(row["over"]), row["load"]) for row in result["functions"]]
+    assert loads == sorted(loads, reverse=True)
+
+
+def test_unknown_hotspot_settings_are_rejected(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[tool.flowcheck.hotspots]\nfunctions = { cognitiv = 4 }\n")
+    with pytest.raises(ValueError, match="cognitiv"):
+        settings(SimpleNamespace(root=tmp_path))
+
+
+def test_hotspot_explanations_say_what_a_measurement_is_made_of():
+    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    functions = {row["name"]: row for row in result["functions"]}
+    grant = functions["app.api.guards.permissions.repository.get_grant"]
+    # Inputs stop at the function: callers' arguments and column declarations are not counted.
+    assert grant["metrics"]["inputs"] < 30
+    text = grant["explanations"]["inputs"]
+    assert "4 parameters (auth0_user_id, project_id, session, survey_id)" in text
+    assert "ProjectMembership.{id, project_id, role_id, status}" in text
+    assert "Coordinator.__init__" in functions["app.core.app.create_app"]["explanations"]["fan_out"]

@@ -39,9 +39,7 @@ def call_partial(call, facts):
         fields.get("arg0", UNKNOWN),
         call.args,
         {
-            **{
-                key: value for key, value in fields.items() if not key.startswith("arg")
-            },
+            **{key: value for key, value in fields.items() if not key.startswith("arg")},
             **call.kwargs,
         },
         call.node,
@@ -142,9 +140,7 @@ def provide(call):
         "provider",
         lifetime="application",
         fields={
-            "target": call.args[0]
-            if call.args
-            else call.kwargs.get("dependency", UNKNOWN),
+            "target": call.args[0] if call.args else call.kwargs.get("dependency", UNKNOWN),
             "use_cache": call.kwargs.get(
                 "use_cache",
                 call.args[1] if len(call.args) > 1 else call.e.constant(False),

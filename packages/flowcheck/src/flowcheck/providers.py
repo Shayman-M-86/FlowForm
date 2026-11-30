@@ -123,14 +123,9 @@ for provider, codes in ALLOWLIST.items():
 
 
 def run_json(command: list[str], root: Path, allowed=(0, 1)) -> Any:
-    completed = subprocess.run(
-        command, cwd=root, capture_output=True, text=True, timeout=180
-    )
+    completed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=180)
     if completed.returncode not in allowed:
-        raise ValueError(
-            f"Provider failed ({command[2]}): "
-            f"{completed.stderr.strip() or completed.stdout.strip()}"
-        )
+        raise ValueError(f"Provider failed ({command[2]}): {completed.stderr.strip() or completed.stdout.strip()}")
     try:
         return json.loads(completed.stdout)
     except json.JSONDecodeError as exc:
@@ -157,9 +152,7 @@ def diagnostic(
     function = min(
         (
             function
-            for function in project.modules[module].nodes_of_class(
-                (nodes.FunctionDef, nodes.AsyncFunctionDef)
-            )
+            for function in project.modules[module].nodes_of_class((nodes.FunctionDef, nodes.AsyncFunctionDef))
             if span(function)[0] <= line <= span(function)[1]
         ),
         key=lambda function: span(function)[1] - span(function)[0],
@@ -256,10 +249,7 @@ def pyrefly_configuration(project: Project) -> str:
             f"project-includes = {json.dumps([str(project.root / 'app')])}",
             pyrefly_environment(project),
             "[errors]",
-            *(
-                f"{json.dumps(kind)} = {json.dumps(level)}"
-                for kind, level in errors.items()
-            ),
+            *(f"{json.dumps(kind)} = {json.dumps(level)}" for kind, level in errors.items()),
             "",
         ]
     )
@@ -293,9 +283,7 @@ def parse_pyrefly(project: Project, result) -> list[Diagnostic]:
         path = relative(project, item["path"])
         if rule is None or path is None:
             continue
-        finding = diagnostic(
-            project, rule, path, item["line"], item["column"], item["description"]
-        )
+        finding = diagnostic(project, rule, path, item["line"], item["column"], item["description"])
         if finding:
             findings.append(finding)
     return findings
@@ -328,9 +316,7 @@ def pyright_configuration(project: Project) -> dict[str, Any]:
     # A config located in /tmp needs absolute project-relative paths.
     for key in ("include", "exclude", "ignore", "extraPaths", "strict"):
         if key in configuration:
-            configuration[key] = [
-                str(project.root / item) for item in configuration[key]
-            ]
+            configuration[key] = [str(project.root / item) for item in configuration[key]]
     if "extends" in configuration:
         configuration["extends"] = str(project.root / configuration["extends"])
     if "venvPath" in configuration:
@@ -338,9 +324,7 @@ def pyright_configuration(project: Project) -> dict[str, Any]:
     for environment in configuration.get("executionEnvironments", []):
         environment["root"] = str(project.root / environment["root"])
         if "extraPaths" in environment:
-            environment["extraPaths"] = [
-                str(project.root / item) for item in environment["extraPaths"]
-            ]
+            environment["extraPaths"] = [str(project.root / item) for item in environment["extraPaths"]]
     return configuration
 
 
@@ -367,9 +351,7 @@ def run_pyright(project: Project):
 
 def parse_pyright(project: Project, result) -> list[Diagnostic]:
     if not result["summary"]["filesAnalyzed"]:
-        raise ValueError(
-            "Pyright analysed no files; refusing to report a clean result."
-        )
+        raise ValueError("Pyright analysed no files; refusing to report a clean result.")
     allowed = registry.provider_rules("pyright")
     findings = []
     for item in result["generalDiagnostics"]:
@@ -393,9 +375,7 @@ def parse_pyright(project: Project, result) -> list[Diagnostic]:
 
 # Running a provider only spawns a subprocess, so runs may overlap; parsing
 # touches Astroid trees and stays on the calling thread.
-PROVIDERS: dict[
-    str, tuple[Callable[[Project], Any], Callable[..., list[Diagnostic]]]
-] = {
+PROVIDERS: dict[str, tuple[Callable[[Project], Any], Callable[..., list[Diagnostic]]]] = {
     "ruff": (run_ruff, parse_ruff),
     "pyrefly": (run_pyrefly, parse_pyrefly),
     "pyright": (run_pyright, parse_pyright),
@@ -407,20 +387,11 @@ def collect(name: str, project: Project) -> list[Diagnostic]:
     return parse(project, run(project))
 
 
-def metrics(
-    project: Project, findings: list[Diagnostic], paths: set[str]
-) -> dict[str, int]:
+def metrics(project: Project, findings: list[Diagnostic], paths: set[str]) -> dict[str, int]:
     """Cognitive complexity, the registry's root-cause counts and import locality."""
     scoped = [d for d in findings if d.path in paths]
     return {
         **locality.metrics(project, runtime_imports(project), paths),
-        "cognitive_complexity": sum(
-            code_complexity(project.sources[module]).complexity
-            for module, path in project.paths.items()
-            if path in paths
-        ),
-        **{
-            name: sum(d.root_cause in causes for d in scoped)
-            for name, causes in METRICS.items()
-        },
+        "cognitive_complexity": sum(code_complexity(project.sources[module]).complexity for module, path in project.paths.items() if path in paths),
+        **{name: sum(d.root_cause in causes for d in scoped) for name, causes in METRICS.items()},
     }

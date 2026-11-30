@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import weakref
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -33,6 +34,7 @@ from urllib.parse import unquote, urlparse
 from astroid import nodes
 
 from flowcheck.settings import pyrefly_environment
+from flowcheck.timing import timed
 
 if TYPE_CHECKING:
     from flowcheck.project import Project
@@ -73,13 +75,7 @@ class InferredType:
 
     def symbols(self) -> frozenset[str]:
         """Qualified class names of the instances this may be, ``None`` excluded."""
-        return frozenset(
-            member.name
-            for member in self.members()
-            if member.kind == "class"
-            and member.instance
-            and member.name not in NONE_TYPES
-        )
+        return frozenset(member.name for member in self.members() if member.kind == "class" and member.instance and member.name not in NONE_TYPES)
 
 
 class TypeServer:
@@ -114,9 +110,10 @@ class TypeServer:
         builds its semantic model, instead of the first queries waiting.
         """
         if self._process is None and self._starting is None:
-            self._starting = threading.Thread(target=self._launch_safely, daemon=True)
+            self._starting = threading.Thread(target=copy_context().run, args=(self._launch_safely,), daemon=True)
             self._starting.start()
 
+    @timed("types.close")
     def close(self) -> None:
         """Stop the server; a later query starts a fresh one."""
         self._join()
@@ -127,6 +124,7 @@ class TypeServer:
 
     # Protocol ------------------------------------------------------------------
 
+    @timed("types.query")
     def _query(self, node) -> InferredType | None:
         location = self._location(node)
         if location is None:
@@ -179,6 +177,7 @@ class TypeServer:
             self._starting.join()
             self._starting = None
 
+    @timed("types.start")
     def _launch_safely(self) -> None:
         try:
             self._launch()
@@ -223,10 +222,7 @@ class TypeServer:
         self._send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
         version = self._result("typeServer/getSupportedProtocolVersion")
         if not str(version).startswith(SUPPORTED_PROTOCOL):
-            raise ValueError(
-                f"Type server speaks TSP {version}; flowcheck supports "
-                f"{SUPPORTED_PROTOCOL}x. Update flowcheck's type server client."
-            )
+            raise ValueError(f"Type server speaks TSP {version}; flowcheck supports {SUPPORTED_PROTOCOL}x. Update flowcheck's type server client.")
         # Opening every file lets the server check them together (about 4x
         # faster than on demand) and pins its view to the sources flowcheck
         # parsed, rather than whatever is on disk later.
@@ -296,11 +292,7 @@ class TypeServer:
 
     def _receive(self) -> dict:
         header = self._read_until(b"\r\n\r\n")
-        length = next(
-            int(line.split(b":", 1)[1])
-            for line in header.split(b"\r\n")
-            if line.lower().startswith(b"content-length:")
-        )
+        length = next(int(line.split(b":", 1)[1]) for line in header.split(b"\r\n") if line.lower().startswith(b"content-length:"))
         while len(self._buffer) < length:
             self._fill()
         body, self._buffer = self._buffer[:length], self._buffer[length:]
@@ -342,9 +334,7 @@ class TypeServer:
         parsed = InferredType(
             kind=kind,
             name=name,
-            args=tuple(
-                item for item in (self._parse(m, seen) for m in members or ()) if item
-            ),
+            args=tuple(item for item in (self._parse(m, seen) for m in members or ()) if item),
             instance=bool(data.get("flags", 0) & INSTANCE),
             literal=data.get("literalValue"),
         )
@@ -361,11 +351,7 @@ class TypeServer:
             return declaration["name"]
         path = file_path(uri)
         module = next(
-            (
-                module_name(path.relative_to(root))
-                for root in self._search
-                if path.is_relative_to(root)
-            ),
+            (module_name(path.relative_to(root)) for root in self._search if path.is_relative_to(root)),
             "",
         )
         return f"{module}.{declaration['name']}" if module else declaration["name"]

@@ -85,20 +85,13 @@ def load(declared: dict[str, Any]) -> list[DeclaredRule]:
         where = f"{a.ARCHITECTURE_FILE}: rule #{index + 1}"
         if unknown := item.keys() - set(RULE_KEYS):
             raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
-        missing = [
-            key
-            for key in ("id", "severity", "detection", "message", "suggestion")
-            if key not in item
-        ]
+        missing = [key for key in ("id", "severity", "detection", "message", "suggestion") if key not in item]
         if missing:
             raise ValueError(f"{where}: missing {missing}")
         where = f"{a.ARCHITECTURE_FILE}: {item['id']}"
         if item["severity"] not in {"error", "warning"}:
             raise ValueError(f"{where}: severity must be error or warning")
-        constraints = tuple(
-            constraint(entry, f"{where} constraint #{n + 1}", roles)
-            for n, entry in enumerate(item.get("constraint", []))
-        )
+        constraints = tuple(constraint(entry, f"{where} constraint #{n + 1}", roles) for n, entry in enumerate(item.get("constraint", [])))
         if not constraints:
             raise ValueError(f"{where}: needs at least one [[rule.constraint]]")
         rules.append(
@@ -125,16 +118,12 @@ def constraint(entry: dict[str, Any], where: str, roles: set[str]) -> Constraint
     for key in (*PATTERN_KEYS, *ROLE_KEYS):
         if key in entry:
             value = entry[key]
-            if not isinstance(value, list) or not all(
-                isinstance(v, str) for v in value
-            ):
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{where}: {key} must be a list of strings")
             values[key] = tuple(value)
     for key in ROLE_KEYS:
         if unknown_roles := set(values.get(key, ())) - roles:
-            raise ValueError(
-                f"{where}: {key} names unknown roles {sorted(unknown_roles)}"
-            )
+            raise ValueError(f"{where}: {key} names unknown roles {sorted(unknown_roles)}")
     for key in FLAG_KEYS:
         if key in entry:
             if not isinstance(entry[key], bool):
@@ -151,9 +140,7 @@ def constraint(entry: dict[str, Any], where: str, roles: set[str]) -> Constraint
     result = Constraint(**values)
     captured = {name for p in result.target for name in a.compile_pattern(p).groupindex}
     if result.group_by and result.group_by not in captured:
-        raise ValueError(
-            f"{where}: group_by {result.group_by!r} is not captured by target"
-        )
+        raise ValueError(f"{where}: group_by {result.group_by!r} is not captured by target")
     if result.require_roles and not result.group_by:
         raise ValueError(f"{where}: require_roles needs group_by")
     return result
@@ -233,15 +220,8 @@ def evaluate(rule: Constraint, project, all_edges: list[Edge]) -> list[Hit]:
     return found
 
 
-def consumer_hits(
-    rule: Constraint, selection: Selection, live: list[Edge], project
-) -> list[Hit]:
-    restricted = (
-        rule.allowed_consumers is not None
-        or rule.forbidden_consumers
-        or rule.min_consumers is not None
-        or rule.max_consumers is not None
-    )
+def consumer_hits(rule: Constraint, selection: Selection, live: list[Edge], project) -> list[Hit]:
+    restricted = rule.allowed_consumers is not None or rule.forbidden_consumers or rule.min_consumers is not None or rule.max_consumers is not None
     if not restricted:
         return []
     found = []
@@ -256,14 +236,8 @@ def consumer_hits(
         consumers[group].setdefault(edge.importer, edge)
         allowed = rule.allowed_consumers
         if allowed is not None and not a.matches(edge.importer, allowed, values):
-            found.append(
-                import_hit(
-                    edge, f"Allowed consumers: {', '.join(bound(allowed, values))}"
-                )
-            )
-        elif rule.forbidden_consumers and a.matches(
-            edge.importer, rule.forbidden_consumers, values
-        ):
+            found.append(import_hit(edge, f"Allowed consumers: {', '.join(bound(allowed, values))}"))
+        elif rule.forbidden_consumers and a.matches(edge.importer, rule.forbidden_consumers, values):
             found.append(
                 import_hit(
                     edge,
@@ -291,9 +265,7 @@ def consumer_hits(
     return found
 
 
-def dependency_hits(
-    rule: Constraint, selection: Selection, live: list[Edge], project
-) -> list[Hit]:
+def dependency_hits(rule: Constraint, selection: Selection, live: list[Edge], project) -> list[Hit]:
     if rule.allowed_dependencies is None and not rule.forbidden_dependencies:
         return []
     found = []
@@ -313,16 +285,8 @@ def dependency_hits(
             )
             continue
         allowed = rule.allowed_dependencies
-        if (
-            allowed is not None
-            and not edge.external
-            and not a.matches(edge.imported, allowed, values)
-        ):
-            found.append(
-                import_hit(
-                    edge, f"Allowed dependencies: {', '.join(bound(allowed, values))}"
-                )
-            )
+        if allowed is not None and not edge.external and not a.matches(edge.imported, allowed, values):
+            found.append(import_hit(edge, f"Allowed dependencies: {', '.join(bound(allowed, values))}"))
             continue
         if rule.transitive and not edge.external and edge.imported in internal:
             for reached in sorted(nx.descendants(internal, edge.imported)):
@@ -331,8 +295,7 @@ def dependency_hits(
                     found.append(
                         import_hit(
                             edge,
-                            "Reaches a forbidden dependency through: "
-                            + " -> ".join([edge.importer, *chain]),
+                            "Reaches a forbidden dependency through: " + " -> ".join([edge.importer, *chain]),
                         )
                     )
                     break
@@ -381,11 +344,7 @@ def cycle_hits(rule: Constraint, selection: Selection, live: list[Edge]) -> list
     if not rule.acyclic:
         return []
     targets = selection.captures
-    edges_in = [
-        e
-        for e in live
-        if not e.external and e.importer in targets and e.imported in targets
-    ]
+    edges_in = [e for e in live if not e.external and e.importer in targets and e.imported in targets]
     found = []
     if rule.group_by:
         groups = nx.DiGraph()
@@ -400,8 +359,7 @@ def cycle_hits(rule: Constraint, selection: Selection, live: list[Edge]) -> list
                 found.append(
                     import_hit(
                         e,
-                        f"{rule.group_by.capitalize()}s depend on each other: "
-                        + " -> ".join(cycle),
+                        f"{rule.group_by.capitalize()}s depend on each other: " + " -> ".join(cycle),
                         f"{e.importer} imports {e.imported}",
                     )
                 )
@@ -441,7 +399,4 @@ def file_hit(project, path: str, *evidence: str) -> Hit:
 
 
 def bound(patterns, values) -> list[str]:
-    return [
-        a.bind(p, {k: v for k, v in values.items() if k != "__group__"})
-        for p in patterns
-    ]
+    return [a.bind(p, {k: v for k, v in values.items() if k != "__group__"}) for p in patterns]

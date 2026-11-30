@@ -20,10 +20,28 @@ async context (async with), match. ``elif`` continues its ``if``.
     overhead       mechanism blocks per operation
     score          depth + 2*(path_kinds-1) + transitions + contexts
                    + exceptions + suspensions
+    entropy        Shannon entropy, in bits, of the mechanisms on the densest
+                   path: if/if/if/if is 0, for/try/with/async with is 2
 
 Like the other scores, a heuristic for comparison, not a threshold.
+
+Concentration (``region``) answers where, not how much. Every statement gets a
+weight: a plain operation 1, a mechanism block more (``WEIGHT``), plus 1 per
+await, exception translation or extra handler, and 2 per dynamic lookup
+(``getattr``, ``__mro__``, ``sys.exception()``, ...). Nesting a different
+mechanism adds 1 for that edge. A region is a run of consecutive statements in
+one block with everything nested in them, a connected span of the source. Its
+score is
+
+    C(S) = (sum of statement and edge weights in S) / |S| ** ALPHA
+
+over regions of ``REGION`` statements; the highest-scoring region is where the
+function's complexity concentrates. ALPHA < 1 prefers a heavy region over one
+heavy statement, without letting the whole function win by size alone.
 """
 
+import math
+from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -66,6 +84,7 @@ class Profile:
     score: int
     densest: tuple[str, ...]  # the mechanisms on the path with the most kinds
     densest_line: int  # where that path's innermost block starts
+    entropy: float  # bits, over the mechanisms on the densest path
 
     def to_dict(self) -> dict:
         return asdict(self) | {"densest": list(self.densest)}
@@ -116,11 +135,7 @@ def profile(function) -> Profile:
             here = (*path, current)
             if path and path[-1] != current:
                 found["transitions"] += 1
-            active = contexts + (
-                len(statement.items)
-                if isinstance(statement, (nodes.With, nodes.AsyncWith))
-                else 0
-            )
+            active = contexts + (len(statement.items) if isinstance(statement, (nodes.With, nodes.AsyncWith)) else 0)
             found["depth"] = max(found["depth"], len(here))
             found["contexts"] = max(found["contexts"], active)
             distinct = len(set(here))
@@ -131,30 +146,16 @@ def profile(function) -> Profile:
                 walk(block, here, active)
 
     walk(function.body, (), 0)
-    own = [
-        node
-        for node in function.nodes_of_class(nodes.NodeNG)
-        if owner(node) is function
-    ]
+    own = [node for node in function.nodes_of_class(nodes.NodeNG) if owner(node) is function]
     exceptions = sum(
-        isinstance(node, (nodes.Try, nodes.TryStar, nodes.ExceptHandler))
-        or (isinstance(node, nodes.Raise) and node.cause is not None)
+        isinstance(node, (nodes.Try, nodes.TryStar, nodes.ExceptHandler)) or (isinstance(node, nodes.Raise) and node.cause is not None)
         for node in own
     )
-    suspensions = sum(
-        isinstance(node, (nodes.Await, nodes.AsyncWith, nodes.AsyncFor)) for node in own
-    )
+    suspensions = sum(isinstance(node, (nodes.Await, nodes.AsyncWith, nodes.AsyncFor)) for node in own)
     operations = sum(isinstance(node, OPERATIONS) for node in own)
     blocks = sum(kind(node) is not None for node in own)
     path_kinds = found["path_kinds"]
-    score = (
-        found["depth"]
-        + 2 * max(path_kinds - 1, 0)
-        + found["transitions"]
-        + found["contexts"]
-        + exceptions
-        + suspensions
-    )
+    score = found["depth"] + 2 * max(path_kinds - 1, 0) + found["transitions"] + found["contexts"] + exceptions + suspensions
     return Profile(
         found["depth"],
         len(kinds),
@@ -168,7 +169,124 @@ def profile(function) -> Profile:
         score,
         found["densest"],
         found["line"],
+        entropy(found["densest"]),
     )
+
+
+def entropy(items) -> float:
+    counts = Counter(items)
+    total = sum(counts.values())
+    return round(-sum(n / total * math.log2(n / total) for n in counts.values()), 2) + 0.0
+
+
+WEIGHT = {
+    "branch": 1,
+    "loop": 2,
+    "async loop": 3,
+    "try": 2,
+    "context": 2,
+    "async context": 3,
+    "match": 2,
+}
+DYNAMIC_CALLS = {"getattr", "setattr", "delattr", "hasattr", "vars", "globals", "locals", "eval", "exec", "__import__"}
+DYNAMIC_ATTRIBUTES = {"__mro__", "__dict__", "__class__", "__subclasses__", "__cause__", "__context__"}
+INTERPRETER = {"exception", "exc_info", "_getframe"}  # sys.<name>()
+ALPHA = 0.75
+REGION = (3, 20)  # fewest and most statements in a region
+
+
+@dataclass(frozen=True)
+class Region:
+    start: int
+    end: int
+    statements: int
+    weight: int
+    score: float
+    share: float  # of the function's total weight
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def expressions(statement):
+    """The expression nodes a statement evaluates itself, not those of the
+    statements nested in it."""
+    pending = list(statement.get_children())
+    while pending:
+        node = pending.pop()
+        if getattr(node, "is_statement", False) or isinstance(node, (nodes.MatchCase, nodes.Lambda, *FUNCTION, nodes.ClassDef)):
+            continue
+        yield node
+        pending.extend(node.get_children())
+
+
+def dynamic(node) -> bool:
+    if isinstance(node, nodes.Attribute) and node.attrname in DYNAMIC_ATTRIBUTES:
+        return True
+    if not isinstance(node, nodes.Call):
+        return False
+    func = node.func
+    if isinstance(func, nodes.Name):
+        return func.name in DYNAMIC_CALLS
+    return isinstance(func, nodes.Attribute) and func.attrname in INTERPRETER and isinstance(func.expr, nodes.Name) and func.expr.name == "sys"
+
+
+def own_weight(statement) -> int:
+    current = kind(statement)
+    weight = WEIGHT.get(current, 1) if current else 1
+    if isinstance(statement, (nodes.Try, nodes.TryStar)):
+        weight += max(len(statement.handlers) - 1, 0) + bool(statement.finalbody)
+    if isinstance(statement, nodes.Raise) and statement.cause is not None:
+        weight += 1
+    for node in expressions(statement):
+        weight += 2 if dynamic(node) else isinstance(node, nodes.Await)
+    return weight
+
+
+def region(function) -> Region | None:
+    """The most concentrated run of statements in a function (None when the
+    function has fewer statements than a region)."""
+    subtree: dict[int, tuple[int, int]] = {}  # id(statement) -> (weight, statements)
+    blocks: list[list] = []
+
+    def measure(statement, parent_kind: str | None) -> tuple[int, int]:
+        current = kind(statement)
+        weight = own_weight(statement) + (current is not None and parent_kind is not None and current != parent_kind)
+        size = 1
+        if current is not None:
+            for block in children(statement):
+                block = [item for item in block if not isinstance(item, (*FUNCTION, nodes.ClassDef))]
+                if block:
+                    blocks.append(block)
+                for item in block:
+                    w, n = measure(item, current)
+                    weight, size = weight + w, size + n
+        subtree[id(statement)] = (weight, size)
+        return weight, size
+
+    body = [item for item in function.body if not isinstance(item, (*FUNCTION, nodes.ClassDef))]
+    total = sum(measure(item, None)[0] for item in body)
+    blocks.append(body)
+    fewest, most = REGION
+    best = None
+    for block in blocks:
+        for i in range(len(block)):
+            weight = size = 0
+            for j in range(i, len(block)):
+                w, n = subtree[id(block[j])]
+                weight, size = weight + w, size + n
+                if size > most:
+                    break
+                if size < fewest:
+                    continue
+                score = weight / size**ALPHA
+                key = (round(score, 6), -size, -(block[i].lineno or 0))
+                if best is None or key > best[0]:
+                    best = (key, block[i], block[j], size, weight, score)
+    if best is None:
+        return None
+    _, first, last, size, weight, score = best
+    return Region(first.lineno or 0, last.tolineno or 0, size, weight, round(score, 2), round(weight / total, 2) if total else 0.0)
 
 
 def owner(node):

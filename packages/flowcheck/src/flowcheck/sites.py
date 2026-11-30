@@ -91,13 +91,9 @@ class Handler:
 
 def import_sites(project):
     for module in sorted(project.modules):
-        imports = list(
-            project.modules[module].nodes_of_class((nodes.Import, nodes.ImportFrom))
-        )
+        imports = list(project.modules[module].nodes_of_class((nodes.Import, nodes.ImportFrom)))
         for imported in sorted(project.graph.find_modules_directly_imported_by(module)):
-            for detail in project.graph.get_import_details(
-                importer=module, imported=imported
-            ):
+            for detail in project.graph.get_import_details(importer=module, imported=imported):
                 node = next(
                     (item for item in imports if item.lineno == detail["line_number"]),
                     None,

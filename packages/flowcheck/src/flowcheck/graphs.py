@@ -60,9 +60,7 @@ class Graphs:
         for edge in self.execution.edges:
             module = project.module_of.get(edge.source.path)
             if module and edge.kind in RUNS:
-                graph.add_edge(
-                    f"{module}.{edge.source.symbol}", edge.target, via=edge.kind
-                )
+                graph.add_edge(f"{module}.{edge.source.symbol}", edge.target, via=edge.kind)
         for tree in project.modules.values():
             for node in tree.nodes_of_class((nodes.Name, nodes.Attribute)):
                 target = project.resolve(node)
@@ -121,11 +119,7 @@ class Graphs:
     def attribute_names(self) -> frozenset[str]:
         """Attribute names accessed anywhere: a method with one of these names
         may be called through dynamic dispatch the graph cannot follow."""
-        return frozenset(
-            node.attrname
-            for tree in self.project.modules.values()
-            for node in tree.nodes_of_class(nodes.Attribute)
-        )
+        return frozenset(node.attrname for tree in self.project.modules.values() for node in tree.nodes_of_class(nodes.Attribute))
 
     def path(self, source: str, target: str) -> list[str]:
         """The shortest chain of calls from source to target, or [] if none."""
@@ -151,11 +145,7 @@ class Graphs:
 
     @cached_property
     def import_components(self) -> dict[str, frozenset[str]]:
-        return {
-            module: frozenset(component)
-            for component in nx.strongly_connected_components(self.imports)
-            for module in component
-        }
+        return {module: frozenset(component) for component in nx.strongly_connected_components(self.imports) for module in component}
 
     def framework_owned(self, function) -> str:
         """Why the framework or Python runs this function without a visible
@@ -163,9 +153,7 @@ class Graphs:
         if function.name.startswith("__") and function.name.endswith("__"):
             return "dunder"
         for decorator in function.decorators.nodes if function.decorators else ():
-            target = self.project.resolve(
-                decorator.func if isinstance(decorator, nodes.Call) else decorator
-            )
+            target = self.project.resolve(decorator.func if isinstance(decorator, nodes.Call) else decorator)
             if target not in v.TRANSPARENT_DECORATORS:
                 return f"decorator {target or decorator.as_string()}"
         cls = function.parent
@@ -185,17 +173,11 @@ def runtime_imports(project) -> nx.DiGraph:
     graph = nx.DiGraph()
     graph.add_nodes_from(project.modules)
     for importer, tree in project.modules.items():
-        runtime_lines = {
-            node.lineno
-            for node in tree.nodes_of_class((nodes.Import, nodes.ImportFrom))
-            if not type_checking_only(node)
-        }
+        runtime_lines = {node.lineno for node in tree.nodes_of_class((nodes.Import, nodes.ImportFrom)) if not type_checking_only(node)}
         for imported in project.graph.find_modules_directly_imported_by(importer):
             if imported not in project.modules:
                 continue
-            details = project.graph.get_import_details(
-                importer=importer, imported=imported
-            )
+            details = project.graph.get_import_details(importer=importer, imported=imported)
             if any(item["line_number"] in runtime_lines for item in details):
                 graph.add_edge(importer, imported)
     return graph

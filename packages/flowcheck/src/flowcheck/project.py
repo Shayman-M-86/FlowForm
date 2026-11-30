@@ -11,6 +11,7 @@ import grimp
 from astroid import nodes
 
 from flowcheck import architecture as a
+from flowcheck import timing
 from flowcheck import vocabulary as v
 from flowcheck.semantic.execution import build_execution
 from flowcheck.syntax import FUNCTION, parameters
@@ -34,6 +35,7 @@ def source_path(root: Path):
 
 
 class Project:
+    @timing.timed("project.build")
     def __init__(self, root: Path):
         self.root = root
         self.modules: dict[str, nodes.Module] = {}
@@ -48,34 +50,19 @@ class Project:
             module = relative[:-3].replace("/", ".").removesuffix(".__init__")
             source = path.read_text(encoding="utf-8-sig")
             try:
-                tree = astroid.parse(
-                    source, module_name=module, path=str(path), apply_transforms=False
-                )
+                tree = astroid.parse(source, module_name=module, path=str(path), apply_transforms=False)
             except astroid.AstroidSyntaxError as exc:
                 raise ValueError(f"{relative}: {exc}") from exc
             self.modules[module] = tree
             self.paths[module] = relative
             self.sources[module] = source
-        with source_path(root):
-            self.graph = grimp.build_graph(
-                "app", include_external_packages=True, cache_dir=None
-            )
+        with timing.measure("project.import_graph"), source_path(root):
+            self.graph = grimp.build_graph("app", include_external_packages=True, cache_dir=None)
         self.module_of = {path: module for module, path in self.paths.items()}
         self.complete_namespace_modules()
-        self.functions = {
-            function.qname(): function
-            for tree in self.modules.values()
-            for function in tree.nodes_of_class(FUNCTION)
-        }
-        self.classes = {
-            cls.qname(): cls
-            for tree in self.modules.values()
-            for cls in tree.nodes_of_class(nodes.ClassDef)
-        }
-        self.calls = {
-            name: tuple(self.own_nodes(function, nodes.Call))
-            for name, function in self.functions.items()
-        }
+        self.functions = {function.qname(): function for tree in self.modules.values() for function in tree.nodes_of_class(FUNCTION)}
+        self.classes = {cls.qname(): cls for tree in self.modules.values() for cls in tree.nodes_of_class(nodes.ClassDef)}
+        self.calls = {name: tuple(self.own_nodes(function, nodes.Call)) for name, function in self.functions.items()}
         self._ancestors: dict[str, frozenset[str]] = {}
         self._execution = None
         # Inferred types for this snapshot; the server starts on first query.
@@ -87,14 +74,13 @@ class Project:
 
     def execution(self):
         if self._execution is None:
-            self._execution = build_execution(self)
+            with timing.measure("project.execution"):
+                self._execution = build_execution(self)
         return self._execution
 
     @staticmethod
     def own_nodes(function, kind):
-        return (
-            node for node in function.nodes_of_class(kind) if node.scope() is function
-        )
+        return (node for node in function.nodes_of_class(kind) if node.scope() is function)
 
     def complete_namespace_modules(self):
         # Grimp skips nested directories without __init__.py (currently auth0/).
@@ -114,11 +100,7 @@ class Project:
                     if not target:
                         if module not in missing:
                             continue
-                        target = (
-                            (node.modname or "").split(".")[0]
-                            if isinstance(node, nodes.ImportFrom)
-                            else name.split(".")[0]
-                        )
+                        target = (node.modname or "").split(".")[0] if isinstance(node, nodes.ImportFrom) else name.split(".")[0]
                     if not target or (module not in missing and target not in missing):
                         continue
                     if target not in self.graph.modules:
@@ -157,9 +139,7 @@ class Project:
                     return imported if alias else name
         if isinstance(definition, nodes.ImportFrom):
             return self.resolve_import(definition, name, seen)
-        if isinstance(definition, nodes.AssignName) and isinstance(
-            definition.parent, nodes.Assign
-        ):
+        if isinstance(definition, nodes.AssignName) and isinstance(definition.parent, nodes.Assign):
             value = definition.parent.value
             if isinstance(value, (nodes.Name, nodes.Attribute)) and name not in seen:
                 return self.resolve(value, seen | {name})
@@ -171,9 +151,7 @@ class Project:
             package = definition.root().name
             if not definition.root().package:
                 package = package.rpartition(".")[0]
-            module = importlib.util.resolve_name(
-                "." * definition.level + module, package
-            )
+            module = importlib.util.resolve_name("." * definition.level + module, package)
         for imported, alias in definition.names:
             if name != (alias or imported):
                 continue
@@ -218,17 +196,10 @@ class Project:
                 return True
             if function.decorators:
                 for decorator in function.decorators.nodes:
-                    target = (
-                        decorator.func
-                        if isinstance(decorator, nodes.Call)
-                        else decorator
-                    )
+                    target = decorator.func if isinstance(decorator, nodes.Call) else decorator
                     if self.resolve(target) in v.PYDANTIC_VALIDATORS:
                         return True
-        return any(
-            self.has_custom_validation(self.resolve(base), seen | {qualified})
-            for base in cls.bases
-        )
+        return any(self.has_custom_validation(self.resolve(base), seen | {qualified}) for base in cls.bases)
 
     def is_model_subtype(self, actual: str, expected: str) -> bool:
         return expected in self.ancestors(actual)
@@ -262,9 +233,7 @@ class Project:
                 return "external"
         return None
 
-    def operation_chain(
-        self, name: str, seen: frozenset[str] = frozenset()
-    ) -> tuple[str, ...]:
+    def operation_chain(self, name: str, seen: frozenset[str] = frozenset()) -> tuple[str, ...]:
         if name in seen:
             return ()
         for call in self.calls.get(name, ()):
@@ -285,9 +254,7 @@ class Project:
             module = pending.pop()
             if module not in self.graph.modules:
                 continue
-            adjacent = self.graph.find_modules_directly_imported_by(
-                module
-            ) | self.graph.find_modules_that_directly_import(module)
+            adjacent = self.graph.find_modules_directly_imported_by(module) | self.graph.find_modules_that_directly_import(module)
             for other in adjacent & self.modules.keys() - selected:
                 selected.add(other)
                 pending.append(other)

@@ -26,48 +26,23 @@ def test_real_execution_contexts_and_exact_call_targets(app_copy):
     phases = {(entry.symbol, entry.phase) for entry in graph.entries}
     assert ("app.core.app.create_app", "startup") in phases
     assert ("app.integrations.key_cache.key_cache_lifespan", "lifespan") in phases
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ("authenticated identity", "resource authorization")
-    health = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.health.routes.readiness"
-    )
+    health = next(entry for entry in graph.entries if entry.symbol == "app.features.health.routes.readiness")
     assert health.guarantees == ()
-    calls = [
-        edge
-        for edge in graph.edges
-        if edge.source.path == ROUTES and edge.kind == "await"
-    ]
-    assert [edge.target for edge in calls] == [
-        "app.features.surveys.service.get_survey"
-    ]
-    sessions = [
-        edge
-        for edge in graph.edges
-        if edge.target == "app.features.health.service.check_databases"
-    ]
-    assert sessions and all(
-        fact.lifetimes == ("request",) for _, fact in sessions[0].arguments
-    )
+    calls = [edge for edge in graph.edges if edge.source.path == ROUTES and edge.kind == "await"]
+    assert [edge.target for edge in calls] == ["app.features.surveys.service.get_survey"]
+    sessions = [edge for edge in graph.edges if edge.target == "app.features.health.service.check_databases"]
+    assert sessions and all(fact.lifetimes == ("request",) for _, fact in sessions[0].arguments)
     origins = [fact.proof for _, fact in sessions[0].arguments]
     assert any("database=core" in text for text in origins[0])
     assert any("database=response" in text for text in origins[1])
 
 
 @pytest.mark.parametrize("async_helper", [False, True])
-def test_validated_body_propagates_through_alias_return_and_module(
-    app_copy, async_helper
-):
+def test_validated_body_propagates_through_alias_return_and_module(app_copy, async_helper):
     helper = app_copy / "app/capabilities/semantic_helper.py"
-    helper.write_text(
-        ("async " if async_helper else "")
-        + "def relay(value):\n    alias = value\n    return alias\n"
-    )
+    helper.write_text(("async " if async_helper else "") + "def relay(value):\n    alias = value\n    return alias\n")
     append(
         app_copy,
         SERVICE,
@@ -99,9 +74,7 @@ def test_mutation_unknown_calls_and_raw_paths_withhold_guarantee(app_copy, effec
     append(
         app_copy,
         SERVICE,
-        "async def submit(data, flag, raw):\n    "
-        + effect
-        + "\n    return SurveyRead.model_validate(data)\n",
+        "async def submit(data, flag, raw):\n    " + effect + "\n    return SurveyRead.model_validate(data)\n",
     )
     route(
         app_copy,
@@ -197,9 +170,7 @@ def test_shared_service_consumes_session_without_retaining_it(app_copy):
 
 
 @pytest.mark.parametrize("cached", [True, False])
-def test_nested_provider_caching_does_not_confuse_visibility_and_lifetime(
-    app_copy, cached
-):
+def test_nested_provider_caching_does_not_confuse_visibility_and_lifetime(app_copy, cached):
     append(
         app_copy,
         SERVICE,
@@ -216,9 +187,7 @@ def test_nested_provider_caching_does_not_confuse_visibility_and_lifetime(
         'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
         f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(provide_request_service, use_cache={cached}, sync_to_thread=False)}}',
     )
-    container.write_text(
-        text + "\nfrom app.features.surveys.service import provide_request_service\n"
-    )
+    container.write_text(text + "\nfrom app.features.surveys.service import provide_request_service\n")
     route(app_copy, "return None", "surveys: NamedDependency[service.RequestService]")
     assert bool(findings(app_copy, "FF-R2-004")) is cached
 
@@ -227,10 +196,7 @@ def test_uncached_key_cache_provider_returns_lifespan_owned_handle(app_copy):
     route(app_copy, "return key_cache", "key_cache: NamedDependency[object]")
     graph = Project(app_copy).execution()
     entries = [entry for entry in graph.entries if entry.phase == "dependency"]
-    assert any(
-        entry.symbol == "app.integrations.key_cache.provide_key_cache"
-        for entry in entries
-    )
+    assert any(entry.symbol == "app.integrations.key_cache.provide_key_cache" for entry in entries)
     assert not findings(app_copy, "FF-R2-003")
     assert not findings(app_copy, "FF-R2-004")
 
@@ -258,9 +224,7 @@ def test_repeated_retrieval_crosses_service_helper_and_await(app_copy):
     assert len(found) == 1 and found[0].path == SERVICE
 
 
-@pytest.mark.parametrize(
-    "middle", ["await session.commit()", "unknown(first)", "survey_id = 99"]
-)
+@pytest.mark.parametrize("middle", ["await session.commit()", "unknown(first)", "survey_id = 99"])
 def test_cross_call_read_is_invalidated(app_copy, middle):
     append(
         app_copy,
@@ -300,41 +264,25 @@ def test_guard_grant_propagates_and_plain_grant_annotation_proves_nothing(app_co
         "request: Request, core_session: NamedDependency[AsyncSession]",
     )
     assert len(findings(app_copy, "FF-R5-002")) == 1
-    source = (
-        (app_copy / SERVICE)
-        .read_text()
-        .replace("grant.project_id, grant.survey_id", "999, grant.survey_id")
-    )
+    source = (app_copy / SERVICE).read_text().replace("grant.project_id, grant.survey_id", "999, grant.survey_id")
     (app_copy / SERVICE).write_text(source)
     assert not findings(app_copy, "FF-R5-002")
 
 
 def test_missing_guard_and_changed_security_contract_are_distinct(app_copy):
     routes = app_copy / ROUTES
-    routes.write_text(
-        routes.read_text().replace("guards=[require_permission]", "guards=[]")
-    )
+    routes.write_text(routes.read_text().replace("guards=[require_permission]", "guards=[]"))
     assert len(findings(app_copy, "FF-R5-004")) == 1
     graph = Project(app_copy).execution()
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ("authenticated identity",)
 
 
 @pytest.mark.parametrize("change", ["delegate", "application_state"])
-def test_permission_delegate_requires_reviewed_code_and_configured_state(
-    app_copy, change
-):
+def test_permission_delegate_requires_reviewed_code_and_configured_state(app_copy, change):
     if change == "delegate":
         source = app_copy / "app/api/guards/permissions/guard.py"
-        source.write_text(
-            source.read_text().replace(
-                "await permission_guard(connection, handler)", "return None"
-            )
-        )
+        source.write_text(source.read_text().replace("await permission_guard(connection, handler)", "return None"))
     else:
         source = app_copy / "app/core/app.py"
         source.write_text(
@@ -344,44 +292,25 @@ def test_permission_delegate_requires_reviewed_code_and_configured_state(
             )
         )
     graph = Project(app_copy).execution()
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ("authenticated identity",)
-    assert any(
-        issue.target == "app.api.guards.permissions.guard.require_permission"
-        for issue in graph.coverage
-    )
+    assert any(issue.target == "app.api.guards.permissions.guard.require_permission" for issue in graph.coverage)
 
 
 def test_modified_authentication_never_seeds_reviewed_guarantees(app_copy):
     middleware = app_copy / "app/api/middleware/authentication.py"
-    middleware.write_text(
-        middleware.read_text().replace(
-            "if not isinstance(subject, str) or not subject:", "if False:"
-        )
-    )
+    middleware.write_text(middleware.read_text().replace("if not isinstance(subject, str) or not subject:", "if False:"))
     graph = Project(app_copy).execution()
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ()
     assert any("guarantee withheld" in issue.reason for issue in graph.coverage)
 
 
 def test_worker_main_is_job_context_without_api_guarantees(app_copy):
     worker = app_copy / "app/workers/semantic_job.py"
-    worker.write_text(
-        "import asyncio\nasync def main():\n    return 1\nif __name__ == '__main__':\n    asyncio.run(main())\n"
-    )
+    worker.write_text("import asyncio\nasync def main():\n    return 1\nif __name__ == '__main__':\n    asyncio.run(main())\n")
     graph = Project(app_copy).execution()
-    assert any(
-        entry.phase == "worker" and entry.lifetime == "job" for entry in graph.entries
-    )
+    assert any(entry.phase == "worker" and entry.lifetime == "job" for entry in graph.entries)
 
 
 def test_git_regression_and_graph_json_expose_shared_analysis(app_copy, capsys):
@@ -395,9 +324,7 @@ def test_git_regression_and_graph_json_expose_shared_analysis(app_copy, capsys):
     )
     route(app_copy, "return await service.submit(data)")
     result, _ = report(app_copy, "diff", "HEAD", [])
-    assert any(
-        item["rule"] == "FF-R5-001" for item in result["diagnostics"]["introduced"]
-    )
+    assert any(item["rule"] == "FF-R5-001" for item in result["diagnostics"]["introduced"])
     assert "semantic_analysis" in result
     assert main(["graph", "--root", str(app_copy), "--format", "json"]) == 0
     graph = json.loads(capsys.readouterr().out)
@@ -468,10 +395,7 @@ def test_unknown_decorator_cannot_establish_a_return_guarantee(app_copy):
     )
     route(app_copy, "return await service.submit(data)")
     assert not findings(app_copy, "FF-R5-001")
-    assert any(
-        "Decorator effects" in item.reason
-        for item in Project(app_copy).execution().coverage
-    )
+    assert any("Decorator effects" in item.reason for item in Project(app_copy).execution().coverage)
 
 
 def test_unawaited_coroutine_is_an_explicit_unknown_boundary(app_copy):
@@ -488,37 +412,22 @@ def test_unawaited_coroutine_is_an_explicit_unknown_boundary(app_copy):
     )
     route(app_copy, "return await service.submit(data)")
     assert not findings(app_copy, "FF-R5-001")
-    assert any(
-        "neither awaited" in item.reason
-        for item in Project(app_copy).execution().coverage
-    )
+    assert any("neither awaited" in item.reason for item in Project(app_copy).execution().coverage)
 
 
 def test_key_cache_injection_exposes_resource_lifetime_separately(app_copy):
     route(app_copy, "return key_cache", "key_cache: NamedDependency[object]")
     graph = Project(app_copy).execution()
-    edge = next(
-        edge
-        for edge in graph.edges
-        if edge.kind == "injection" and edge.arguments[0][0] == "key_cache"
-    )
+    edge = next(edge for edge in graph.edges if edge.kind == "injection" and edge.arguments[0][0] == "key_cache")
     assert edge.result.lifetimes == ("application",)
     assert edge.result.owners == ("application",)
 
 
 def test_custom_auth_exclusion_withholds_identity_and_authorization(app_copy):
     container = app_copy / "app/core/container.py"
-    container.write_text(
-        container.read_text().replace(
-            "async_client=self.http,", "async_client=self.http, exclude='^/projects',"
-        )
-    )
+    container.write_text(container.read_text().replace("async_client=self.http,", "async_client=self.http, exclude='^/projects',"))
     graph = Project(app_copy).execution()
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ()
 
 
@@ -587,10 +496,7 @@ def test_recursion_budget_does_not_preserve_a_validation_claim(app_copy):
     )
     route(app_copy, "return await service.submit(data)")
     assert not findings(app_copy, "FF-R5-001")
-    assert any(
-        "Recursive call" in item.reason
-        for item in Project(app_copy).execution().coverage
-    )
+    assert any("Recursive call" in item.reason for item in Project(app_copy).execution().coverage)
 
 
 def test_local_property_effects_invalidate_the_receiver(app_copy):
@@ -625,15 +531,9 @@ def test_native_authentication_bypasses_do_not_seed_identity(app_copy, bypass):
         )
     else:
         source = app_copy / ROUTES
-        source.write_text(
-            source.read_text().replace("/projects/{project_id:int}/surveys", "/schema")
-        )
+        source.write_text(source.read_text().replace("/projects/{project_id:int}/surveys", "/schema"))
     graph = Project(app_copy).execution()
-    survey = next(
-        entry
-        for entry in graph.entries
-        if entry.symbol == "app.features.surveys.routes.get_survey"
-    )
+    survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ()
 
 
@@ -732,9 +632,7 @@ def test_factory_lifetime_comes_from_its_real_caller(app_copy):
     )
     container = app_copy / "app/core/container.py"
     container.write_text(
-        container.read_text().replace(
-            "self.http = self.build_clients()", "self.http = make_http()"
-        )
+        container.read_text().replace("self.http = self.build_clients()", "self.http = make_http()")
         + "\nfrom app.features.surveys.service import make_http\n"
     )
     assert not findings(app_copy, "FF-R2-001")

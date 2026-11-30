@@ -24,11 +24,7 @@ def git(root: Path, *arguments: str) -> bytes:
 
 
 def resolve_base(root: Path, base: str) -> str:
-    return (
-        git(root, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}")
-        .decode()
-        .strip()
-    )
+    return git(root, "rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}").decode().strip()
 
 
 def snapshot(root: Path, revision: str, destination: Path) -> None:
@@ -67,9 +63,7 @@ def snapshot(root: Path, revision: str, destination: Path) -> None:
 
 
 def snapshot_worktree(root: Path, destination: Path) -> None:
-    paths = git(
-        root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
-    ).split(b"\0")
+    paths = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0")
     for raw_path in sorted(set(paths) - {b""}):
         path = raw_path.decode()
         if not ((path.startswith("app/") and path.endswith(".py")) or path in CONFIGS):
@@ -98,9 +92,7 @@ def changed_paths(before, after) -> set[str]:
 
 
 def rename_map(root: Path, revision: str) -> dict[str, str]:
-    fields = git(
-        root, "diff", "--name-status", "-z", "--find-renames", revision, "--"
-    ).split(b"\0")
+    fields = git(root, "diff", "--name-status", "-z", "--find-renames", revision, "--").split(b"\0")
     result = {}
     index = 0
     while index < len(fields) and fields[index]:

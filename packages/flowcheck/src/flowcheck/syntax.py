@@ -46,17 +46,11 @@ def definition(project, node):
     """The single local or module-level definition a name refers to, if any."""
     if isinstance(node, nodes.Name):
         _, definitions = node.lookup(node.name)
-        if len(definitions) == 1 and not isinstance(
-            definitions[0], (nodes.ImportFrom, nodes.Import)
-        ):
+        if len(definitions) == 1 and not isinstance(definitions[0], (nodes.ImportFrom, nodes.Import)):
             return definitions[0]
     symbol = project.resolve(node)
     module, _, name = symbol.rpartition(".")
-    definitions = (
-        project.modules[module].locals.get(name, [])
-        if module in project.modules
-        else []
-    )
+    definitions = project.modules[module].locals.get(name, []) if module in project.modules else []
     return definitions[0] if len(definitions) == 1 else None
 
 

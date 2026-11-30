@@ -48,9 +48,7 @@ class Call:
         return self.frame.context.lifetime
 
     def fresh(self, type_name="", kind="data", **options) -> Value:
-        return self.e.fresh(
-            self.state, self.node, self.frame, type_name, kind, **options
-        )
+        return self.e.fresh(self.state, self.node, self.frame, type_name, kind, **options)
 
     def object(self, kind: str, **options) -> Value:
         """A fresh object of the callee's type holding the call's arguments."""
@@ -123,9 +121,7 @@ class CallModels:
         """``handler(call, receiver, facts, method)``; empty ``methods`` = any."""
 
         def register(handler):
-            self.methods.append(
-                MethodModel(frozenset(methods), frozenset(kinds), when, handler)
-            )
+            self.methods.append(MethodModel(frozenset(methods), frozenset(kinds), when, handler))
             return handler
 
         return register

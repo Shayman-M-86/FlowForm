@@ -98,6 +98,12 @@ ignore_names = [
     "permission_token",      # read back as scope["state"]["permission_token"]
 ]
 
+[tool.flowcheck.hotspots]
+# A function or file at or over its limit in this many categories is a hotspot
+# (FF-C-002, FF-C-003). Limits default to hotspots.LIMITS; override any here,
+# e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
+categories = 3
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/flowcheck/tests"]
 

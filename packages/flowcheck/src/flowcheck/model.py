@@ -23,9 +23,7 @@ class Diagnostic:
 
     def to_dict(self) -> dict:
         result = asdict(self)
-        result["fingerprint"] = sha256("\0".join(self.identity()).encode()).hexdigest()[
-            :20
-        ]
+        result["fingerprint"] = sha256("\0".join(self.identity()).encode()).hexdigest()[:20]
         del result["anchor"]
         return result
 

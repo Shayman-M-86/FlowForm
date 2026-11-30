@@ -31,11 +31,7 @@ def returned(project) -> dict[str, nodes.NodeNG]:
     [statement] = [n for n in function.body if isinstance(n, nodes.Return)]
     assert isinstance(statement.value, nodes.Tuple)
     names = PROBE.split("return ")[1].strip().split(", ")
-    return {
-        name: node
-        for name, node in zip(names, statement.value.elts)
-        if isinstance(node, nodes.NodeNG)
-    }
+    return {name: node for name, node in zip(names, statement.value.elts) if isinstance(node, nodes.NodeNG)}
 
 
 def test_inferred_types_resolve_to_vocabulary_names(app_copy):

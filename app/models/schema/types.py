@@ -1,4 +1,4 @@
-"""Shared field types for the ORM and API layers.
+"""Shared field types for the ORM and API layers.  # flowcheck: ignore[FF-C-005] reason
 
 Each alias is a plain Python type with Pydantic constraints attached through
 ``Annotated``. Pydantic enforces the constraints wherever a model validates

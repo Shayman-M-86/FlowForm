@@ -45,6 +45,11 @@ WEIGHTS = {"functions": 2, "files": 3, "mechanisms": 4, "depth": 2, "findings": 
 class Behaviour:
     name: str
     roots: tuple[str, ...]
+    primary: str = ""  # the route handler, for a request; else the first root
+
+    @property
+    def main(self) -> str:
+        return self.primary or self.roots[0]
 
 
 def function_complexity(project) -> dict[str, int]:
@@ -75,6 +80,7 @@ def runs(graphs: Graphs) -> nx.DiGraph:
 
 def behaviours(project, graphs: Graphs, pipeline: Pipeline) -> list[Behaviour]:
     grouped: dict[str, list[str]] = {}
+    handlers: dict[str, str] = {}
     for entry in graphs.execution.entries:
         if entry.symbol not in project.functions:
             continue
@@ -85,13 +91,34 @@ def behaviours(project, graphs: Graphs, pipeline: Pipeline) -> list[Behaviour]:
         else:
             name = f"{entry.phase}: {entry.symbol}"
         grouped.setdefault(name, [])
+        if entry.phase == "handler":
+            handlers.setdefault(name, entry.symbol)
         if entry.symbol not in grouped[name]:
             grouped[name].append(entry.symbol)
-    found = [Behaviour(name, tuple(roots)) for name, roots in sorted(grouped.items())]
+    found = [Behaviour(name, tuple(roots), handlers.get(name, "")) for name, roots in sorted(grouped.items())]
     participants = tuple(dict.fromkeys(p.function for p in pipeline.participants))
     if participants:
         found.append(Behaviour("failure: a raised exception", participants))
     return found
+
+
+def extent(project, graph: nx.DiGraph, complexity: dict, conditions: dict, roots) -> dict[str, Any]:
+    """What one behaviour (its entry points ``roots``) runs and how much of it."""
+    functions = set(roots)
+    depth = 0
+    for root in roots:
+        lengths = nx.single_source_shortest_path_length(graph, root)
+        functions |= set(lengths)
+        depth = max(depth, *lengths.values())
+    return {
+        "functions": len(functions),
+        "files": len({project.functions[f].root().name for f in functions}),
+        "cognitive": sum(complexity.get(f, 0) for f in functions),
+        "conditions": sum(conditions[f] for f in functions),
+        "depth": depth,
+        "mechanisms": len(roots),
+        "runs": sorted(functions),
+    }
 
 
 def measure(project, findings) -> dict:
@@ -109,21 +136,9 @@ def measure(project, findings) -> dict:
             located[f"{module}.{finding.symbol}"] += 1
 
     def score(roots) -> dict:
-        functions = set(roots)
-        depth = 0
-        for root in roots:
-            lengths = nx.single_source_shortest_path_length(graph, root)
-            functions |= set(lengths)
-            depth = max(depth, *lengths.values())
-        parts: dict[str, Any] = {
-            "functions": len(functions),
-            "files": len({project.functions[f].root().name for f in functions}),
-            "cognitive": sum(complexity.get(f, 0) for f in functions),
-            "conditions": sum(conditions[f] for f in functions),
-            "depth": depth,
-            "mechanisms": len(roots),
-            "findings": sum(located[f] for f in functions),
-        }
+        parts = extent(project, graph, complexity, conditions, roots)
+        functions = parts.pop("runs")
+        parts["findings"] = sum(located[f] for f in functions)
         parts["score"] = (
             parts["cognitive"]
             + parts["conditions"]

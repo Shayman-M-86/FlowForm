@@ -75,17 +75,12 @@ def flows(app_copy):
 
 
 def names(points):
-    return {
-        (point.kind, point.symbol.removeprefix(MODULE + "."), point.name)
-        for point in points
-    }
+    return {(point.kind, point.symbol.removeprefix(MODULE + "."), point.name) for point in points}
 
 
 def call_in(flows, function, text):
     node = flows.project.functions[f"{MODULE}.{function}"]
-    return flows.point(
-        next(c for c in node.nodes_of_class(nodes.Call) if c.func.as_string() == text)
-    )
+    return flows.point(next(c for c in node.nodes_of_class(nodes.Call) if c.func.as_string() == text))
 
 
 def test_origins_follow_calls_in_their_calling_context(flows):
@@ -105,9 +100,7 @@ def test_affects_returns_only_to_the_caller_it_came_from(flows):
 
 def test_a_parameter_with_no_context_comes_from_every_caller(flows):
     origins = names(flows.origins(flows.parameter(f"{MODULE}.lookup", "error")))
-    assert {("parameter", "respond", "error"), ("parameter", "unrelated", "value")} <= (
-        origins
-    )
+    assert {("parameter", "respond", "error"), ("parameter", "unrelated", "value")} <= (origins)
 
 
 def test_conditions_that_choose_a_return_value_are_origins(flows):
@@ -118,9 +111,7 @@ def test_conditions_that_choose_a_return_value_are_origins(flows):
         "isinstance(error, ConflictError)",
     }
     assert ("symbol", "app.core.errors.ConflictError", "") in names(origins)
-    assert ("parameter", "status_of", "error") in names(
-        flows.sources(flows.returns(f"{MODULE}.status_of"))
-    )
+    assert ("parameter", "status_of", "error") in names(flows.sources(flows.returns(f"{MODULE}.status_of")))
 
 
 def test_guards_are_innermost_first_and_include_guard_clauses(flows):
@@ -147,13 +138,7 @@ def test_an_object_carries_what_it_was_built_from(flows):
 def test_application_error_status_comes_from_the_category_table(flows):
     errors = "app.api.errors"
     application_error = flows.project.functions[f"{errors}.application_error"]
-    response = flows.point(
-        next(
-            call
-            for call in application_error.nodes_of_class(nodes.Call)
-            if call.func.as_string() == "ProblemDetailsException"
-        )
-    )
+    response = flows.point(next(call for call in application_error.nodes_of_class(nodes.Call) if call.func.as_string() == "ProblemDetailsException"))
     origins = flows.origins(response)
     assert ("global", errors, "RESPONSES") in names(origins)
     assert ("field", "app.core.errors.ApplicationError", "detail") in names(origins)
@@ -163,9 +148,7 @@ def test_application_error_status_comes_from_the_category_table(flows):
 
 
 def test_flow_command_explains_a_line():
-    result, code = report(
-        REPOSITORY, "flow", "HEAD", [], location="app/api/errors.py:110"
-    )
+    result, code = report(REPOSITORY, "flow", "HEAD", [], location="app/api/errors.py:110")
     assert code == 0
     [condition] = [item for item in result["points"] if item["kind"] == "guard"]
     assert "app.api.errors.RESPONSES (app/api/errors.py:55)" in condition["origins"]

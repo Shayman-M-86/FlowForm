@@ -23,18 +23,14 @@ def main():
         "app/core/container.py",
         "app/features/surveys/repository.py",
     }
-    originals = {
-        path: (root / path).read_bytes() if (root / path).exists() else None
-        for path in touched
-    }
+    originals = {path: (root / path).read_bytes() if (root / path).exists() else None for path in touched}
     original_status = git.git(root, "status", "--porcelain=v1", "-z")
     results = []
     try:
         (root / "app/features/surveys/repository.py").write_text(dedent(REPO_SOURCE))
         container = root / "app/core/container.py"
         container.write_text(
-            container.read_text()
-            + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
+            container.read_text() + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
         )
         for case in APPENDED:
             rule, target, selected = case.rule, case.target, list(case.providers)
@@ -47,11 +43,7 @@ def main():
             ):
                 write_variant(root, target, prefix, source)
                 result, _ = report(root, "diff", "HEAD", selected)
-                found = [
-                    finding
-                    for finding in result["diagnostics"]["introduced"]
-                    if finding["rule"] == rule and finding["path"] == target
-                ]
+                found = [finding for finding in result["diagnostics"]["introduced"] if finding["rule"] == rule and finding["path"] == target]
                 assert bool(found) == (label == "incorrect"), (rule, label, result)
                 if found:
                     assert found[0]["line"] > len(prefix.splitlines())
@@ -69,10 +61,7 @@ def main():
             else:
                 path.write_bytes(original)
     assert original_status == git.git(root, "status", "--porcelain=v1", "-z")
-    assert all(
-        ((root / path).read_bytes() if (root / path).exists() else None) == original
-        for path, original in originals.items()
-    )
+    assert all(((root / path).read_bytes() if (root / path).exists() else None) == original for path, original in originals.items())
     print(json.dumps({"checks": results, "restored": True}, indent=2))
 
 

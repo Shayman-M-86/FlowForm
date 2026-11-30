@@ -8,11 +8,18 @@ every number FlowCheck computes side by side:
 Functions
     cognitive     cognitive complexity (Complexipy)
     shape         structural execution complexity (structure.py)
+    concentration score of its most concentrated region (structure.region):
+                  where complexity piles up, not how much there is
+    overhead      written cost of its expressions minus their cheapest
+                  equivalent after equality saturation (egraph.py): repeated
+                  and reducible computation
     conditions    conditions it contains (flows.py)
     reach         app functions calling it runs, directly or not (behaviour.py)
     fan_out       app functions it calls directly
     fan_in        app functions that call it directly
-    inputs        independent sources its result depends on (flows.py)
+    inputs        values from outside its body its result depends on: its
+                  parameters, the globals, fields and classes it reads, and the
+                  app functions whose results it uses (flows.inputs)
     lines         length
 
 Files
@@ -25,6 +32,24 @@ Files
     distance      its furthest import (locality.py)
     cross_domain  imports into another feature or layer
     lines         length
+
+Behaviours (each route, lifespan and the handling of a raised exception;
+startup is the composition root and is left to create_app's own row)
+    functions     app functions it runs (behaviour.py)
+    files         files they live in
+    cognitive     their summed cognitive complexity
+    conditions    conditions in them
+    mechanisms    separate callbacks the framework runs for it
+    decisions     most times one exception's class is decided on while it is
+                  handled: Litestar's handler lookup plus every isinstance,
+                  MRO walk or class-keyed table in the callbacks
+                  (failure_model.py; failure handling only)
+    setup         what wires it up besides the callbacks: registering and
+                  building functions, class-keyed tables (failure handling only)
+
+A behaviour's complexity is spread over small pieces, so no function or file
+measurement sees it: three tidy callbacks can still decide one exception's
+class four times.
 
 Every category has a limit (``LIMITS``, overridable under
 ``[tool.flowcheck.hotspots]``). A value at or over its limit is *over*; at 75%
@@ -48,19 +73,26 @@ import subprocess
 from collections import Counter
 from typing import Any
 
-from flowcheck import behaviour, files, structure
+import networkx as nx
+
+from flowcheck import behaviour, egraph, explain, failure_model, files, structure
+from flowcheck.effects import Effects
+from flowcheck.failure_model import Model
+from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
 from flowcheck.settings import tool_settings
 
-LIMITS: dict[str, dict[str, int]] = {
+LIMITS: dict[str, dict[str, float]] = {
     "functions": {
         "cognitive": 10,
         "shape": 12,
+        "concentration": 4,
+        "overhead": 4,
         "conditions": 6,
         "reach": 10,
         "fan_out": 8,
         "fan_in": 8,
-        "inputs": 40,
+        "inputs": 16,
         "lines": 50,
     },
     "files": {
@@ -70,56 +102,71 @@ LIMITS: dict[str, dict[str, int]] = {
         "imports": 8,
         "consumers": 10,
         "external": 8,
-        "distance": 5,
+        "distance": 6,
         "cross_domain": 5,
         "lines": 300,
+    },
+    "behaviours": {
+        "functions": 8,
+        "files": 4,
+        "cognitive": 15,
+        "conditions": 8,
+        "mechanisms": 3,
+        "decisions": 3,
+        "setup": 4,
     },
 }
 CATEGORIES = 3
 NEAR = 0.75
 
 
-def settings(project) -> tuple[dict[str, dict[str, int]], int]:
+def settings(project) -> tuple[dict[str, dict[str, float]], int]:
     configured = tool_settings(project, "flowcheck").get("hotspots", {})
-    limits = {
-        unit: {**defaults, **configured.get(unit, {})}
-        for unit, defaults in LIMITS.items()
-    }
+    where = "[tool.flowcheck.hotspots]"
+    if unexpected := configured.keys() - {"categories", *LIMITS}:
+        raise ValueError(f"{where}: unknown keys {sorted(unexpected)}; expected categories, {', '.join(LIMITS)}")
+    for unit, defaults in LIMITS.items():
+        if unknown := configured.get(unit, {}).keys() - defaults.keys():
+            raise ValueError(f"{where}.{unit}: unknown measurements {sorted(unknown)}; expected {', '.join(defaults)}")
+    limits = {unit: {**defaults, **configured.get(unit, {})} for unit, defaults in LIMITS.items()}
     return limits, int(configured.get("categories", CATEGORIES))
 
 
-def grade(values: dict[str, int], limits: dict[str, int]) -> dict[str, Any]:
+def grade(values: dict[str, float], limits: dict[str, float]) -> dict[str, Any]:
     over = [name for name, limit in limits.items() if values[name] >= limit]
-    near = [
-        name
-        for name, limit in limits.items()
-        if name not in over and values[name] >= NEAR * limit
-    ]
+    near = [name for name, limit in limits.items() if name not in over and values[name] >= NEAR * limit]
     load = round(sum(values[name] / limit for name, limit in limits.items()), 2)
     return {"over": over, "near": near, "load": load}
 
 
-def function_metrics(project, graphs: Graphs) -> dict[str, dict[str, int]]:
+def regions(project) -> dict[str, structure.Region | None]:
+    return {name: structure.region(function) for name, function in project.functions.items()}
+
+
+def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region | None], effects=None) -> dict[str, dict[str, float]]:
     flows = graphs.flows
+    effects = effects or Effects(project)
     graph = behaviour.runs(graphs)
     complexity = behaviour.function_complexity(project)
     metrics = {}
     for name, function in project.functions.items():
-        reached = set(behaviour.nx.descendants(graph, name)) - {name}
+        reached = set(nx.descendants(graph, name)) - {name}
         metrics[name] = {
             "cognitive": complexity.get(name, 0),
             "shape": structure.profile(function).score,
+            "concentration": region.score if (region := found[name]) else 0.0,
+            "overhead": egraph.analyse(project, function, effects.is_pure).overhead(),
             "conditions": len(flows.within(name, "guard")),
             "reach": len(reached),
             "fan_out": graph.out_degree(name),
             "fan_in": graph.in_degree(name),
-            "inputs": len(flows.sources(flows.returns(name))),
+            "inputs": len(flows.inputs(name)),
             "lines": (function.tolineno or 0) - (function.fromlineno or 0) + 1,
         }
     return metrics
 
 
-def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str, int]]:
+def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str, float]]:
     rows = files.measure(project, graphs.imports, [])
     shape: Counter[str] = Counter()
     for name, values in functions.items():
@@ -140,23 +187,90 @@ def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str
     }
 
 
-def table(project, graphs: Graphs) -> dict[str, Any]:
+def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str, Any]]:
+    """Every behaviour but startup, with its failure-model measurements."""
+    pipeline = Pipeline(project, graphs.flows)
+    graph = behaviour.runs(graphs)
+    complexity = {name: values["cognitive"] for name, values in functions.items()}
+    conditions = {name: values["conditions"] for name, values in functions.items()}
+    found = {}
+    for item in behaviour.behaviours(project, graphs, pipeline):
+        if item.name.startswith("startup:"):
+            continue
+        parts = behaviour.extent(project, graph, complexity, conditions, item.roots)
+        values: dict[str, Any] = {name: parts[name] for name in ("functions", "files", "cognitive", "conditions", "mechanisms")}
+        values["decisions"] = values["setup"] = 0
+        detail: dict[str, Any] = {"entry_points": list(item.roots), "anchor": project.functions[item.main]}
+        if item.name.startswith("failure:"):
+            detail |= failure_detail(project, pipeline, values)
+        found[item.name] = {"metrics": values, **detail}
+    return found
+
+
+def failure_detail(project, pipeline: Pipeline, values: dict) -> dict[str, Any]:
+    """The failure model's measurements: the exception whose class is decided
+    on most often, each decision, and the wiring."""
+    model = Model(project, pipeline)
+    paths = {cls.qname: failure_model.decisions(model, cls) for cls in model.universe.values()}
+    # The class decided on most; among equals the most general, so it stands
+    # for the rest (ApplicationError rather than one of its leaves).
+    worst = max(paths, key=lambda name: (len(paths[name]), -len(model.universe[name].ancestry), name))
+    wiring = failure_model.setup(model)
+    values["decisions"], values["setup"] = len(paths[worst]), len(wiring)
+
+    def describe(decision) -> str:
+        if decision.node is None:
+            return "Litestar: nearest handler by class"
+        where = decision.where if decision.within == decision.where else f"{decision.where} (in {decision.within})"
+        return f"{where} at line {decision.node.lineno}"
+
+    return {
+        "decided": worst,
+        "decisions_detail": [describe(decision) for decision in paths[worst]],
+        "setup_detail": wiring,
+        # The first callback in source order, where the findings are reported.
+        "anchor": min(
+            (project.functions[p.function] for p in pipeline.participants),
+            key=lambda node: (project.paths[node.root().name], node.lineno or 0),
+        ),
+    }
+
+
+def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     """Graded measurements for every function and file (no findings, no
     history): what the guard rules use."""
     limits, categories = settings(project)
-    functions = function_metrics(project, graphs)
+    found = regions(project)
+    functions = function_metrics(project, graphs, found, effects)
     file_values = file_metrics(project, graphs, functions)
+    behaviours = behaviour_metrics(project, graphs, functions)
+    effects = effects or Effects(project)
+    runs = behaviour.runs(graphs)
+
+    def graded(values, unit, describe):
+        row = {"metrics": values, **grade(values, limits[unit])}
+        row["explanations"] = {metric: describe(metric) for metric in [*row["over"], *row["near"]]}
+        return row
+
     return {
         "categories": categories,
         "limits": limits,
         "functions": {
-            name: {"metrics": values, **grade(values, limits["functions"])}
+            name: {
+                **graded(
+                    values,
+                    "functions",
+                    lambda metric, name=name, values=values: explain.function(project, graphs, name, metric, values[metric], runs, effects),
+                ),
+                "region": region.to_dict() if (region := found[name]) else None,
+            }
             for name, values in functions.items()
         },
         "files": {
-            path: {"metrics": values, **grade(values, limits["files"])}
+            path: graded(values, "files", lambda metric, path=path: explain.file(project, graphs, path, metric, functions))
             for path, values in file_values.items()
         },
+        "behaviours": {name: {**row, **grade(row["metrics"], limits["behaviours"])} for name, row in behaviours.items()},
     }
 
 
@@ -172,7 +286,7 @@ def changes(project) -> Counter[str]:
             check=True,
             timeout=30,
         ).stdout
-    except (OSError, subprocess.SubprocessError):
+    except OSError, subprocess.SubprocessError:
         return Counter()
     return Counter(line for line in output.splitlines() if line.endswith(".py"))
 
@@ -204,6 +318,15 @@ def report(project, findings) -> dict[str, Any]:
                 "findings": by_function[name],
             }
             for name, row in graded["functions"].items()
+        ),
+        "behaviours": rank(
+            {
+                "name": name,
+                **{key: value for key, value in row.items() if key != "anchor"},
+                "path": project.paths[row["anchor"].root().name],
+                "hotspot": len(row["over"]) >= graded["categories"],
+            }
+            for name, row in graded["behaviours"].items()
         ),
         "files": rank(
             {

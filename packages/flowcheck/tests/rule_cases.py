@@ -94,8 +94,7 @@ def grant_lookup(body):
         append(
             root,
             SERVICE,
-            "from app.api.guards.permissions import repository\n"
-            "async def submit(grant, session):\n    " + body + "\n",
+            "from app.api.guards.permissions import repository\nasync def submit(grant, session):\n    " + body + "\n",
         )
         semantic_route(
             root,
@@ -178,6 +177,103 @@ def write_route(guarded: bool, body: str):
         )
 
     return apply
+
+
+# Hotspot scenarios -------------------------------------------------------------
+
+LONG_DOCSTRING = '"""' + "\n            ".join(["Explains the probe."] * 50) + '"""'
+DECIDER = """
+        def probe(a, b, c, d, e, f):
+            DOC
+            if a:
+                if b:
+                    return 1
+            if c and d:
+                return 2
+            if e:
+                if f:
+                    return 3
+            elif b:
+                return 4
+            if a or c:
+                return 5
+            if d:
+                return 6
+            return 0
+    """
+
+
+def many_functions(count: int, *, decisions: bool, padding: int) -> str:
+    body = "    if a:\n        if b:\n            return 1\n    return 0\n" if decisions else "    return a\n"
+    functions = "".join(f"def probe_{index}(a, b):\n{body}\n" for index in range(count))
+    notes = "".join(f"# Note {index}.\n" for index in range(padding))
+    return '"""Probe module."""\n' + notes + functions
+
+
+# The failure pipeline in app/api/errors.py, edited in place --------------------
+
+ERRORS = "app/api/errors.py"
+CLASSIFY = """    elif isinstance(error, ApplicationError):
+        status = response_for(error)[0]
+"""
+SILENCE = "    if status < HTTP_500_INTERNAL_SERVER_ERROR:\n"
+
+
+def edit_errors(old, new):
+    def apply(root):
+        replace(root, ERRORS, old, new)
+
+    return apply
+
+
+SCORING = """def {name}({a}, {b}):
+            {c} = sum({a})
+            {d} = len({b})
+            if {c} > {d}:
+                {c} = {d}
+            ratio = round({c} / {d}, 2) if {d} else 0
+            label = str(ratio)
+            return label, ratio, {c}
+"""
+SCORING_REORDERED = """def tally(responses, scales):
+            cap = len(scales)
+            amount = sum(responses)
+            if amount > cap:
+                amount = cap
+            share = round(amount / cap, 2) if cap else 0
+            text = str(share)
+            return text, share, amount
+"""
+
+
+def chained_route(count: int, *, decisions: bool):
+    """A route running a chain of ``count`` service steps, each deciding
+    (``if value and value.title``) or not."""
+
+    def apply(root):
+        steps = []
+        for index in range(count):
+            following = f"step{index + 1}(value)" if index + 1 < count else "value"
+            if decisions:
+                steps.append(f"def step{index}(value):\n    if value and value.title:\n        return {following}\n    return None\n")
+            else:
+                steps.append(f"def step{index}(value):\n    return {following}\n")
+        append(root, SERVICE, "\n".join(steps))
+        semantic_route(root, "return service.step0(data)")
+
+    return apply
+
+
+CONVERTER = """
+        from litestar.plugins.problem_details import ProblemDetailsConfig, ProblemDetailsException
+        class ProbeError(Exception):
+            pass
+        class ProbeMissingError(ProbeError):
+            pass
+        def convert(error):
+            BODY
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+"""
 
 
 CASES = [
@@ -584,27 +680,19 @@ CASES = [
     Case(
         "FF-R3-005",
         ROUTES,
-        bad=validation(
-            "if not project_id or not survey_id:\n    raise ValueError('invalid input')\nreturn {}"
-        ),
+        bad=validation("if not project_id or not survey_id:\n    raise ValueError('invalid input')\nreturn {}"),
         clean=(
             validation("return {}"),
-            validation(
-                "if not project_id:\n    raise ValidationException('invalid input')\nreturn {}"
-            ),
+            validation("if not project_id:\n    raise ValidationException('invalid input')\nreturn {}"),
         ),
     ),
     Case(
         "FF-R5-002",
         SERVICE,
-        bad=grant_lookup(
-            "return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)"
-        ),
+        bad=grant_lookup("return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)"),
         clean=(
             grant_lookup("return grant"),
-            grant_lookup(
-                "return await repository.get_grant(session, grant.sub, 999, grant.survey_id)"
-            ),
+            grant_lookup("return await repository.get_grant(session, grant.sub, 999, grant.survey_id)"),
         ),
     ),
     Case(
@@ -654,9 +742,7 @@ CASES = [
             features("from app.features.beta import service as beta\n", ""),
             features(
                 "from app.features.beta import service as beta\n",
-                "from typing import TYPE_CHECKING\n"
-                "if TYPE_CHECKING:\n"
-                "    from app.features.alpha import service as alpha\n",
+                "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.features.alpha import service as alpha\n",
             ),
         ),
     ),
@@ -786,12 +872,8 @@ CASES = [
         # Declared: models never import integrations.
         "FF-R3-001",
         "app/models/probe.py",
-        bad=modules(
-            {"app/models/probe.py": "from app.integrations import key_cache\n"}
-        ),
-        clean=(
-            modules({"app/models/probe.py": "from app.models.schema import types\n"}),
-        ),
+        bad=modules({"app/models/probe.py": "from app.integrations import key_cache\n"}),
+        clean=(modules({"app/models/probe.py": "from app.models.schema import types\n"}),),
     ),
     Case(
         "FF-R3-011",
@@ -1088,6 +1170,311 @@ CASES = [
                         await session.execute("SELECT 1")
                 except OSError:
                     raise
+    """,
+        ),
+    ),
+    Case(
+        "FF-C-002",
+        SERVICE,
+        bad=DECIDER.replace("DOC", LONG_DOCSTRING),
+        clean=(
+            # The same decisions in a short function: two categories, not three.
+            DECIDER.replace("DOC", '"""Decide."""'),
+            # Long but simple.
+            f"""
+        def probe(value):
+            {LONG_DOCSTRING}
+            return value
+    """,
+        ),
+    ),
+    Case(
+        "FF-C-003",
+        "app/features/surveys/hotspot_probe.py",
+        bad=many_functions(16, decisions=True, padding=240),
+        clean=(
+            many_functions(16, decisions=False, padding=0),
+            many_functions(4, decisions=True, padding=240),
+        ),
+    ),
+    Case(
+        "FF-C-004",
+        SERVICE,
+        # Long but simple: over in one measurement.
+        bad=f"""
+        def probe(value):
+            {LONG_DOCSTRING}
+            return value
+    """,
+        clean=(
+            """
+        def probe(value):
+            \"\"\"Probe.\"\"\"
+            return value
+    """,
+            # Over in many: reported once, as a hotspot (FF-C-002).
+            DECIDER.replace("DOC", LONG_DOCSTRING),
+        ),
+    ),
+    Case(
+        "FF-C-005",
+        "app/features/surveys/hotspot_probe.py",
+        # Long but otherwise small: over in one measurement.
+        bad=many_functions(4, decisions=False, padding=320),
+        clean=(
+            many_functions(4, decisions=False, padding=0),
+            # Over in many: reported once, as a hotspot (FF-C-003).
+            many_functions(16, decisions=True, padding=240),
+        ),
+    ),
+    Case(
+        "FF-R5-007",
+        ERRORS,
+        # The hook treats every application error as a 500; the response uses the table.
+        bad=edit_errors(CLASSIFY, CLASSIFY.replace("response_for(error)[0]", "HTTP_500_INTERNAL_SERVER_ERROR")),
+        clean=(
+            unchanged,
+            # The same statuses, written as a separate branch.
+            edit_errors(
+                CLASSIFY,
+                "    elif isinstance(error, NotFoundError):\n        status = HTTP_404_NOT_FOUND\n" + CLASSIFY,
+            ),
+        ),
+    ),
+    Case(
+        "FF-R5-008",
+        ERRORS,
+        # 500 and 503 responses are no longer logged.
+        bad=edit_errors(SILENCE, SILENCE.replace("<", "<=").replace("HTTP_500_INTERNAL_SERVER_ERROR", "HTTP_503_SERVICE_UNAVAILABLE")),
+        clean=(
+            unchanged,
+            # Expected outcomes recorded at debug level are not failures.
+            edit_errors(
+                "        return  # an expected outcome, not a failure\n",
+                '        logger.debug("%s: %s", where, status)\n        return\n',
+            ),
+        ),
+    ),
+    Case(
+        "FF-R8-006",
+        ERRORS,
+        # Litestar's HTTP exceptions never carry a status below 400.
+        bad=edit_errors(
+            "    if isinstance(error, HTTPException):\n",
+            "    if isinstance(error, HTTPException) and error.status_code < 400:\n        return\n    if isinstance(error, HTTPException):\n",
+        ),
+        clean=(
+            unchanged,
+            # A status some HTTP exception can carry.
+            edit_errors(
+                "    if isinstance(error, HTTPException):\n",
+                "    if isinstance(error, HTTPException) and error.status_code == 418:\n        return\n    if isinstance(error, HTTPException):\n",
+            ),
+        ),
+    ),
+    Case(
+        "FF-R6-004",
+        SERVICE,
+        # The same scoring, renamed and with independent steps reordered.
+        bad=f"""
+        {SCORING.format(name="score", a="answers", b="weights", c="total", d="limit")}
+        {SCORING_REORDERED}
+    """,
+        clean=(
+            f"""
+        {SCORING.format(name="score", a="answers", b="weights", c="total", d="limit")}
+    """,
+            # The same shape around different operations.
+            f"""
+        {SCORING.format(name="score", a="answers", b="weights", c="total", d="limit")}
+        {SCORING.format(name="rank", a="answers", b="weights", c="total", d="limit").replace("sum(", "max(").replace("len(", "min(")}
+    """,
+        ),
+    ),
+    Case(
+        "FF-R7-002",
+        SERVICE,
+        # A tuple built only to take its first item.
+        bad="""
+        def probe(values):
+            first = (len(values), sum(values))[0]
+            return first
+    """,
+        clean=(
+            """
+        def probe(values):
+            return len(values)
+    """,
+            # Both items are used.
+            """
+        def probe(values):
+            count, total = len(values), sum(values)
+            return count, total
+    """,
+        ),
+    ),
+    Case(
+        "FF-R8-007",
+        SERVICE,
+        # Litestar picked convert for ProbeError; convert picks again among subclasses.
+        bad=CONVERTER.replace(
+            "BODY",
+            "if isinstance(error, ProbeMissingError):\n"
+            "                return ProblemDetailsException(status_code=404)\n"
+            "            return ProblemDetailsException(status_code=500)",
+        ),
+        clean=(
+            CONVERTER.replace("BODY", "return ProblemDetailsException(status_code=500)"),
+            # A class check that does not change the response.
+            CONVERTER.replace(
+                "BODY",
+                "if isinstance(error, ProbeMissingError):\n"
+                '                return ProblemDetailsException(status_code=500, title="Missing")\n'
+                "            return ProblemDetailsException(status_code=500)",
+            ),
+        ),
+    ),
+    Case(
+        "FF-C-006",
+        ROUTES,
+        # Nine functions, eight decisions, sixteen points of cognitive complexity.
+        bad=chained_route(8, decisions=True),
+        clean=(
+            chained_route(2, decisions=True),
+            # Long but undecided: over in functions only (FF-C-007).
+            chained_route(8, decisions=False),
+        ),
+    ),
+    Case(
+        "FF-C-007",
+        ROUTES,
+        bad=chained_route(8, decisions=False),
+        clean=(
+            chained_route(2, decisions=False),
+            # Over in many: reported once, as a hotspot (FF-C-006).
+            chained_route(8, decisions=True),
+        ),
+    ),
+    Case(
+        "FF-C-008",
+        SERVICE,
+        bad="""
+        def build(a, b, c):
+            def later():
+                return a + b + c
+            return later
+    """,
+        clean=(
+            # The dependencies are parameters, bound explicitly.
+            """
+        from functools import partial
+        def later(a, b, c):
+            return a + b + c
+        def build(a, b, c):
+            return partial(later, a, b, c)
+    """,
+            # A closure used in place never runs out of sight of its context.
+            """
+        def build(a, b, c):
+            def later():
+                return a + b + c
+            return later()
+    """,
+        ),
+    ),
+    Case(
+        "FF-C-009",
+        SERVICE,
+        bad="""
+        class Probe:
+            def __init__(self, policy):
+                self.policy = policy
+        def build():
+            return Probe(policy=lambda scope: "a" if scope else "b")
+    """,
+        clean=(
+            """
+        class Probe:
+            def __init__(self, policy):
+                self.policy = policy
+        def name_for(scope):
+            return "a" if scope else "b"
+        def build():
+            return Probe(policy=name_for)
+    """,
+            # A lambda that only adapts a call decides nothing.
+            """
+        class Probe:
+            def __init__(self, policy):
+                self.policy = policy
+        def build():
+            return Probe(policy=lambda scope: str(scope))
+    """,
+        ),
+    ),
+    Case(
+        "FF-C-010",
+        SERVICE,
+        bad="""
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace import TracerProvider
+        def build():
+            provider = TracerProvider()
+            trace.set_tracer_provider(provider)
+            def later():
+                return provider
+            return later
+    """,
+        clean=(
+            """
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace import TracerProvider
+        def build():
+            provider = TracerProvider()
+            trace.set_tracer_provider(provider)
+            return provider
+    """,
+            # Deferred behaviour as its own function, bound explicitly.
+            """
+        from functools import partial
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace import TracerProvider
+        def later(provider):
+            return provider
+        def build():
+            provider = TracerProvider()
+            trace.set_tracer_provider(provider)
+            return partial(later, provider)
+    """,
+        ),
+    ),
+    Case(
+        "FF-R2-006",
+        SERVICE,
+        bad="""
+        def run(first, second):
+            try:
+                return first.read()
+            finally:
+                first.close()
+                second.close()
+    """,
+        clean=(
+            """
+        from contextlib import ExitStack
+        def run(first, second):
+            with ExitStack() as cleanup:
+                cleanup.callback(second.close)
+                cleanup.callback(first.close)
+                return first.read()
+    """,
+            # One release has nothing after it to skip.
+            """
+        def run(first):
+            try:
+                return first.read()
+            finally:
+                first.close()
     """,
         ),
     ),

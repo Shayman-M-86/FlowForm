@@ -116,16 +116,11 @@ class Rule:
     def applies_to(self) -> str:
         if not self.paths:
             return "all of `app/`"
-        return ", ".join(
-            f"not `{p[1:]}`" if p.startswith("!") else f"`{p}`" for p in self.paths
-        )
+        return ", ".join(f"not `{p[1:]}`" if p.startswith("!") else f"`{p}`" for p in self.paths)
 
     def table_row(self) -> str:
         severity = self.severity_note or self.severity.capitalize()
-        return (
-            f"| `{self.id}` | {self.root_cause or '—'} | {self.detection} "
-            f"| {self.applies_to()} | {severity} |"
-        )
+        return f"| `{self.id}` | {self.root_cause or '—'} | {self.detection} | {self.applies_to()} | {severity} |"
 
 
 _RULES: dict[str, Rule] = {}
@@ -153,11 +148,7 @@ def suppressible() -> frozenset[str]:
 def provider_rules(provider: str) -> dict[str, Rule]:
     """The allowlisted diagnostics of one provider, by the provider's own code."""
     prefix = f"{provider}/"
-    return {
-        id.removeprefix(prefix): item
-        for id, item in rules().items()
-        if item.kind == "provider" and id.startswith(prefix)
-    }
+    return {id.removeprefix(prefix): item for id, item in rules().items() if item.kind == "provider" and id.startswith(prefix)}
 
 
 def checks() -> list[Check]:
@@ -166,8 +157,4 @@ def checks() -> list[Check]:
 
 def documentation_table(provider: bool = False) -> list[str]:
     """flowcheck's own rules, or (``provider=True``) the provider allowlist."""
-    return [
-        item.table_row()
-        for item in rules().values()
-        if (item.kind == "provider") == provider
-    ]
+    return [item.table_row() for item in rules().values() if (item.kind == "provider") == provider]

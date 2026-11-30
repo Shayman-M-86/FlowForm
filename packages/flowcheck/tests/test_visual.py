@@ -31,19 +31,11 @@ def test_visualize_embeds_contexts_graphs_and_findings(app_copy, tmp_path, capsy
 
     nodes = {node["id"]: node for node in data["execution"]["nodes"]}
     ready = next(c["id"] for c in data["contexts"] if c["label"] == "GET /health/ready")
-    assert (
-        data["execution"]["lifetimes"]["app.features.health.routes.readiness"][ready]
-        == "request"
-    )
-    assert all(
-        edge["source"] in nodes and edge["target"] in nodes
-        for edge in data["execution"]["edges"]
-    )
+    assert data["execution"]["lifetimes"]["app.features.health.routes.readiness"][ready] == "request"
+    assert all(edge["source"] in nodes and edge["target"] in nodes for edge in data["execution"]["edges"])
 
     modules = {node["id"] for node in data["modules"]["nodes"]}
     assert {"app.core.app", "app.features.surveys.service"} <= modules
-    assert any(
-        f["rule"] == "FF-R8-001" and f["symbol"] == "leftover" for f in data["findings"]
-    )
+    assert any(f["rule"] == "FF-R8-001" and f["symbol"] == "leftover" for f in data["findings"])
     # Source text cannot close the data script early.
     assert page.count("</script>") == page.count("<script")

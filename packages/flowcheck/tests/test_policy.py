@@ -62,11 +62,7 @@ def test_core_raised_errors_and_enums_are_not_startup_dependencies(app_copy):
 @pytest.mark.parametrize("placement", ["inline", "above"])
 def test_justified_suppression_hides_the_finding(app_copy, placement):
     comment = "  # flowcheck: ignore[FF-R3-001] adapter owns this import"
-    source = (
-        VIOLATION.format(comment=comment)
-        if placement == "inline"
-        else comment.strip() + "\n" + VIOLATION.format(comment="")
-    )
+    source = VIOLATION.format(comment=comment) if placement == "inline" else comment.strip() + "\n" + VIOLATION.format(comment="")
     (app_copy / CAPABILITY).write_text(source)
     findings, result, code = check(app_copy)
     assert "FF-R3-001" not in findings and code == 0
@@ -75,33 +71,25 @@ def test_justified_suppression_hides_the_finding(app_copy, placement):
 
 
 def test_unjustified_and_stale_suppressions_are_reported(app_copy):
-    (app_copy / CAPABILITY).write_text(
-        VIOLATION.format(comment="  # flowcheck: ignore[FF-R3-001]")
-    )
+    (app_copy / CAPABILITY).write_text(VIOLATION.format(comment="  # flowcheck: ignore[FF-R3-001]"))
     findings, result, code = check(app_copy)
     assert findings["FF-R3-001"]["severity"] == "error" and code == 1
     assert findings["FF-S-001"]["severity"] == "warning"
     assert result["suppressed"] == 0
 
-    (app_copy / CAPABILITY).write_text(
-        "value = 1  # flowcheck: ignore[FF-R3-001] no longer needed\n"
-    )
+    (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[FF-R3-001] no longer needed\n")
     findings, _, code = check(app_copy)
     assert findings["FF-S-002"]["severity"] == "warning" and code == 0
 
 
 def test_provider_suppression_is_not_stale_when_provider_skipped(app_copy):
-    (app_copy / CAPABILITY).write_text(
-        "value = 1  # flowcheck: ignore[ruff/TRY203] generated constant\n"
-    )
+    (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[ruff/TRY203] generated constant\n")
     findings, _, _ = check(app_copy)
     assert "FF-S-002" not in findings
 
 
 def test_suppressing_a_provider_diagnostic_outside_the_allowlist_is_unknown(app_copy):
-    (app_copy / CAPABILITY).write_text(
-        "value = 1  # flowcheck: ignore[ruff/E501] long generated constant\n"
-    )
+    (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[ruff/E501] long generated constant\n")
     findings, _, _ = check(app_copy)
     assert "unknown rules" in findings["FF-S-001"]["message"]
 
@@ -136,12 +124,7 @@ def test_providers_report_only_allowlisted_diagnostics(app_copy):
         "    return 0\n",
     )
     project = Project(app_copy)
-    found = {
-        f.rule: f
-        for name in providers.PROVIDERS
-        for f in providers.collect(name, project)
-        if f.path == SERVICE
-    }
+    found = {f.rule: f for name in providers.PROVIDERS for f in providers.collect(name, project) if f.path == SERVICE}
     assert set(found) == {
         "ruff/C400",
         "pyright/reportUnnecessaryIsInstance",
@@ -159,9 +142,7 @@ def test_contracts_report_changed_security_models(app_copy, capsys):
         "def read(*args):\n    return None\n",
     )
     assert main(["contracts", "--root", str(app_copy), "--format", "json"]) == 1
-    rows = {
-        row["symbol"]: row for row in json.loads(capsys.readouterr().out)["contracts"]
-    }
+    rows = {row["symbol"]: row for row in json.loads(capsys.readouterr().out)["contracts"]}
     changed = rows["app.api.guards.permissions.tokens.read"]
     assert changed["status"] == "changed"
     assert changed["reviewed"] == contracts.SECURITY_CONTRACTS[changed["symbol"]]
@@ -185,17 +166,11 @@ def test_path_overrides_apply_only_to_matching_files(app_copy, capsys):
         return check(app_copy)[0]
 
     base = '[[tool.flowcheck.paths]]\nmatch = {match}\n{key} = ["FF-R3-009"]\n'
-    assert "FF-R3-009" not in configure(
-        base.format(match='["app/features/surveys/**"]', key="ignore")
-    )
-    assert "FF-R3-009" in configure(
-        base.format(match='["app/integrations/**"]', key="ignore")
-    )
+    assert "FF-R3-009" not in configure(base.format(match='["app/features/surveys/**"]', key="ignore"))
+    assert "FF-R3-009" in configure(base.format(match='["app/integrations/**"]', key="ignore"))
     downgraded = configure(base.format(match='["app/features/**"]', key="warn"))
     assert downgraded["FF-R3-009"]["severity"] == "warning"
-    excluded = configure(
-        base.format(match='["app/features/**", "!app/features/surveys/**"]', key="warn")
-    )
+    excluded = configure(base.format(match='["app/features/**", "!app/features/surveys/**"]', key="warn"))
     assert excluded["FF-R3-009"]["severity"] == "error"
 
     pyproject.write_text('[[tool.flowcheck.paths]]\nignore = ["FF-R3-009"]\n')

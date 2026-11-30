@@ -66,22 +66,16 @@ class Effects:
         for statement in function.body:
             # A docstring or other bare constant is the only allowed expression
             # statement; any other one exists for its effect.
-            if isinstance(statement, nodes.Expr) and not isinstance(
-                statement.value, nodes.Const
-            ):
+            if isinstance(statement, nodes.Expr) and not isinstance(statement.value, nodes.Const):
                 return False
             for node in statement.nodes_of_class(nodes.NodeNG):
                 if isinstance(node, EFFECTFUL):
                     return False
                 if isinstance(node, nodes.Subscript) and node.ctx != Context.Load:
                     return False  # item assignment or deletion
-                if isinstance(node, nodes.Expr) and not isinstance(
-                    node.value, nodes.Const
-                ):
+                if isinstance(node, nodes.Expr) and not isinstance(node.value, nodes.Const):
                     return False
-                if isinstance(node, nodes.Call) and not self.is_pure(
-                    self.project.resolve(node.func)
-                ):
+                if isinstance(node, nodes.Call) and not self.is_pure(self.project.resolve(node.func)):
                     return False
         return True
 

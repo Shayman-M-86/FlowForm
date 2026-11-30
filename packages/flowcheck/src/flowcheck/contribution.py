@@ -52,14 +52,7 @@ def classify(project) -> dict[str, Contribution]:
 
 
 def kind(project, function) -> str:
-    body = [
-        statement
-        for statement in function.body
-        if not (
-            isinstance(statement, nodes.Expr)
-            and isinstance(statement.value, nodes.Const)
-        )
-    ]
+    body = [statement for statement in function.body if not (isinstance(statement, nodes.Expr) and isinstance(statement.value, nodes.Const))]
     if len(body) != 1 or not isinstance(body[0], nodes.Return) or body[0].value is None:
         return "work"
     value = body[0].value
@@ -137,9 +130,7 @@ def elements_are(node, parameters: set[str]) -> bool:
         values = [value for _, value in node.items]
     else:
         values = list(node.elts)
-    return bool(values) and all(
-        isinstance(v, nodes.Name) and v.name in parameters for v in values
-    )
+    return bool(values) and all(isinstance(v, nodes.Name) and v.name in parameters for v in values)
 
 
 def comprehensions():
