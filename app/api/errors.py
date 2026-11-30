@@ -111,9 +111,7 @@ def log_exception(logger: Logger, scope: Scope, traceback: list[str]) -> None:
         return  # an expected outcome, not a failure
     if isinstance(error, UnavailableError):
         cause = error.__cause__ or error
-        logger.warning(
-            "%s: %s (%s: %s)", where, error.detail, type(cause).__name__, cause
-        )
+        logger.warning("%s: %s (%s: %s)", where, error.detail, type(cause).__name__, cause)
         return
     # Litestar's own wording, with the exception attached for log exporters.
     logger.exception(

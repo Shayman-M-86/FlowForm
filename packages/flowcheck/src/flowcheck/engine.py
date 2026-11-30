@@ -17,7 +17,7 @@ from collections import defaultdict
 from functools import cached_property
 
 from flowcheck import architecture as a
-from flowcheck import registry
+from flowcheck import contribution, registry
 from flowcheck.architecture import Architecture
 from flowcheck.effects import Effects
 from flowcheck.graphs import Graphs
@@ -46,6 +46,11 @@ class Context:
     @cached_property
     def execution(self):
         return self.project.execution()
+
+    @cached_property
+    def contributions(self):
+        """What each function adds: forwards, constant, ... (see contribution.py)."""
+        return contribution.classify(self.project)
 
     @cached_property
     def effects(self):

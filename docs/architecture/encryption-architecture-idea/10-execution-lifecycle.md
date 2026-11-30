@@ -20,6 +20,30 @@ the baseline requires the material to exist before issuance.
 
 ## Session creation
 
+```mermaid
+sequenceDiagram
+    participant Browser as Participant
+    participant Core as Core issuer
+    participant DB as Core database
+    participant KMS as AWS KMS
+    Browser->>Core: Start session with applicable entry credentials
+    Core->>DB: Resolve access, subject, pinned version and survey material
+    DB-->>Core: Definition, public key and protected linkage key
+    opt Survey linkage key needs recovery
+        Core->>KMS: Unwrap survey linkage key
+        KMS-->>Core: Survey linkage key
+    end
+    Note over Core: Generate independent session key pair and addressing secret
+    Note over Core: Protect secrets, derive locators, prepare signed bundle
+    Core->>DB: Atomically commit session, recovery material and link consumption
+    DB-->>Core: Commit succeeds
+    Core-->>Browser: Session JWT and signed question segments
+    Note over Core: Release transient session secrets
+```
+
+The response database is absent from session creation. If the core commit
+fails, the issuer does not return usable credentials.
+
 1. Resolve survey/link access and any subject relationship using core state.
 2. Pin the survey version and locally resolvable response-store namespace.
 3. Generate the session encryption pair and random addressing secret.
@@ -42,6 +66,23 @@ replace the original recovery material.
 
 ## Answer saving
 
+```mermaid
+sequenceDiagram
+    participant Browser as Participant
+    participant Save as Main API save endpoint
+    participant DB as Response database
+    Browser->>Save: Session JWT + question segment + answer
+    Note over Save: Verify signatures, expiry, purpose and session binding
+    Note over Save: Validate the answer against signed constraints
+    Note over Save: Encrypt with verified session public key
+    Save->>DB: Upsert enc and ciphertext at signed locator
+    DB-->>Save: Commit succeeds
+    Save-->>Browser: Saved acknowledgement
+```
+
+All request-specific authority comes from the verified tokens. The sequence
+uses no core read or private-key recovery.
+
 The participant sends the session JWT, one question segment, answer state, and
 answer value. The endpoint applies the verification and validation contracts,
 then encrypts using the verified session public key and upserts at the verified
@@ -61,6 +102,23 @@ not a required synchronous core write in this baseline.
 
 ## Completion and renewal
 
+The baseline keeps core lifecycle state and already issued write authority on
+separate timelines:
+
+```mermaid
+sequenceDiagram
+    participant Browser as Participant
+    participant Core as Core lifecycle operation
+    participant Save as Save endpoint
+    Browser->>Core: Complete session under dedicated completion policy
+    Note over Core: Mark completed and refuse future renewal
+    Core-->>Browser: Completion recorded
+    Browser->>Save: Save using an unexpired existing credential pair
+    Note over Save: Existing tokens still authorise writes in baseline
+    Save-->>Browser: Accept if verification, validation and storage succeed
+    Note over Browser,Save: After token expiry, the same pair is rejected
+```
+
 Completion is a separate stateful core operation. It authenticates the caller
 under a dedicated policy, records lifecycle state, and performs any completeness
 checks the product requires. Its exact credential and validation policy remain
@@ -73,6 +131,30 @@ additional revocation or write-gating mechanism. Completion must also specify
 how it handles saves concurrently committing or arriving after completion.
 
 ## Authorised bulk recovery
+
+```mermaid
+sequenceDiagram
+    participant Owner as Survey owner
+    participant Recovery as Authorised recovery
+    participant Core as Core database
+    participant KMS as AWS KMS
+    participant Response as Response database
+    Owner->>Recovery: Request permitted plaintext results
+    Note over Recovery: Enforce current result access
+    Recovery->>Core: Read sessions, pinned definitions and protected keys
+    Core-->>Recovery: Recovery records and immutable versions
+    Recovery->>KMS: Unwrap required survey secrets by version
+    KMS-->>Recovery: Survey private keys and linkage keys
+    loop Each session in bounded batches
+        Note over Recovery: Recover session private key and addressing secret
+        Note over Recovery: Derive locators from pinned question UUIDs
+        Recovery->>Response: Batch read expected locators
+        Response-->>Recovery: Ciphertexts and missing locations
+        Note over Recovery: Decrypt and validate question identities
+    end
+    Recovery-->>Owner: Permitted results or streamed export
+    Note over Recovery: Release secret material and record redacted audit event
+```
 
 1. Authorise the operator for the requested project's survey results and the
    requested plaintext operation.

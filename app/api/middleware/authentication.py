@@ -31,9 +31,7 @@ class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
         self.settings = settings
         self.auth0 = create_auth0_client(settings, async_client)
 
-    async def authenticate_request(
-        self, connection: ASGIConnection
-    ) -> AuthenticationResult:
+    async def authenticate_request(self, connection: ASGIConnection) -> AuthenticationResult:
         try:
             claims = await self.auth0.verify_request(
                 headers={"authorization": connection.headers.get("authorization", "")},

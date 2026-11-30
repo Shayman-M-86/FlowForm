@@ -14,6 +14,17 @@ historical recovery uses recorded versions.
 
 ## Rotation behaviour
 
+Reprotecting a secret and replacing the secret have different storage effects:
+
+```mermaid
+flowchart TD
+    Change{"What changes?"}
+    Change -->|"Survey linkage protection key"| Rewrap["Open and reprotect<br/>the SAME session addressing secret"]
+    Rewrap --> Stable["Locators stay the same<br/>Update core protection references"]
+    Change -->|"Session addressing secret"| Replace["Generate a DIFFERENT addressing secret"]
+    Replace --> Move["Every locator changes<br/>Move answers and reissue segments"]
+```
+
 | Material | New work | Existing data |
 | --- | --- | --- |
 | KMS root | Use configured root/policy | Retain decryption access or rewrap protected survey material |
@@ -33,6 +44,22 @@ rewrite existing ciphertext. See [AWS KMS rotation behaviour](https://docs.aws.a
 
 ## Revocation and deletion
 
+```mermaid
+flowchart TD
+    Start["Begin session deletion"] --> Renewal["Stop credential renewal"]
+    Renewal --> Gate{"Outstanding write capabilities<br/>expired or invalidated?"}
+    Gate -->|"No"| Wait["Wait or apply selected write gate"]
+    Wait --> Gate
+    Gate -->|"Yes"| Derive["Retain recovery material<br/>Derive all expected locators"]
+    Derive --> Delete["Delete response rows<br/>Retry partial failures"]
+    Delete --> Confirm{"Required deletion complete?"}
+    Confirm -->|"No"| Delete
+    Confirm -->|"Yes"| Remove["Remove core recovery material<br/>Apply backup retention policy"]
+```
+
+This ordering keeps addresses recoverable until response deletion completes and
+prevents valid outstanding capabilities from recreating the deleted rows.
+
 Token revocation changes write authority; key destruction changes recoverability.
 These are different operations. Deleting a core record does not withdraw a
 previously issued capability. A valid outstanding token can recreate a deleted
@@ -50,6 +77,18 @@ Deleting the only session private-key copy can make answers unreadable while
 their addresses remain discoverable from retained capabilities.
 
 ## Backup and disaster recovery
+
+```mermaid
+flowchart TD
+    Core["Core backup<br/>Session + protected recovery material"] --> Restore["Recover historical answers"]
+    Definition["Pinned definition backup<br/>Exact question UUIDs"] --> Restore
+    Rows["Response backup<br/>Ciphertexts and encapsulations"] --> Restore
+    KMS["Available KMS keys<br/>Permissions + contexts"] --> Restore
+    Versions["Supported formats<br/>Historical store routing"] --> Restore
+```
+
+All five inputs are needed for full reconstruction; restoring ciphertexts alone
+does not restore the relationships or decryption authority.
 
 Recovery needs all of the following:
 

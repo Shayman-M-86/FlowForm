@@ -43,9 +43,7 @@ AUTHZ = "flowform.authorization"
 tracer = trace.get_tracer(__name__)
 
 
-async def require_permission(
-    connection: ASGIConnection, handler: BaseRouteHandler
-) -> None:
+async def require_permission(connection: ASGIConnection, handler: BaseRouteHandler) -> None:
     permission_guard: PermissionGuard = connection.app.state.permission_guard
     await permission_guard(connection, handler)
 
@@ -66,39 +64,27 @@ class PermissionGuard:
         record_exception=False,
         set_status_on_exception=False,
     )
-    async def __call__(
-        self, connection: ASGIConnection, handler: BaseRouteHandler
-    ) -> None:
+    async def __call__(self, connection: ASGIConnection, handler: BaseRouteHandler) -> None:
         permission: PermissionName = handler.opt["permission"]
         resource: Resource = handler.opt["resource"]
         # The Auth0 user ID (the access token's "sub" claim, e.g. "auth0|abc123"),
         # set by Auth0AuthenticationMiddleware. Full claims are on connection.auth.
         auth0_user_id: str = connection.user
         project_id = connection.path_params["project_id"]
-        survey_id = (
-            connection.path_params["survey_id"] if resource == "survey" else None
-        )
+        survey_id = connection.path_params["survey_id"] if resource == "survey" else None
 
         span = trace.get_current_span()
         # No user or resource IDs in trace attributes.
 
         # 1. Reuse the token if it is valid for this user and resource.
-        grant: tokens.Grant | None = (
-            None
-            if handler.opt.get("fresh", False)
-            else tokens.read(connection.headers.get(tokens.HEADER), self.secret)
-        )
-        cached = grant is not None and grant.applies_to(
-            auth0_user_id, project_id, survey_id
-        )
+        grant: tokens.Grant | None = None if handler.opt.get("fresh", False) else tokens.read(connection.headers.get(tokens.HEADER), self.secret)
+        cached = grant is not None and grant.applies_to(auth0_user_id, project_id, survey_id)
         span.set_attribute(f"{AUTHZ}.cache", "hit" if cached else "miss")
 
         # 2. Otherwise ask the database. A session is only opened here.
         if not cached:
             async with self.sessions() as session:
-                grant = await repository.get_grant(
-                    session, auth0_user_id, project_id, survey_id
-                )
+                grant = await repository.get_grant(session, auth0_user_id, project_id, survey_id)
 
         # 3. Decide.
         if grant is None or permission not in grant.permissions:
@@ -106,6 +92,4 @@ class PermissionGuard:
             raise PermissionDeniedException()
         span.set_attribute(f"{AUTHZ}.outcome", "granted")
         connection.state.permission = grant
-        connection.state.permission_token = (
-            None if cached else tokens.issue(grant, self.secret)
-        )
+        connection.state.permission_token = None if cached else tokens.issue(grant, self.secret)

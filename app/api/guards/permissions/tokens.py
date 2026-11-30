@@ -36,11 +36,7 @@ class Grant(msgspec.Struct, frozen=True, gc=False):
         project_id: int,
         survey_id: int | None,
     ) -> bool:
-        return (
-            self.sub == subject
-            and self.project_id == project_id
-            and self.survey_id == survey_id
-        )
+        return self.sub == subject and self.project_id == project_id and self.survey_id == survey_id
 
 
 def issue(grant: Grant, secret: SecretStr) -> str:

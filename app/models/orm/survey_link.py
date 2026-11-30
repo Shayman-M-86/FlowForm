@@ -42,44 +42,24 @@ class SurveyLink(CoreBase, kw_only=True):
 
     __tablename__ = "survey_links"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False
-    )
-    project_id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
-    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
+    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, nullable=False)
     name: Mapped[SurveyLinkName] = mapped_column(Text, nullable=False)
     token: Mapped[SurveyLinkToken] = mapped_column(Text, nullable=False, unique=True)
-    is_active: Mapped[bool] = mapped_column(
-        Boolean, server_default=text("true"), nullable=False, default=True
-    )
-    link_type: Mapped[SurveyLinkType] = mapped_column(
-        Text, server_default=text("'general'"), nullable=False, default="general"
-    )
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False, default=True)
+    link_type: Mapped[SurveyLinkType] = mapped_column(Text, server_default=text("'general'"), nullable=False, default="general")
     # How the assignment was created ('manual' | 'automated'). Informational only.
-    assignment_source: Mapped[SurveyLinkAssignmentSource] = mapped_column(
-        Text, nullable=False
-    )
+    assignment_source: Mapped[SurveyLinkAssignmentSource] = mapped_column(Text, nullable=False)
     # The sole assignment. A participant resolves to a subject AND an identity,
     # so the link reaches both through this column alone.
     # TODO: add the project_participants foreign key (ON DELETE RESTRICT) and the
     # assigned_participant relationship once that table is mapped.
-    assigned_participant_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, nullable=True, default=None
-    )
-    expires_at: Mapped[Timestamp | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
-    used_at: Mapped[Timestamp | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
-    emailed_at: Mapped[Timestamp | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
-    created_at: Mapped[Timestamp] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, init=False
-    )
+    assigned_participant_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True, default=None)
+    expires_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    used_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    emailed_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
@@ -97,9 +77,5 @@ class SurveyLink(CoreBase, kw_only=True):
         """Single-use is derived from carrying a participant assignment."""
         return self.assigned_participant_id is not None
 
-    survey: Mapped[Survey] = relationship(
-        "Survey", foreign_keys=[project_id, survey_id], overlaps="project", init=False
-    )
-    project: Mapped[Project] = relationship(
-        "Project", foreign_keys=[project_id], overlaps="survey", init=False
-    )
+    survey: Mapped[Survey] = relationship("Survey", foreign_keys=[project_id, survey_id], overlaps="project", init=False)
+    project: Mapped[Project] = relationship("Project", foreign_keys=[project_id], overlaps="survey", init=False)

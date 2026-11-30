@@ -11,9 +11,7 @@ from app.features.health.errors import DatabaseUnavailableError
 logger = logging.getLogger(__name__)
 
 
-async def check_databases(
-    core_session: AsyncSession, response_session: AsyncSession
-) -> None:
+async def check_databases(core_session: AsyncSession, response_session: AsyncSession) -> None:
     for name, session in (("core", core_session), ("response", response_session)):
         try:
             # Probes run every few seconds: keep their queries out of traces.

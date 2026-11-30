@@ -32,6 +32,24 @@ historical survey-private-key decryption is unnecessary for that operation.
 
 ## Answer save endpoint
 
+Inside the main API, the route determines which authorisation path is used:
+
+```mermaid
+flowchart TD
+    Request["Incoming API request"] --> Route{"Operation"}
+    Route -->|"Start / renew / read results"| CoreAuth["Applicable identity and core permission checks"]
+    CoreAuth --> CoreOperation["Issuer or recovery operation"]
+    CoreOperation <--> Core[("Core database")]
+    Route -->|"Save one answer"| SaveAuth["Dedicated submission-token verification"]
+    SaveAuth --> Save["Local validation + public-key encryption"]
+    Save --> Response[("Response ciphertext upsert")]
+    Config["Configured verification keys<br/>Profiles + destination mapping"] -.-> SaveAuth
+```
+
+Shared hosting does not make core reads or staff permission checks prerequisites
+for the save route. Role separation in this diagram is logical until enforced
+by deployment boundaries.
+
 The save endpoint owns only bounded parsing, token verification, question-local
 validation, answer encryption, and a response upsert. Public verification keys,
 protocol profiles, and destination mappings are startup/runtime configuration.

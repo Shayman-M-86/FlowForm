@@ -20,10 +20,7 @@ class DatabaseConfig(SQLAlchemyAsyncConfig):
         finally:
             # Advanced Alchemy 1.12 looks up the engine by its DI key on shutdown.
             # Dispose it here when the plugin stores it under a different state key.
-            if (
-                self.engine_app_state_key != self.engine_dependency_key
-                and self.engine_instance is not None
-            ):
+            if self.engine_app_state_key != self.engine_dependency_key and self.engine_instance is not None:
                 await self.engine_instance.dispose()
 
 

@@ -6,6 +6,24 @@
 
 ## Work moves to issuance
 
+This is a work model, not a latency benchmark. `n` means questions per session;
+`s` means sessions in a result set.
+
+```mermaid
+flowchart LR
+    subgraph Issuance["Once per session"]
+        Setup["Generate and protect keys<br/>n locator derivations<br/>1 JWT + n segment signatures"]
+    end
+    subgraph Saving["Once per answer request"]
+        Save["2 signature verifications<br/>Local validation + 1 HPKE encryption<br/>1 upsert transaction"]
+    end
+    subgraph Reading["Once per result operation"]
+        Read["Survey unwraps by version<br/>Session secret recovery<br/>Up to s × n locator derivations"]
+    end
+    Setup -->|"Issued capabilities"| Save
+    Save -->|"Encrypted rows"| Read
+```
+
 For a survey version with `n` answerable questions, session creation performs
 one session key generation, one private-key wrap, one addressing-secret
 protection, `n` locator derivations, one JWT signature, and `n` question-segment
@@ -41,6 +59,23 @@ plaintext in memory. Core pagination and limited parallelism control resources;
 each concurrent database task needs its own session under repository conventions.
 
 ## Scaling and concurrency
+
+```mermaid
+flowchart TD
+    Traffic["Answer requests"] --> Balance["Load distribution"]
+    Balance --> A["Save instance A"]
+    Balance --> B["Save instance B"]
+    Balance --> C["Save instance C"]
+    Config["Same public verification keys<br/>Profiles + routing + clock policy"] -.-> A
+    Config -.-> B
+    Config -.-> C
+    A --> DB[("Response store<br/>Locator uniqueness + atomic upserts")]
+    B --> DB
+    C --> DB
+```
+
+The instances share configuration and durable storage, without sharing
+per-session encryption or addressing secrets.
 
 Save instances scale independently when they have the same verification trust,
 supported profiles, routing configuration, and clock policy. They require no

@@ -48,25 +48,15 @@ class SurveyRole(CoreBase, kw_only=True):
     __tablename__ = "survey_roles"
 
     id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True, init=False)
-    project_id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
-    )
+    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[RoleName] = mapped_column(Text, nullable=False)
-    description: Mapped[RoleDescription | None] = mapped_column(
-        Text, nullable=True, default=None
-    )
-    created_at: Mapped[Timestamp] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, init=False
-    )
+    description: Mapped[RoleDescription | None] = mapped_column(Text, nullable=True, default=None)
+    created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (
-        UniqueConstraint("project_id", "id", name="uq_survey_roles_project_id_id"),
-    )
+    __table_args__ = (UniqueConstraint("project_id", "id", name="uq_survey_roles_project_id_id"),)
 
-    permissions: Mapped[list[Permission]] = relationship(
-        "Permission", secondary=survey_role_permissions, init=False
-    )
+    permissions: Mapped[list[Permission]] = relationship("Permission", secondary=survey_role_permissions, init=False)
 
     membership_roles: Mapped[list[SurveyMembershipRole]] = relationship(
         "SurveyMembershipRole",
@@ -85,9 +75,7 @@ class SurveyMembershipRole(CoreBase, kw_only=True):
     survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True)
     membership_id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True)
     role_id: Mapped[DatabaseId] = mapped_column(BigInteger, nullable=False)
-    created_at: Mapped[Timestamp] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, init=False
-    )
+    created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -110,9 +98,7 @@ class SurveyMembershipRole(CoreBase, kw_only=True):
         ),
     )
 
-    survey: Mapped[Survey] = relationship(
-        "Survey", overlaps="membership,role,membership_roles,survey_roles", init=False
-    )
+    survey: Mapped[Survey] = relationship("Survey", overlaps="membership,role,membership_roles,survey_roles", init=False)
     membership: Mapped[ProjectMembership] = relationship(
         "ProjectMembership",
         back_populates="survey_roles",

@@ -53,9 +53,11 @@ def test_rule_ids_are_unique_well_formed_and_documented():
             assert provider in providers.PROVIDERS and item.root_cause
             assert not item.checks and policy.known(item.id)
             continue
-        assert re.fullmatch(r"FF-(R\d|S)-\d{3}", item.id), item.id
+        # R: a root cause; S: suppression policy; C: complexity, no root cause.
+        assert re.fullmatch(r"FF-(R\d|S|C)-\d{3}", item.id), item.id
         if item.kind == "analysis":
-            assert item.root_cause == item.id.split("-")[1]
+            category = item.id.split("-")[1]
+            assert item.root_cause == (None if category == "C" else category)
     with pytest.raises(ValueError):
         registry.rule(
             "FF-R1-001",

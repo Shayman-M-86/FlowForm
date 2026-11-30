@@ -23,9 +23,7 @@ async def get_grant(
     survey_id: DatabaseId | None = None,
 ) -> Grant | None:
     allowed = Permission.id.in_(
-        select(project_role_permissions.c.permission_id).where(
-            project_role_permissions.c.role_id == ProjectMembership.role_id
-        )
+        select(project_role_permissions.c.permission_id).where(project_role_permissions.c.role_id == ProjectMembership.role_id)
     )
 
     statement = (
@@ -41,8 +39,7 @@ async def get_grant(
     if survey_id is not None:
         statement = statement.join(
             Survey,
-            (Survey.id == survey_id)
-            & (Survey.project_id == ProjectMembership.project_id),
+            (Survey.id == survey_id) & (Survey.project_id == ProjectMembership.project_id),
         )
         allowed = or_(
             allowed,

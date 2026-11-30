@@ -19,6 +19,9 @@ uv run --group flowcheck flowcheck diff --base main --format json
 uv run --group flowcheck flowcheck graph --format json   # semantic execution graph
 uv run --group flowcheck flowcheck visualize             # interactive diagram: flowcheck-graph.html
 uv run --group flowcheck flowcheck locality              # import distances by domain and chain
+uv run --group flowcheck flowcheck files                 # metrics for every file (--sort consumers, ...)
+uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from, what decides it runs
+uv run --group flowcheck flowcheck complexity            # a score per behaviour and per function, by all it runs
 uv run --group flowcheck flowcheck architecture          # declared rules and what they match
 uv run --group flowcheck flowcheck contracts             # reviewed security models
 uv run --group flowcheck flowcheck rules                 # the rule registry as a table
@@ -53,7 +56,9 @@ JSON output records the provider versions used.
 <!-- flowcheck:rules:start -->
 | Rule | Root cause | Detection | Applies to | Severity |
 | --- | --- | --- | --- | --- |
+| `FF-C-001` | — | A function nests 4 or more different execution mechanisms (loop, try, with, async with, branch, match) on one path | all of `app/` | Warning |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
+| `FF-R1-002` | R1 | A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
 | `FF-R2-002` | R2 | A core-constructed shared class stores a typed `AsyncSession` method parameter on itself | all of `app/` | Error |
 | `FF-R2-003` | R2 | An application-owned object retains execution-scoped resources or context through calls, fields or container aliases | all of `app/` | Error for sessions/connections; warning for identity/authorization data |
@@ -71,15 +76,21 @@ JSON output records the provider versions used.
 | `FF-R3-010` | R3 | A feature's routes module is imported by anything but the API router registry | all of `app/` | Error |
 | `FF-R3-011` | R3 | A feature's schemas are imported from outside that feature | all of `app/` | Error |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | all of `app/` | Warning |
+| `FF-R4-002` | R4 | A function reads an input from interpreter or thread state (the active exception, the current frame, thread-locals, a copied context) instead of receiving it | all of `app/` | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |
 | `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | all of `app/` | Warning |
 | `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | all of `app/` | Error |
 | `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | `app/features/*/routes.py` | Error |
 | `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | all of `app/` | Warning |
 | `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | all of `app/` | Warning |
+| `FF-R6-002` | R6 | Two callbacks Litestar runs for the same raised exception (exception handler, problem-details map, exception logging hook) each pass the exception to the same app function | all of `app/` | Warning |
+| `FF-R6-003` | R6 | A function calls the same side-effect-free app function twice with arguments built from the same values, on paths that both run | all of `app/` | Warning |
 | `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | all of `app/` | Warning |
 | `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | all of `app/` | Warning |
 | `FF-R8-002` | R8 | A call whose result is discarded, to a function with no side effects, so the call does nothing | all of `app/` | Warning |
+| `FF-R8-003` | R8 | A callback Litestar runs for a raised exception tests the exception against a type Litestar already dispatches on (a registered handler or problem-details key, or HTTPException) | all of `app/` | Warning |
+| `FF-R8-004` | R8 | A value assigned to a local that is read elsewhere in the function, but never read before it is replaced or the function ends | all of `app/` | Warning |
+| `FF-R8-005` | R8 | An `if` in a function whose condition is built only from literals, so it always takes the same branch | all of `app/` | Warning |
 | `FF-R9-001` | R9 | At least three distinct adjacent repository reads use the same simple inputs, suggesting possible query consolidation | all of `app/` | Warning |
 | `FF-S-001` | — | An inline suppression has no reason or names an unknown rule; it is not applied | all of `app/` | Warning |
 | `FF-S-002` | — | An inline suppression no longer matches any finding | all of `app/` | Warning |
@@ -275,6 +286,35 @@ features or layers) and `composition_distance_max` for the files in scope, and
 breaks them down by domain, lists the furthest imports, each module's chain
 from the composition root and its consumers (`--format json` for everything).
 
+`flowcheck files` reports the same kind of numbers for each file: lines,
+functions, cognitive complexity and its most complex function; app files it
+imports and that import it, external packages, and instability (imports ÷
+(imports + consumers): 0 for a file only depended on, so costly to change, 1
+for one that only depends on others); its furthest import, cross-domain
+imports and composition distance; and its errors and warnings. Sort by any
+column with `--sort`; `--format json` adds each file's role and domain.
+
+`flowcheck complexity` scores whole behaviours: each route (its guard and
+handler), startup, each lifespan, and the handling of a raised exception (every
+callback Litestar runs for it). For each it counts the app functions the
+behaviour runs, their files, summed cognitive complexity, conditions, the
+longest call chain, the separate entry points the framework calls, and the
+FlowCheck findings inside, then combines them: `cplx + cond + 2*(fns-1) +
+3*(files-1) + 4*(mech-1) + 2*depth + 5*find`. It scores every function the same
+way, by everything calling it causes to run. The weights are a heuristic: use
+the score to compare behaviours and watch a change move it, not as a
+threshold.
+
+Each function also gets a structural profile ([structure.py](src/flowcheck/structure.py)),
+shown as `shape`: how many execution mechanisms it stacks. Cognitive complexity
+counts decisions, so `for` -> `try` -> `with` -> `async with` around one query
+scores almost nothing there, while four nested `if`s and that stack have the
+same nesting depth. The profile counts depth, distinct mechanisms on one
+nesting path, changes of mechanism between nesting levels, context managers
+active at once, exception constructs, suspension points and the ratio of
+mechanism blocks to plain operations. FF-C-001 warns when one path stacks four
+or more different mechanisms.
+
 Locality is a measurement of structural complexity, never a finding: moving a
 module closer to one consumer can move it away from others, and flattening
 directories to improve the numbers would destroy meaningful separation.
@@ -380,9 +420,10 @@ Structural checks use the AST and import graph. The
 [semantic analysis guide](../../docs/AI%20code%20quality%20tooling/Semantic-analysis.md)
 describes the supported patterns and framework contracts.
 
-Checks can also draw on three shared facts, each built only when a check asks:
+Checks can also draw on shared facts, each built only when a check asks:
 inferred types from a private Pyrefly type server (`ctx.types`), NetworkX call
-and import graphs (`ctx.graph`) and side-effect analysis (`ctx.effects`). See
+and import graphs and value provenance (`ctx.graph`), side-effect analysis
+(`ctx.effects`) and what each function contributes (`ctx.contributions`). See
 [Adding or changing a rule](#adding-or-changing-a-rule).
 
 ### Layout
@@ -393,10 +434,10 @@ and import graphs (`ctx.graph`) and side-effect analysis (`ctx.effects`). See
 | Declared architecture | [architecture.toml](src/flowcheck/architecture.toml), [constraints.py](src/flowcheck/constraints.py) | File roles and structural rules as data; the constraint primitives that evaluate them |
 | Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, path scoping, building diagnostics, rule interactions |
 | Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, conventions and symbols, and the path pattern language; library symbol catalogs |
-| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [effects.py](src/flowcheck/effects.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, and side-effect analysis |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [flows.py](src/flowcheck/flows.py), [failures.py](src/flowcheck/failures.py), [effects.py](src/flowcheck/effects.py), [contribution.py](src/flowcheck/contribution.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, value provenance, the request-failure pipeline, side-effect analysis and abstraction contribution |
 | Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
 | Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [settings.py](src/flowcheck/settings.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions and per-folder configuration, provider allowlist and runners, metrics, diff |
-| Measurement and views | [locality.py](src/flowcheck/locality.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality metrics; the interactive diagram |
+| Measurement and views | [locality.py](src/flowcheck/locality.py), [files.py](src/flowcheck/files.py), [behaviour.py](src/flowcheck/behaviour.py), [structure.py](src/flowcheck/structure.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality, per-file metrics, behaviour and structural complexity; the interactive diagram |
 
 The engine visits the project, its files, imports, functions, their calls,
 mounted handlers and semantic event groups once each, and hands every subject
@@ -490,6 +531,16 @@ straight-line scan).
    answer errs towards "has effects". `effects.result_discarded(call)` tells
    whether a call's result is thrown away (FF-R8-002 combines the two).
 
+   **What does a function contribute?** `ctx.contributions[name]` classifies
+   each function's body as `forwards` (passes its parameters on to one call),
+   `constant`, `constructor` (builds one object from parameters and
+   constants), `repackage` (regroups its parameters) or `work`, with its call
+   sites (`callers`) and whether it is also used as a value (`referenced`,
+   e.g. a callback), and `size`, the length of the returned expression on one
+   line. FF-R1-002 uses it to report low-contribution functions with a single
+   caller, unless what they return is longer than a line (88 characters): a
+   block of configuration is a reasonable thing to name.
+
    **Need a graph?** `ctx.graph` holds NetworkX graphs of the project, built
    once per analysis: `calls` (what can make what run: interpreted calls,
    static references such as a handler listed in a router, imports and
@@ -512,6 +563,38 @@ straight-line scan).
    registering decorator) counts as reachable from its class or module, and a
    method counts as used when its name is accessed anywhere, because dynamic
    dispatch is not followed.
+
+   **Where does a value come from?** `ctx.graph.flows` is a dependence graph
+   over every function, module and class body (including code no entry point
+   reaches). `flows.point(node)` gives the point for an Astroid call, assigned
+   name, `return`, `raise` or condition. Queries follow calls in their calling
+   context, so a value traced into a shared helper comes back out to the
+   caller it came from:
+
+   ```python
+   flows = ctx.graph.flows
+   status = flows.point(call)
+   flows.origins(status)  # backward slice: values and conditions it depends on
+   flows.sources(status)  # the leaves: parameters, constants, external calls
+   flows.guards(flows.point(write))  # conditions deciding it runs, innermost first
+   flows.affects(flows.parameter(function, "x"))  # forward slice
+   flows.chain(source, target)  # one dependence path, for evidence
+   ```
+
+   A guard clause (`if not ok: return`) guards the rest of its block, and the
+   conditions choosing between `return 404` and `return 500` are origins of
+   the return. The graph over-approximates (unknown calls depend on all their
+   arguments; containers and object fields are not tracked per key or per
+   instance), so "does not depend on" is the reliable answer. `flowcheck flow
+   FILE:LINE` prints the same answers for a line while writing a rule.
+
+   **Rules about failure handling** use the request-failure pipeline
+   ([failures.py](src/flowcheck/failures.py)): every callback Litestar runs for
+   one raised exception (exception handlers, the problem-details map, the
+   exception logging hook), found through their registrations, with the points
+   in each that hold the exception and the types Litestar already dispatches on.
+   `pipeline(ctx)` in [checks/r6_derivations.py](src/flowcheck/checks/r6_derivations.py)
+   shares one per analysis; FF-R6-002 and FF-R8-003 are built on it.
 3. **Need a new semantic fact?** Add an `EventKind`, and record it from a call
    model (`@CALLS.symbol(...)`, `@CALLS.method(...)` in
    [semantic/libraries.py](src/flowcheck/semantic/libraries.py)) or from

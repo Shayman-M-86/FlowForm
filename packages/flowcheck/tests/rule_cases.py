@@ -810,4 +810,285 @@ CASES = [
     """,
         ),
     ),
+    Case(
+        "FF-R1-002",
+        SERVICE,
+        bad="""
+        def default_limits():
+            return {"surveys": 10, "questions": 50}
+        def probe():
+            return default_limits()["surveys"]
+    """,
+        clean=(
+            # Two callers: a shared definition.
+            """
+        def default_limits():
+            return {"surveys": 10, "questions": 50}
+        def probe():
+            return default_limits()["surveys"]
+        def other():
+            return default_limits()["questions"]
+    """,
+            # Passed as a value: a callback, not a layer.
+            """
+        def default_limits():
+            return {"surveys": 10, "questions": 50}
+        FACTORIES = [default_limits]
+    """,
+            # A block of configuration too large to inline comfortably.
+            """
+        def default_limits():
+            return {
+                "surveys": 10,
+                "questions": 50,
+                "responses": 10000,
+                "exports": 5,
+                "collaborators": 25,
+                "webhooks": 3,
+            }
+        def probe():
+            return default_limits()["surveys"]
+    """,
+            # Does work: a decision.
+            """
+        def limits(premium: bool):
+            return {"surveys": 100} if premium else {"surveys": 10}
+        def probe():
+            return limits(True)["surveys"]
+    """,
+        ),
+    ),
+    Case(
+        "FF-R4-002",
+        SERVICE,
+        bad="""
+        import sys
+        def probe():
+            return sys.exc_info()
+    """,
+        clean=(
+            # Received from the caller.
+            """
+        def probe(error: Exception):
+            return error
+    """,
+            # Static interpreter facts are not hidden state.
+            """
+        import sys
+        def probe():
+            return sys.version
+    """,
+        ),
+    ),
+    Case(
+        "FF-R6-002",
+        SERVICE,
+        bad="""
+        import sys
+        from litestar.logging.config import LoggingConfig
+        from litestar.plugins.problem_details import ProblemDetailsConfig
+        class ProbeError(Exception):
+            pass
+        def classify(error):
+            return 404 if isinstance(error, ProbeError) else 500
+        def convert(error):
+            return classify(error)
+        def hook(logger, scope, traceback):
+            error = sys.exception()
+            logger.warning("status %s", classify(error))
+        LOGGING = LoggingConfig(exception_logging_handler=hook)
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+    """,
+        clean=(
+            # The logging hook records the failure without classifying it again.
+            """
+        import sys
+        from litestar.logging.config import LoggingConfig
+        from litestar.plugins.problem_details import ProblemDetailsConfig
+        class ProbeError(Exception):
+            pass
+        def classify(error):
+            return 404 if isinstance(error, ProbeError) else 500
+        def convert(error):
+            return classify(error)
+        def hook(logger, scope, traceback):
+            logger.warning("failed: %s", sys.exception())
+        LOGGING = LoggingConfig(exception_logging_handler=hook)
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+    """,
+            # Only one callback is registered for the failure.
+            """
+        from litestar.plugins.problem_details import ProblemDetailsConfig
+        class ProbeError(Exception):
+            pass
+        def classify(error):
+            return 404 if isinstance(error, ProbeError) else 500
+        def convert(error):
+            return classify(error)
+        def describe(error):
+            return classify(error)
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+    """,
+        ),
+    ),
+    Case(
+        "FF-R6-003",
+        SERVICE,
+        bad="""
+        def area(width: int, height: int) -> int:
+            return width * height
+        def probe(width: int, height: int) -> int:
+            first = area(width, height)
+            second = area(width, height)
+            return first + second
+    """,
+        clean=(
+            # The inputs changed in between.
+            """
+        def area(width: int, height: int) -> int:
+            return width * height
+        def probe(width: int, height: int) -> int:
+            first = area(width, height)
+            width = width + 1
+            second = area(width, height)
+            return first + second
+    """,
+            # Only one of the calls runs.
+            """
+        def area(width: int, height: int) -> int:
+            return width * height
+        def probe(width: int, height: int, wide: bool) -> int:
+            if wide:
+                return area(width, height) * 2
+            return area(width, height)
+    """,
+        ),
+    ),
+    Case(
+        "FF-R8-003",
+        SERVICE,
+        bad="""
+        from litestar.exceptions import HTTPException
+        from litestar.plugins.problem_details import ProblemDetailsConfig
+        class ProbeError(Exception):
+            pass
+        def convert(error):
+            if isinstance(error, HTTPException):
+                return 400
+            return 500
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+    """,
+        clean=(
+            # A distinction the dispatch does not make.
+            """
+        from litestar.plugins.problem_details import ProblemDetailsConfig
+        class ProbeError(Exception):
+            pass
+        def convert(error):
+            if error.args:
+                return 400
+            return 500
+        PROBLEMS = ProblemDetailsConfig(exception_to_problem_detail_map={ProbeError: convert})
+    """,
+            # Not a failure callback.
+            """
+        from litestar.exceptions import HTTPException
+        def describe(error):
+            if isinstance(error, HTTPException):
+                return 400
+            return 500
+    """,
+        ),
+    ),
+    Case(
+        "FF-R8-004",
+        SERVICE,
+        bad="""
+        def probe(items: list[int]) -> int:
+            total = 0
+            total = len(items)
+            return total
+    """,
+        clean=(
+            # Each value is read.
+            """
+        def probe(items: list[int]) -> int:
+            total = 0
+            for item in items:
+                total += item
+            return total
+    """,
+            # The default is read when the attempt fails.
+            """
+        def probe(items: list[int]) -> int | None:
+            result = None
+            try:
+                result = len(items)
+            except TypeError:
+                pass
+            return result
+    """,
+        ),
+    ),
+    Case(
+        "FF-R8-005",
+        SERVICE,
+        bad="""
+        def probe(value: int) -> int | None:
+            if 1 > 2:
+                return value
+            return None
+    """,
+        clean=(
+            """
+        def probe(value: int) -> int | None:
+            if value > 2:
+                return value
+            return None
+    """,
+            # An intentional loop forever is not a condition to remove.
+            """
+        def probe(value: int) -> int:
+            while True:
+                return value
+    """,
+        ),
+    ),
+    Case(
+        "FF-C-001",
+        SERVICE,
+        bad="""
+        import asyncio
+        async def probe(sessions, lock):
+            for session in sessions:
+                try:
+                    with lock:
+                        async with asyncio.timeout(2):
+                            await session.execute("SELECT 1")
+                except OSError:
+                    raise
+    """,
+        clean=(
+            # Deep, but one mechanism.
+            """
+        def probe(a, b, c, d):
+            if a:
+                if b:
+                    if c:
+                        if d:
+                            return 1
+            return 0
+    """,
+            # Three mechanisms.
+            """
+        async def probe(sessions, lock):
+            for session in sessions:
+                try:
+                    with lock:
+                        await session.execute("SELECT 1")
+                except OSError:
+                    raise
+    """,
+        ),
+    ),
 ]

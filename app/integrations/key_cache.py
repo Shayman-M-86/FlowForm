@@ -28,9 +28,7 @@ class KeyCacheState(State):
 
 
 @asynccontextmanager
-async def key_cache_lifespan(
-    app: Litestar, *, settings: Settings
-) -> AsyncGenerator[None]:
+async def key_cache_lifespan(app: Litestar, *, settings: Settings) -> AsyncGenerator[None]:
     """Open this worker's handle at startup and drop it on shutdown.
 
     Failures (wrong capacity for an existing mapping, a non-tmpfs or shared

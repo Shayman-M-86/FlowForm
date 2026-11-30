@@ -35,6 +35,21 @@ those distinctions so future edits do not reintroduce them by accident.
 
 ## Proposed defaults introduced here
 
+Read the status labels as a progression from agreed direction to a precise,
+reviewed protocol:
+
+```mermaid
+flowchart TD
+    Baseline["Baseline direction<br/>Core secrets + signed capabilities<br/>Independent encrypted answer rows"] --> Defaults["Proposed defaults<br/>Key protection, crypto profile<br/>Address format and overwrite policy"]
+    Defaults --> Decisions["Resolve open protocol decisions"]
+    Decisions --> Evidence["Fixtures + negative cases<br/>Recovery checks + benchmarks"]
+    Evidence --> Ready["Implementation-ready protocol"]
+    Evidence -->|"Findings require revision"| Decisions
+```
+
+The documentation is at the baseline/defaults stage. The diagram does not imply
+that protocol review or implementation evidence already exists.
+
 These complete the explanation without claiming that earlier chats settled them:
 
 1. An independent KMS-protected symmetric `K_link` per survey linkage version,

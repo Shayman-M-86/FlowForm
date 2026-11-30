@@ -21,9 +21,7 @@ from app.models.schema.limits import LONG_TEXT, MEDIUM_TEXT, SHORT_TEXT
 def str_cons(max_length: int, pattern: str | None = None) -> StringConstraints:
     """Required text: surrounding whitespace removed, then 1 to ``max_length``
     characters, optionally matching ``pattern``."""
-    return StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=max_length, pattern=pattern
-    )
+    return StringConstraints(strip_whitespace=True, min_length=1, max_length=max_length, pattern=pattern)
 
 
 # Identifiers

@@ -57,6 +57,9 @@ flowcheck = [
 # lists them). Pyright runs only inside FlowCheck, for the redundancy checks
 # Pyrefly has no equivalent for, so it has no configuration here.
 
+[tool.ruff]
+line-length = 150
+
 [tool.ruff.lint]
 # S: security checks (Bandit's rules, run by Ruff).
 # PLC0415: imports belong at the top of a module. A genuine exception (special

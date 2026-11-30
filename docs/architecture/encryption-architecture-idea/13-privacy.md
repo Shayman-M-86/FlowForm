@@ -18,6 +18,20 @@ response-side session relationships while permitting defined correlation.
 
 ## Token retention and correlation
 
+```mermaid
+flowchart TD
+    Capture["Retained credential bundle"] --> JWT["Session JWT<br/>Bundle jti + session public key"]
+    Capture --> Segments["Question segments<br/>Question UUIDs + locators"]
+    JWT --> Requests["Correlate requests<br/>from the same bundle"]
+    Segments --> Addresses["Identify this bundle's<br/>authorised storage locations"]
+    Addresses --> Rows["Associate observed response rows<br/>with those question UUIDs"]
+    Metadata["Timing, lengths, access patterns"] -.-> Rows
+```
+
+This correlation needs retained tokens or observational metadata, not recovery
+of the secret addressing key. Decrypting answer values still requires the
+private-key recovery path.
+
 The JWT's bundle identifier and session public key correlate requests from a
 credential bundle. Question UUIDs can correlate the same survey question across
 sessions. A retained collection of question segments reveals that collection's

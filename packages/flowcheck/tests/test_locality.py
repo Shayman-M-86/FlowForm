@@ -48,3 +48,27 @@ def test_locality_command_reports_chains_from_the_composition_root(app_copy, cap
     assert metrics["cross_domain_imports"] == sum(
         i["cross_domain"] for i in result["imports"]
     )
+
+
+def test_files_command_measures_each_file(app_copy, capsys):
+    arguments = ["files", "--root", str(app_copy), "--providers", "none"]
+    assert main([*arguments, "--format", "json", "--sort", "consumers"]) == 0
+    rows = json.loads(capsys.readouterr().out)["files"]
+    by_path = {row["path"]: row for row in rows}
+    assert [row["consumers"] for row in rows] == sorted(
+        (row["consumers"] for row in rows), reverse=True
+    )
+
+    settings = by_path["app/core/settings.py"]
+    assert settings["role"] == "core" and settings["consumers"] >= 3
+    assert settings["instability"] == 0.0  # imported, imports no app file
+    routes = by_path["app/features/surveys/routes.py"]
+    assert routes["composition_distance"] == 5
+    assert routes["most_complex"]["function"] == "get_survey"
+
+    # The per-file numbers add up to the project-wide ones.
+    main(["locality", "--root", str(app_copy), "--format", "json"])
+    totals = json.loads(capsys.readouterr().out)["metrics"]
+    assert sum(row["imports"] for row in rows) == totals["internal_imports"]
+    assert sum(row["consumers"] for row in rows) == totals["internal_imports"]
+    assert sum(row["distance_total"] for row in rows) == totals["import_distance_total"]

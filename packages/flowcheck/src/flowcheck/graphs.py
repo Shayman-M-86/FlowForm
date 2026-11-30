@@ -21,6 +21,12 @@ directly:
     ctx.graph.cycle(ctx.graph.imports, a, b) # an import cycle through a -> b
     networkx.immediate_dominators(ctx.graph.calls, root)
 
+``flows``
+    Value provenance (see flows.py): where each value comes from and which
+    conditions decide whether code runs, across function calls:
+
+    ctx.graph.flows.origins(ctx.graph.flows.point(call))
+
 Nodes are qualified names, so they match ``project.functions``,
 ``project.classes`` and the execution model's symbols.
 """
@@ -32,6 +38,7 @@ from astroid import nodes
 
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
+from flowcheck.flows import Flows
 from flowcheck.syntax import FUNCTION
 
 # Execution edge kinds that make their target run.
@@ -70,6 +77,10 @@ class Graphs:
             if reason := self.framework_owned(function):
                 graph.add_edge(owner(function), name, via=reason)
         return graph
+
+    @cached_property
+    def flows(self) -> Flows:
+        return Flows(self.project, self.project.types)
 
     @cached_property
     def imports(self) -> nx.DiGraph:

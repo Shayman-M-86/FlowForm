@@ -72,9 +72,7 @@ def configure_observability(
                 meter_provider=meters,
                 skip_dep_check=True,
             )
-            HTTPXClientInstrumentor().instrument(
-                tracer_provider=traces, meter_provider=meters
-            )
+            HTTPXClientInstrumentor().instrument(tracer_provider=traces, meter_provider=meters)
             # The official handler captures the emitting span's context itself.
             LoggingInstrumentor().instrument(set_logging_format=False)
             yield

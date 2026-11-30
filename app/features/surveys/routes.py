@@ -13,9 +13,7 @@ from app.models.schema.types import PathDatabaseId
     "/{survey_id:int}",
     opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
 )
-async def get_survey(
-    project_id: PathDatabaseId, survey_id: PathDatabaseId
-) -> SurveyRead:
+async def get_survey(project_id: PathDatabaseId, survey_id: PathDatabaseId) -> SurveyRead:
     if project_id == 1:
         from app.api.guards.permissions.permission_set import PermissionsSet
 

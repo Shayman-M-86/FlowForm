@@ -129,6 +129,9 @@ uv run --group flowcheck flowcheck diff --base main
 uv run --group flowcheck flowcheck graph --format json
 uv run --group flowcheck flowcheck visualize     # interactive diagram: flowcheck-graph.html
 uv run --group flowcheck flowcheck locality      # import distances, a measurement
+uv run --group flowcheck flowcheck files         # metrics for every file: complexity, connections, findings
+uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from
+uv run --group flowcheck flowcheck complexity    # a score per behaviour (route, startup, failure handling)
 uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
 uv run --group flowcheck flowcheck rules         # every rule and where it applies
 uv run --group flowcheck flowcheck contracts

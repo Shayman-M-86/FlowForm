@@ -10,7 +10,10 @@ from typing import Any
 
 from flowcheck import architecture as a
 from flowcheck import (
+    behaviour,
     constraints,
+    files,
+    flows,
     git,
     locality,
     policy,
@@ -74,6 +77,8 @@ def report(
     base: str,
     selected: list[str],
     output: Path = Path("flowcheck-graph.html"),
+    sort: str = "complexity",
+    location: str | None = None,
 ) -> tuple[dict, int]:
     if command == "rules":
         return {
@@ -81,6 +86,24 @@ def report(
             "command": "rules",
             "rules": [item.to_dict() for item in registry.rules().values()],
         }, 0
+    if command == "files":
+        [(project, findings, _)] = analyse_all([root], selected)
+        rows = files.measure(project, runtime_imports(project), findings)
+        rows.sort(key=lambda row: (-(row[sort] or 0), row["path"]))
+        return {
+            "schema_version": 1,
+            "command": "files",
+            "sort": sort,
+            "files": rows,
+        }, 0
+    if command == "complexity":
+        [(project, findings, _)] = analyse_all([root], selected)
+        measured = behaviour.measure(project, findings)
+        for key in ("behaviours", "functions"):
+            measured[key].sort(key=lambda row: -row["score"])
+        return {"schema_version": 1, "command": "complexity", **measured}, 0
+    if command == "flow":
+        return {"schema_version": 1, "command": "flow", **explain(root, location)}, 0
     if command == "architecture":
         project = Project(root)
         rules = []
@@ -206,6 +229,132 @@ def report(
     )
 
 
+def explain(root: Path, location: str | None) -> dict:
+    """Provenance of every point at FILE:LINE (see flows.py)."""
+    path, _, line = (location or "").rpartition(":")
+    if not path or not line.isdigit():
+        raise ValueError(
+            "flow needs FILE:LINE, e.g. flowcheck flow app/api/errors.py:72"
+        )
+    project = Project(root)
+    try:
+        graph = flows.Flows(project, project.types)
+        found = graph.points(path, int(line))
+        if not found:
+            raise ValueError(f"{location}: no values, calls or conditions on this line")
+
+        def described(points):
+            return [point.describe() for point in sorted(points)]
+
+        return {
+            "location": location,
+            "points": [
+                {
+                    "point": point.describe(),
+                    "kind": point.kind,
+                    "code": graph.graph.nodes[point]["code"],
+                    "sources": described(graph.sources(point)),
+                    "guards": [guard.describe() for guard in graph.guards(point)],
+                    "origins": described(graph.origins(point)),
+                    "affects": described(graph.affects(point)),
+                }
+                for point in found
+            ],
+        }
+    finally:
+        project.close()
+
+
+def display_flow(result: dict) -> None:
+    for item in result["points"]:
+        print(f"{item['point']}\n  {item['code']}")
+        for title, key in (
+            ("Comes from", "sources"),
+            ("Runs only if", "guards"),
+            ("Affects", "affects"),
+        ):
+            if item[key]:
+                print(f"  {title}:")
+                for text in item[key]:
+                    print(f"    {text}")
+        print(
+            f"  ({len(item['origins'])} points in its backward slice; --format json lists them)\n"
+        )
+
+
+def display_complexity(result: dict) -> None:
+    columns = (
+        ("score", "score"),
+        ("functions", "fns"),
+        ("files", "files"),
+        ("cognitive", "cplx"),
+        ("conditions", "cond"),
+        ("depth", "depth"),
+        ("mechanisms", "mech"),
+        ("findings", "find"),
+        ("shape", "shape"),
+    )
+    header = " ".join(f"{label:>5}" for _, label in columns)
+    for title, key, name in (
+        ("Behaviours", "behaviours", "behaviour"),
+        ("Functions by everything they reach (top 15)", "functions", "function"),
+    ):
+        rows = result[key] if key == "behaviours" else result[key][:15]
+        width = max(len(row[name]) for row in rows)
+        print(f"{title}\n{'':{width}}  {header}")
+        for row in rows:
+            values = " ".join(f"{row[k]:>5}" for k, _ in columns)
+            print(f"{row[name]:{width}}  {values}")
+        print()
+    print(
+        "score = cplx + cond + 2*(fns-1) + 3*(files-1) + 4*(mech-1) + 2*depth + 5*find. "
+        "shape: the densest stacking of execution mechanisms (loop, try, with, async "
+        "with, ...); for a function its own, for a behaviour its worst function. "
+        "Heuristics for comparing, not thresholds. --format json lists every function "
+        "each behaviour runs and each function's structural profile."
+    )
+
+
+def display_files(result: dict) -> None:
+    columns = (
+        ("complexity", "cplx"),
+        ("lines", "lines"),
+        ("functions", "fns"),
+        ("imports", "imp"),
+        ("external", "ext"),
+        ("consumers", "cons"),
+        ("instability", "inst"),
+        ("distance_max", "dist"),
+        ("cross_domain", "xdom"),
+        ("composition_distance", "comp"),
+        ("errors", "err"),
+        ("warnings", "warn"),
+    )
+    width = max(len(row["path"]) for row in result["files"])
+    print(
+        f"{'file':{width}}  "
+        + " ".join(f"{label:>5}" for _, label in columns)
+        + "  most complex"
+    )
+    for row in result["files"]:
+        values = " ".join(
+            f"{'-' if row[key] is None else row[key]:>5}" for key, _ in columns
+        )
+        hardest = row["most_complex"]
+        detail = (
+            f"{hardest['function']} ({hardest['complexity']})"
+            if hardest and hardest["complexity"]
+            else ""
+        )
+        print(f"{row['path']:{width}}  {values}  {detail}")
+    print(
+        f"\nSorted by {result['sort']}. cplx: cognitive complexity; imp/cons: app files "
+        "it imports / that import it; ext: external packages; inst: imp/(imp+cons); "
+        "dist: furthest import; xdom: cross-domain imports; comp: distance from the app "
+        "factory. --format json for everything."
+    )
+
+
 def display_locality(result: dict) -> None:
     metrics = result["metrics"]
     count = metrics["internal_imports"] or 1
@@ -241,6 +390,15 @@ def display(result: dict) -> None:
         return
     if result["command"] == "locality":
         display_locality(result)
+        return
+    if result["command"] == "files":
+        display_files(result)
+        return
+    if result["command"] == "flow":
+        display_flow(result)
+        return
+    if result["command"] == "complexity":
+        display_complexity(result)
         return
     if result["command"] == "architecture":
         for rule in result["rules"]:
@@ -326,7 +484,13 @@ def main(argv=None) -> int:
             "visualize",
             "locality",
             "architecture",
+            "files",
+            "flow",
+            "complexity",
         ],
+    )
+    parser.add_argument(
+        "location", nargs="?", help="flow: FILE:LINE whose values to explain"
     )
     parser.add_argument(
         "--base", default="HEAD", help="Compare against this commit (diff only)"
@@ -335,6 +499,12 @@ def main(argv=None) -> int:
         "--root", type=Path, default=Path.cwd(), help="FlowForm repository root"
     )
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--sort",
+        choices=files.NUMERIC,
+        default="complexity",
+        help="files: the metric to sort by (highest first)",
+    )
     parser.add_argument(
         "--output",
         type=Path,
@@ -362,6 +532,8 @@ def main(argv=None) -> int:
             arguments.base,
             selected,
             arguments.output,
+            arguments.sort,
+            arguments.location,
         )
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
         if arguments.format == "json":

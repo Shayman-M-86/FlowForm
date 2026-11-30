@@ -33,9 +33,7 @@ def run_migrations(connection: Connection | None = None) -> None:
 
 
 async def run_online() -> None:
-    engine = create_async_engine(
-        database_url, poolclass=pool.NullPool, hide_parameters=True
-    )
+    engine = create_async_engine(database_url, poolclass=pool.NullPool, hide_parameters=True)
     try:
         async with engine.connect() as connection:
             await connection.run_sync(run_migrations)

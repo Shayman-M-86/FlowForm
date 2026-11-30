@@ -37,26 +37,14 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
 
     __tablename__ = "surveys"
 
-    id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, Identity(), primary_key=True, init=False
-    )
-    project_id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
-    )
+    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[SurveyTitle] = mapped_column(Text, nullable=False)
-    visibility: Mapped[SurveyVisibility] = mapped_column(
-        Text, default="private", nullable=False
-    )
-    public_slug: Mapped[Slug | None] = mapped_column(
-        Text, unique=True, nullable=True, default=None
-    )
+    visibility: Mapped[SurveyVisibility] = mapped_column(Text, default="private", nullable=False)
+    public_slug: Mapped[Slug | None] = mapped_column(Text, unique=True, nullable=True, default=None)
     # TODO: add the response_stores foreign keys once that table is mapped.
-    default_response_store_id: Mapped[DatabaseId | None] = mapped_column(
-        BigInteger, nullable=True, default=None
-    )
-    published_version_id: Mapped[DatabaseId | None] = mapped_column(
-        BigInteger, nullable=True, default=None
-    )
+    default_response_store_id: Mapped[DatabaseId | None] = mapped_column(BigInteger, nullable=True, default=None)
+    published_version_id: Mapped[DatabaseId | None] = mapped_column(BigInteger, nullable=True, default=None)
     created_by_user_id: Mapped[DatabaseId | None] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -98,9 +86,7 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
         init=False,
     )
 
-    created_by: Mapped[User | None] = relationship(
-        "User", foreign_keys="[Survey.created_by_user_id]", init=False
-    )
+    created_by: Mapped[User | None] = relationship("User", foreign_keys="[Survey.created_by_user_id]", init=False)
 
 
 class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
@@ -108,40 +94,24 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
 
     __tablename__ = "survey_versions"
 
-    id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, Identity(), primary_key=True, init=False
-    )
-    survey_id: Mapped[DatabaseId] = mapped_column(
-        BigInteger, ForeignKey("surveys.id", ondelete="CASCADE"), nullable=False
-    )
+    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("surveys.id", ondelete="CASCADE"), nullable=False)
     version_number: Mapped[SurveyVersionNumber] = mapped_column(Integer, nullable=False)
-    status: Mapped[SurveyVersionStatus] = mapped_column(
-        Text, default="draft", nullable=False
-    )
-    revision: Mapped[DocumentRevision] = mapped_column(
-        Integer, nullable=False, default=0
-    )
+    status: Mapped[SurveyVersionStatus] = mapped_column(Text, default="draft", nullable=False)
+    revision: Mapped[DocumentRevision] = mapped_column(Integer, nullable=False, default=0)
     # JSONB on PostgreSQL, JSON elsewhere.
-    content: Mapped[SurveyContent | None] = mapped_column(
-        JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=None
-    )
-    published_at: Mapped[Timestamp | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
+    content: Mapped[SurveyContent | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=None)
+    published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_by_user_id: Mapped[DatabaseId | None] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         default=None,
     )
-    deleted_at: Mapped[Timestamp | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
-    )
+    deleted_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (
-        UniqueConstraint("survey_id", "id", name="uq_survey_versions_survey_id_id"),
-    )
+    __table_args__ = (UniqueConstraint("survey_id", "id", name="uq_survey_versions_survey_id_id"),)
 
     survey: Mapped[Survey] = relationship(
         "Survey",
@@ -151,6 +121,4 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
         init=False,
     )
 
-    created_by: Mapped[User | None] = relationship(
-        "User", foreign_keys="[SurveyVersion.created_by_user_id]", init=False
-    )
+    created_by: Mapped[User | None] = relationship("User", foreign_keys="[SurveyVersion.created_by_user_id]", init=False)

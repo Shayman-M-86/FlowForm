@@ -15,9 +15,7 @@ class ResponseBase(MappedAsDataclass, DeclarativeBase):
 class TimestampMixin(MappedAsDataclass):
     """Database-managed creation and update times."""
 
-    created_at: Mapped[Timestamp] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, init=False
-    )
+    created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
     updated_at: Mapped[Timestamp] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

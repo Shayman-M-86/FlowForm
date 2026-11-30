@@ -132,7 +132,7 @@ sequenceDiagram
     Browser->>Save: Save older value A at L1
     Save->>DB: Upsert fresh ciphertext for A
     DB-->>Save: Commit A
-    Note over Browser,Save: Acknowledgement lost; retry is delayed
+    Note over Browser,Save: Acknowledgement lost and retry is delayed
     Browser->>Save: Save newer value B at L1
     Save->>DB: Upsert fresh ciphertext for B
     DB-->>Save: Commit B
