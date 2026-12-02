@@ -9,11 +9,10 @@ from app.models.orm import (
     ProjectMembership,
     Survey,
     SurveyMembershipRole,
-    User,
     project_role_permissions,
     survey_role_permissions,
 )
-from app.models.schema.types import Auth0UserId, DatabaseId
+from app.models.schema.types import DatabaseId, UserId
 
 
 def granted(project_id: DatabaseId, survey_id: DatabaseId | None) -> ColumnElement[bool]:
@@ -41,15 +40,15 @@ def granted(project_id: DatabaseId, survey_id: DatabaseId | None) -> ColumnEleme
 
 async def get_grant(
     session: AsyncSession,
-    auth0_user_id: Auth0UserId,
+    user_id: UserId,
     project_id: DatabaseId,
     survey_id: DatabaseId | None = None,
 ) -> Grant | None:
     statement = (
-        select(User.id.label("user_id"), Permission.name)
-        .join(User.project_memberships)
+        select(Permission.name)
+        .select_from(ProjectMembership)
         .where(
-            User.auth0_user_id == auth0_user_id,
+            ProjectMembership.user_id == user_id,
             ProjectMembership.project_id == project_id,
             ProjectMembership.status == "active",
         )
@@ -66,8 +65,7 @@ async def get_grant(
         return None
 
     return Grant(
-        sub=auth0_user_id,
-        user_id=rows[0].user_id,
+        user_id=user_id,
         project_id=project_id,
         survey_id=survey_id,
         permissions=frozenset(row.name for row in rows),

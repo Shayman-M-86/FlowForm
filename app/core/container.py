@@ -15,6 +15,7 @@ from litestar.middleware import DefineMiddleware
 from litestar.plugins import PluginProtocol
 
 from app.api.guards.permissions.guard import PermissionGuard
+from app.api.guards.service import ServiceGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.core.settings import Settings
 from app.database.config import database_configs
@@ -86,13 +87,14 @@ class InstantiationCoordinator:
     def build_clients(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=5, follow_redirects=False)
 
-    def build_guards(self) -> dict[str, PermissionGuard]:
+    def build_guards(self) -> dict[str, PermissionGuard | ServiceGuard]:
         # The plugin's cached session maker: guard sessions share its pool.
         return {
             "permission_guard": PermissionGuard(
                 self.settings.permission_signing_secret,
                 self.core_db.create_session_maker(),
-            )
+            ),
+            "service_guard": ServiceGuard(self.settings.auth0_provisioning_client_id),
         }
 
     def build_state(self) -> State:

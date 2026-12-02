@@ -277,16 +277,16 @@ def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(trac
 
 
 def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, exporters, monkeypatch):
+    actor = UserId(UUID(int=41))
     granted = Grant(
-        sub="auth0|actor",
-        user_id=UserId(UUID(int=41)),
+        user_id=actor,
         project_id=42,
         survey_id=43,
         permissions=frozenset({"survey:view"}),
     )
     lookups = iter([granted, None])
 
-    async def get_grant(session, auth0_user_id, project_id, survey_id):
+    async def get_grant(session, user_id, project_id, survey_id):
         return next(lookups)
 
     monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
@@ -296,7 +296,7 @@ def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, ex
 
     def connection() -> Any:
         return SimpleNamespace(
-            user="auth0|actor",
+            user=actor,
             path_params={"project_id": 42, "survey_id": 43},
             headers={},
             state=SimpleNamespace(),
@@ -322,4 +322,4 @@ def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, ex
     # A denial is expected: not an error, no exception event.
     assert denied.status.status_code is StatusCode.UNSET
     assert not denied.events
-    assert "auth0|actor" not in attribute_values([allowed, denied])
+    assert str(actor) not in attribute_values([allowed, denied])

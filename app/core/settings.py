@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     response_database_url: DatabaseUrl
     auth0_issuer: HttpsUrl
     auth0_audience: str = Field(min_length=1)
+    # The namespaced access-token claim holding the FlowForm user UUID, set by
+    # the Auth0 Post-Login Action (docs/architecture/authentication.md).
+    auth0_user_id_claim: str = Field(default="https://flow-form.com.au/user_id", min_length=1)
+    # The Auth0 machine-to-machine application the Post-Login Action uses to
+    # call user provisioning. Unset: no machine token is accepted.
+    auth0_provisioning_client_id: str | None = None
     permission_signing_secret: SecretStr = Field(min_length=32)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: list[str] = []

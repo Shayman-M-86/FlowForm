@@ -1,4 +1,17 @@
-"""Authentication: Auth0 access token -> verified subject on ``request.user``."""
+"""Authentication: Auth0 access token -> FlowForm user ID on ``request.user``."""  # flowcheck: ignore[FF-C-005] the identity boundary: settings, the Auth0 client and its errors in, the user id type out
+
+# Zero-bootstrap authentication (docs/architecture/authentication.md): an Auth0
+# Post-Login Action puts the FlowForm user UUID into every user access token, so
+# no request translates an Auth0 identity into a user.
+#
+# - User token: ``request.user`` is the ``UserId`` from the configured claim. A
+#   user token without a valid claim is refused (401).
+# - Machine token (client credentials): ``request.user`` is None. Only routes
+#   behind the service guard accept these.
+#
+# The verified claims are on ``request.auth`` either way.
+
+from uuid import UUID
 
 import httpx
 from auth0_api_python import AuthServerUnavailableError, VerifyAccessTokenError
@@ -14,8 +27,11 @@ from litestar.types import ASGIApp
 from app.core.settings import Settings
 from app.integrations.auth0.auth0 import create_auth0_client
 from app.integrations.auth0.errors import IdentityProviderUnavailableError
+from app.models.schema.types import UserId
 
 BEARER_HEADERS = {"WWW-Authenticate": "Bearer"}
+# Auth0's grant-type claim on client-credentials access tokens.
+MACHINE_GRANT = "client-credentials"
 
 
 class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
@@ -28,7 +44,7 @@ class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
         exclude: str = r"^/schema(?:/|$)",
     ) -> None:
         super().__init__(app, exclude=exclude)
-        self.settings = settings
+        self.user_id_claim = settings.auth0_user_id_claim
         self.auth0 = create_auth0_client(settings, async_client)
 
     async def authenticate_request(self, connection: ASGIConnection) -> AuthenticationResult:
@@ -50,4 +66,14 @@ class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
         subject = claims.get("sub")
         if not isinstance(subject, str) or not subject:
             raise NotAuthorizedException(headers=BEARER_HEADERS)
-        return AuthenticationResult(user=subject, auth=claims)
+        if claims.get("gty") == MACHINE_GRANT:
+            return AuthenticationResult(user=None, auth=claims)
+        return AuthenticationResult(user=self.user_id(claims), auth=claims)
+
+    def user_id(self, claims: dict) -> UserId:
+        """The FlowForm user ID the Post-Login Action signed into the token."""
+        value = claims.get(self.user_id_claim)
+        try:
+            return UserId(UUID(value))
+        except TypeError, ValueError, AttributeError:
+            raise NotAuthorizedException(headers=BEARER_HEADERS) from None

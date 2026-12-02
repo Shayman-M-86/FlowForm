@@ -210,9 +210,9 @@ For changes to the application (`app/`, `tests/`):
 ```bash
 uv run pytest                               # the app's tests, a few seconds
 uv run ruff check app && uv run pyrefly check
-uv run --group flowcheck flowcheck check    # architecture and complexity findings
-uv run --group flowcheck flowcheck diff     # only the findings your change introduces
-uv run --group flowcheck flowcheck suggest  # optional improvements (modern Python, ...); never failures
+flowcheck check    # architecture and complexity findings
+flowcheck diff     # only the findings your change introduces
+flowcheck suggest  # optional improvements (modern Python, ...); never failures
 ```
 
 Run FlowCheck's own suite (`uv run pytest packages/flowcheck/tests`, several minutes) only when `packages/flowcheck/` changes.
@@ -224,13 +224,13 @@ To compare against the code before your change, use `flowcheck diff`, `git diff`
 Before reading files to work out how code connects, ask FlowCheck. Every answer gives `file:line` locations; add `--json` for structured output and `-h` on any question for its options and examples.
 
 ```bash
-uv run --group flowcheck flowcheck query locate log_failure            # where it is: file, lines, signature
-uv run --group flowcheck flowcheck query outline app/api/errors.py     # a file's functions and classes with lines
-uv run --group flowcheck flowcheck query callers response_for          # who calls it, with call-site lines
-uv run --group flowcheck flowcheck query path create_app log_failure   # how one thing reaches another
-uv run --group flowcheck flowcheck query graph app/api/errors.py --direction both
-uv run --group flowcheck flowcheck query inputs get_grant              # what a result depends on
-uv run --group flowcheck flowcheck query behaviour failure             # what a route or failure runs
-uv run --group flowcheck flowcheck query metrics get_grant             # measurements against limits, explained
-uv run --group flowcheck flowcheck query constraints app/features/surveys/routes.py  # import rules for a file
+flowcheck query locate log_failure            # where it is: file, lines, signature
+flowcheck query outline app/api/errors.py     # a file's functions and classes with lines
+flowcheck query callers response_for          # who calls it, with call-site lines
+flowcheck query path create_app log_failure   # how one thing reaches another
+flowcheck query graph app/api/errors.py --direction both
+flowcheck query inputs get_grant              # what a result depends on
+flowcheck query behaviour failure             # what a route or failure runs
+flowcheck query metrics get_grant             # measurements against limits, explained
+flowcheck query constraints app/features/surveys/routes.py  # import rules for a file
 ```

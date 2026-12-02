@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Run FlowCheck from anywhere inside a FlowForm checkout, without `uv run`.
+#
+# Install once (~/.local/bin must be on PATH):
+#   ln -sf "$PWD/packages/flowcheck/bin/flowcheck" ~/.local/bin/flowcheck
+#
+# FlowCheck must run on the checkout's own interpreter: it starts Pyright and
+# Pyrefly with sys.executable so they resolve the app's dependencies. So this
+# finds the enclosing checkout (or, outside one, the checkout this script lives
+# in), moves to its root (FILE:LINE arguments are root-relative) and runs that
+# checkout's .venv directly. A venv without FlowCheck is synced once via uv.
+set -euo pipefail
+
+is_checkout() { [[ -f "$1/packages/flowcheck/pyproject.toml" && -f "$1/app/__init__.py" ]]; }
+
+root=""
+dir="$PWD"
+while [[ "$dir" != "/" ]]; do
+    if is_checkout "$dir"; then root="$dir"; break; fi
+    dir="$(dirname "$dir")"
+done
+if [[ -z "$root" ]]; then
+    self="$(readlink -f "${BASH_SOURCE[0]}")"
+    root="$(cd "$(dirname "$self")/../../.." && pwd)"
+    is_checkout "$root" || { echo "flowcheck: not inside a FlowForm checkout" >&2; exit 2; }
+fi
+
+cd "$root"
+if [[ -x .venv/bin/flowcheck ]]; then
+    exec .venv/bin/flowcheck "$@"
+fi
+exec uv run --group flowcheck flowcheck "$@"

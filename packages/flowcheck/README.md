@@ -9,28 +9,41 @@ profiles runtime behaviour.
 
 ## Run
 
-From the repository root:
+From anywhere in the repository (see the install note below):
 
 ```sh
 uv sync --locked --group flowcheck
-uv run --group flowcheck flowcheck check                 # every finding in app/
-uv run --group flowcheck flowcheck diff                  # only what this change introduces
-uv run --group flowcheck flowcheck diff --base main --format json
-uv run --group flowcheck flowcheck graph --format json   # semantic execution graph
-uv run --group flowcheck flowcheck visualize             # interactive diagram: flowcheck-graph.html
-uv run --group flowcheck flowcheck locality              # import distances by domain and chain
-uv run --group flowcheck flowcheck files                 # metrics for every file (--sort consumers, ...)
-uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from, what decides it runs
-uv run --group flowcheck flowcheck complexity            # a score per behaviour and per function, by all it runs
-uv run --group flowcheck flowcheck hotspots              # every measurement side by side; spots high in many at once
-uv run --group flowcheck flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
-uv run --group flowcheck flowcheck query -h               # questions about the code: where, who calls, how connected
-uv run --group flowcheck flowcheck suggest               # improvements worth considering (never failures)
-uv run --group flowcheck flowcheck suggest --category modernisation --confidence high
-uv run --group flowcheck flowcheck architecture          # declared rules and what they match
-uv run --group flowcheck flowcheck contracts             # reviewed security models
-uv run --group flowcheck flowcheck rules                 # the rule registry as a table
+flowcheck check                 # every finding in app/
+flowcheck diff                  # only what this change introduces
+flowcheck diff --base main --format json
+flowcheck graph --format json   # semantic execution graph
+flowcheck visualize             # interactive diagram: flowcheck-graph.html
+flowcheck locality              # import distances by domain and chain
+flowcheck files                 # metrics for every file (--sort consumers, ...)
+flowcheck flow app/api/errors.py:72  # where a line's values come from, what decides it runs
+flowcheck complexity            # a score per behaviour and per function, by all it runs
+flowcheck hotspots              # every measurement side by side; spots high in many at once
+flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
+flowcheck query -h               # questions about the code: where, who calls, how connected
+flowcheck suggest               # improvements worth considering (never failures)
+flowcheck suggest --category modernisation --confidence high
+flowcheck architecture          # declared rules and what they match
+flowcheck contracts             # reviewed security models
+flowcheck rules                 # the rule registry as a table
 ```
+
+`flowcheck` is a launcher on your PATH. Install it once (needs `~/.local/bin`
+on PATH):
+
+```sh
+ln -sf "$PWD/packages/flowcheck/bin/flowcheck" ~/.local/bin/flowcheck
+```
+
+It works from any directory inside any FlowForm checkout or worktree: it runs
+from that checkout's root, on its `.venv` (FlowCheck's providers need the
+app's interpreter), and syncs the venv through uv if FlowCheck is missing.
+`flowcheck` is a default uv group, so a plain `uv sync` keeps it installed.
+
 
 `visualize` writes one HTML page (choose the file with `--output`). Its
 **Execution** view shows, per route, startup, lifespan hook or worker, the
@@ -61,8 +74,8 @@ JSON output records the provider versions used.
 Add `--timings` to inspect how long Flow Check itself takes:
 
 ```sh
-uv run --group flowcheck flowcheck check --timings
-uv run --group flowcheck flowcheck diff --timings --format json > /tmp/flowcheck-timings.json
+flowcheck check --timings
+flowcheck diff --timings --format json > /tmp/flowcheck-timings.json
 ```
 
 Text output appends stage and check tables, each sorted by total elapsed time,

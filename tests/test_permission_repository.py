@@ -20,6 +20,7 @@ from app.models.orm import (
     project_role_permissions,
     survey_role_permissions,
 )
+from app.models.schema.types import UserId
 
 # Only the tables the permission query reads; others use PostgreSQL-only server defaults.
 TABLES = [
@@ -39,7 +40,7 @@ TABLES = [
 ]
 
 ALICE, BOB, CAROL = "auth0|alice", "auth0|bob", "auth0|carol"
-ALICE_ID, BOB_ID, CAROL_ID = (UUID(int=n) for n in (1, 2, 3))
+ALICE_ID, BOB_ID, CAROL_ID = (UserId(UUID(int=n)) for n in (1, 2, 3))
 PROJECT, OTHER_PROJECT = 1, 2
 SURVEY, OTHER_PROJECT_SURVEY = 10, 20
 
@@ -147,10 +148,9 @@ def run_with_session(monkeypatch):
 
 def test_project_grant_comes_from_the_project_role(run_with_session):
     async def check(session):
-        grant = await get_grant(session, ALICE, PROJECT, None)
+        grant = await get_grant(session, ALICE_ID, PROJECT, None)
         assert grant is not None
         assert grant.user_id == ALICE_ID
-        assert grant.sub == ALICE
         assert (grant.project_id, grant.survey_id) == (PROJECT, None)
         assert grant.permissions == {"project:edit", "survey:view"}
 
@@ -159,7 +159,7 @@ def test_project_grant_comes_from_the_project_role(run_with_session):
 
 def test_survey_grant_adds_the_survey_role(run_with_session):
     async def check(session):
-        grant = await get_grant(session, ALICE, PROJECT, SURVEY)
+        grant = await get_grant(session, ALICE_ID, PROJECT, SURVEY)
         assert grant is not None
         assert grant.survey_id == SURVEY
         assert grant.permissions == {"project:edit", "survey:view", "survey:publish"}
@@ -168,17 +168,17 @@ def test_survey_grant_adds_the_survey_role(run_with_session):
 
 
 @pytest.mark.parametrize(
-    ("auth0_user_id", "project_id", "survey_id"),
+    ("user_id", "project_id", "survey_id"),
     [
-        (ALICE, PROJECT, OTHER_PROJECT_SURVEY),  # survey belongs to another project
-        (ALICE, OTHER_PROJECT, None),  # not a member
-        (BOB, PROJECT, None),  # suspended membership
-        (CAROL, PROJECT, None),  # user with no membership
-        ("auth0|unknown", PROJECT, None),  # no such user
+        (ALICE_ID, PROJECT, OTHER_PROJECT_SURVEY),  # survey belongs to another project
+        (ALICE_ID, OTHER_PROJECT, None),  # not a member
+        (BOB_ID, PROJECT, None),  # suspended membership
+        (CAROL_ID, PROJECT, None),  # user with no membership
+        (UserId(UUID(int=99)), PROJECT, None),  # no such user
     ],
 )
-def test_no_grant(run_with_session, auth0_user_id, project_id, survey_id):
+def test_no_grant(run_with_session, user_id, project_id, survey_id):
     async def check(session):
-        assert await get_grant(session, auth0_user_id, project_id, survey_id) is None
+        assert await get_grant(session, user_id, project_id, survey_id) is None
 
     run_with_session(check)

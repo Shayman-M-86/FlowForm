@@ -543,6 +543,7 @@ requires-dist = [
 name = "flowform-api"
 version = "0.1.0"
 source = { virtual = "." }
+default-groups = ["dev", "flowcheck"]
 dependencies = [
     { name = "advanced-alchemy" },
     { name = "aiosqlite" },

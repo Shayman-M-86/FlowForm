@@ -2,6 +2,7 @@ import asyncio
 import json
 from itertools import count
 from time import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -11,8 +12,8 @@ import pytest
 from auth0_api_python import VerifyAccessTokenError
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from litestar import Request, Router, get
-from litestar.exceptions import ClientException
+from litestar import Request, Router, get, post
+from litestar.exceptions import ClientException, PermissionDeniedException
 from litestar.params import FromPath
 from litestar.testing import TestClient
 from pydantic import SecretStr
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.guards.permissions import tokens
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
+from app.api.guards.service import ServiceGuard, require_service_scope
 from app.core.app import create_app
 from app.core.settings import Settings
 from app.integrations.auth0.auth0 import create_auth0_client
@@ -30,13 +32,15 @@ ISSUER = "https://tenant.auth0.com/"
 AUDIENCE = "https://api.flowform.test"
 SECRET = "test-only-permission-signing-key-32-bytes"
 HEADER = "FlowForm-Permission-Token"
+USER_CLAIM = "https://flow-form.com.au/user_id"
+PROVISIONER = "provisioner-client-id"
+ACTOR, OTHER = UserId(uuid4()), UserId(uuid4())
 next_id = count(1).__next__
 
 
-def grant(subject, project_id, survey_id, permissions):
+def grant(user_id, project_id, survey_id, permissions):
     return Grant(
-        sub=subject,
-        user_id=UserId(uuid4()),
+        user_id=user_id,
         project_id=project_id,
         survey_id=survey_id,
         permissions=frozenset(permissions),
@@ -49,19 +53,37 @@ def key():
 
 
 def access_token(key, **overrides):
+    """An Auth0 user access token; an override of None leaves that claim out."""
     now = int(time())
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": "auth0|actor",
+        USER_CLAIM: str(ACTOR),
+        "iat": now,
+        "exp": now + 60,
+        **overrides,
+    }
     return jwt.encode(
-        {
-            "iss": ISSUER,
-            "aud": AUDIENCE,
-            "sub": "auth0|actor",
-            "iat": now,
-            "exp": now + 60,
-            **overrides,
-        },
+        {name: value for name, value in claims.items() if value is not None},
         key,
         algorithm="RS256",
         headers={"kid": "current"},
+    )
+
+
+def machine_token(key, **overrides):
+    """An Auth0 client-credentials token, as the Post-Login Action obtains one."""
+    return access_token(
+        key,
+        **{
+            "sub": PROVISIONER + "@clients",
+            "gty": "client-credentials",
+            "azp": PROVISIONER,
+            "scope": "users:provision",
+            USER_CLAIM: None,
+            **overrides,
+        },
     )
 
 
@@ -147,10 +169,10 @@ def configured_client(monkeypatch, key):
         allowed = True
         provider: dict[str, bool]
 
-        async def get_grant(self, session, subject, project_id, survey_id):
+        async def get_grant(self, session, user_id, project_id, survey_id):
             self.calls += 1
             return grant(
-                subject,
+                user_id,
                 project_id,
                 survey_id,
                 {"project:edit", "survey:view"} if self.allowed else set(),
@@ -172,6 +194,7 @@ def configured_client(monkeypatch, key):
         auth0_audience=AUDIENCE,
         permission_signing_secret=SecretStr(SECRET),
         cors_origins=["https://app.flowform.test"],
+        auth0_provisioning_client_id=PROVISIONER,
     )
     calls: list[int | str] = []
 
@@ -249,7 +272,7 @@ def test_request_authentication_and_permission_cache(configured_client, key):
     for bad_path in (f"/probe/projects/{next_id()}/surveys/{next_id()}", path):
         bad_headers = dict(headers)
         if bad_path == path:
-            bad_headers["Authorization"] = "Bearer " + access_token(key, sub="auth0|other")
+            bad_headers["Authorization"] = "Bearer " + access_token(key, **{USER_CLAIM: str(OTHER)})
         response = client.get(bad_path, headers=bad_headers)
         assert response.status_code == 403
         assert HEADER not in response.headers
@@ -269,7 +292,7 @@ def test_application_error_does_not_issue_token(configured_client, key):
 
 def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
     secret = SecretStr(SECRET)
-    issued = grant("actor", next_id(), next_id(), {"survey:view"})
+    issued = grant(ACTOR, next_id(), next_id(), {"survey:view"})
     token = tokens.issue(issued, secret)
     assert tokens.read(token, secret) == issued
     claims = jwt.decode(token, SECRET, algorithms=["HS256"], audience="flowform-permissions")
@@ -295,7 +318,6 @@ def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
         changed_token = jwt.encode({**claims, **changes}, SECRET, algorithm="HS256")
         assert tokens.read(changed_token, secret) is None
     for missing in (
-        "sub",
         "user_id",
         "project_id",
         "survey_id",
@@ -324,7 +346,7 @@ def test_token_bound_to_another_subject_or_resource_is_not_reused(configured_cli
     assert lookup.calls == 1
 
     other_subject = {
-        "Authorization": "Bearer " + access_token(key, sub="auth0|other"),
+        "Authorization": "Bearer " + access_token(key, **{USER_CLAIM: str(OTHER)}),
         HEADER: token,
     }
     for other_path, headers in (
@@ -425,7 +447,7 @@ def test_sdk_parses_bearer_headers_and_exposes_identity(configured_client, key, 
 
     @get("/identity")
     async def identity(request: Request) -> dict[str, str]:
-        return {"user": request.user, "subject": request.auth["sub"]}
+        return {"user": str(request.user), "subject": request.auth["sub"]}
 
     client.app.register(identity)
     response = client.get(
@@ -433,5 +455,93 @@ def test_sdk_parses_bearer_headers_and_exposes_identity(configured_client, key, 
         headers={"Authorization": prefix + access_token(key)},
     )
     assert response.status_code == 200
-    assert response.json() == {"user": "auth0|actor", "subject": "auth0|actor"}
+    assert response.json() == {"user": str(ACTOR), "subject": "auth0|actor"}
     assert lookup.calls == 0
+
+
+@pytest.mark.parametrize("value", [None, "", "not-a-uuid", 123, [str(ACTOR)]])
+def test_user_token_without_a_valid_user_claim_is_rejected(configured_client, key, value):
+    client, lookup, calls = configured_client
+    response = client.get(
+        f"/probe/projects/{next_id()}/surveys/{next_id()}",
+        headers={"Authorization": "Bearer " + access_token(key, **{USER_CLAIM: value})},
+    )
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert lookup.calls == 0
+    assert not calls
+
+
+def test_machine_token_has_no_user_and_is_refused_by_the_permission_guard(configured_client, key):
+    client, lookup, calls = configured_client
+    response = client.get(
+        f"/probe/projects/{next_id()}/surveys/{next_id()}",
+        headers={"Authorization": "Bearer " + machine_token(key)},
+    )
+    assert response.status_code == 403
+    assert lookup.calls == 0
+    assert not calls
+
+
+def test_service_guard_admits_only_the_configured_client_with_the_scope(configured_client, key):
+    client, lookup, calls = configured_client
+
+    @post("/check", status_code=200, opt={"scope": "users:provision"})
+    async def check() -> None:
+        calls.append("service")
+
+    @post("/undeclared", status_code=200)
+    async def undeclared() -> None:
+        calls.append("undeclared")
+
+    client.app.register(Router("/service-probe", route_handlers=[check, undeclared], guards=[require_service_scope]))
+
+    def status(token: str | None, path: str = "/service-probe/check") -> int:
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        return client.post(path, headers=headers).status_code
+
+    assert status(machine_token(key)) == 200
+    assert status(machine_token(key, scope="users:read users:provision")) == 200
+    assert status(None) == 401
+    for token in (
+        access_token(key),  # a user, even with the scope
+        access_token(key, scope="users:provision"),
+        machine_token(key, azp="another-client"),
+        machine_token(key, scope="users:read"),
+        machine_token(key, scope=None),
+        machine_token(key, gty=None),  # then it is a user token without a user claim
+    ):
+        assert status(token) in (401, 403)
+    assert status(machine_token(key), "/service-probe/undeclared") == 500
+    assert calls == ["service", "service"]
+
+
+def test_service_guard_without_a_configured_client_refuses_everything():
+    guard = ServiceGuard(None)
+    connection: Any = SimpleNamespace(auth={"gty": "client-credentials", "azp": None, "scope": "users:provision"})
+    handler: Any = SimpleNamespace(opt={"scope": "users:provision"})
+    with pytest.raises(PermissionDeniedException):
+        guard(connection, handler)
+
+
+def test_provisioning_returns_the_user_id_for_the_action(configured_client, key, monkeypatch):
+    client, lookup, calls = configured_client
+    users: dict[str, UserId] = {}
+
+    async def create_or_get_user(session, user):
+        return users.setdefault(user.auth0_user_id, UserId(uuid4()))
+
+    monkeypatch.setattr("app.features.users.repository.create_or_get_user", create_or_get_user)
+    body = {"auth0_user_id": "auth0|new", "email": "new@x.io", "email_verified": True}
+    machine = {"Authorization": "Bearer " + machine_token(key)}
+
+    first = client.post("/users/provision", json=body, headers=machine)
+    assert first.status_code == 200
+    assert first.json() == {"user_id": str(users["auth0|new"])}
+    # Repeated sign-ins, or a retried Action, get the same user.
+    assert client.post("/users/provision", json=body, headers=machine).json() == first.json()
+    assert len(users) == 1
+
+    assert client.post("/users/provision", json=body, headers={"Authorization": "Bearer " + access_token(key)}).status_code == 403
+    assert client.post("/users/provision", json={**body, "email": "not-an-email"}, headers=machine).status_code == 400
+    assert len(users) == 1

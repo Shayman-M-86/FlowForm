@@ -25,7 +25,6 @@ MAX_TOKEN_LENGTH = 16_384
 class Grant(msgspec.Struct, frozen=True, gc=False):
     """One immutable grant, constructed directly from trusted database rows."""
 
-    sub: str
     user_id: UserId
     project_id: int
     survey_id: int | None
@@ -33,11 +32,11 @@ class Grant(msgspec.Struct, frozen=True, gc=False):
 
     def applies_to(
         self,
-        subject: str,
+        user_id: UserId,
         project_id: int,
         survey_id: int | None,
     ) -> bool:
-        return self.sub == subject and self.project_id == project_id and self.survey_id == survey_id
+        return self.user_id == user_id and self.project_id == project_id and self.survey_id == survey_id
 
 
 def issue(grant: Grant, secret: SecretStr) -> str:
@@ -67,7 +66,7 @@ def read(token: str | None, secret: SecretStr) -> Grant | None:
             algorithms=["HS256"],
             issuer=ISSUER,
             audience=AUDIENCE,
-            options={"require": ["iss", "aud", "purpose", "sub", "iat", "exp"]},
+            options={"require": ["iss", "aud", "purpose", "iat", "exp"]},
         )
         lifetime = claims["exp"] - claims["iat"]
         if claims["purpose"] != PURPOSE or not 0 < lifetime <= LIFETIME_SECONDS:

@@ -70,6 +70,12 @@ lifetime = "request"
 established_by = ["app.api.guards.permissions.guard.require_permission"]
 lifetime = "request"
 
+[guarantees.service_authorized]
+# A machine token from the configured client carrying the scope the route
+# declares (opt["scope"]); never a user (docs/architecture/authentication.md).
+established_by = ["app.api.guards.service.require_service_scope"]
+lifetime = "request"
+
 # Operations ----------------------------------------------------------------------
 # One contract per endpoint ("METHOD /path", path parameters without their
 # converter): the guarantees it requires, those it establishes, its effects
@@ -88,3 +94,9 @@ effects = ["read:database"]  # a ping of each database
 requires = ["authenticated", "authorized"]
 effects = []  # the survey service is still a stub
 produces = ["SurveyId", "ProjectId"]
+
+[operations."POST /users/provision"]
+# Called only by the Auth0 Post-Login Action.
+requires = ["authenticated", "service_authorized"]
+effects = ["write:users", "read:users"]
+produces = ["UserId"]

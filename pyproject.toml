@@ -46,7 +46,7 @@ flowcheck = [
 #   uv run ruff check .                    lint
 #   uv run ruff format --check .           formatting
 #   uv run pyrefly check                   type checking
-#   uv run --group flowcheck flowcheck diff   engineering quality (R1-R9)
+#   flowcheck diff                         engineering quality (R1-R9); see packages/flowcheck/bin/flowcheck
 #   uv run python -m pytest                tests
 #
 # Occasionally, by hand (not part of FlowCheck or the checks above):
@@ -91,6 +91,7 @@ select = [
 # Tests assert, and use fixed fake secrets.
 "tests/**" = ["S101", "S105", "S106"]
 "packages/*/tests/**" = ["S101", "S105", "S106", "S603"]
+".claude/hooks/test_*.py" = ["S101", "S603"]
 # FlowCheck is a developer tool that runs fixed commands (git, Ruff, Pyrefly, Pyright).
 "packages/flowcheck/src/**" = ["S603", "S607"]
 
@@ -138,6 +139,11 @@ files = 5
 # only when packages/flowcheck changes.
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.uv]
+# Keep FlowCheck in the project venv on a plain `uv sync`, so the `flowcheck`
+# launcher (packages/flowcheck/bin/flowcheck) can run it directly.
+default-groups = ["dev", "flowcheck"]
 
 [tool.uv.sources]
 # Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust

@@ -6,8 +6,9 @@ Routes declare what they need through ``opt``::
 
 Everything request-specific comes from Litestar at call time:
 
-- Auth0 user ID: ``connection.user``, the ``sub`` claim of the verified
-  access token, set by ``Auth0AuthenticationMiddleware``
+- FlowForm user ID: ``connection.user``, from the verified access token's
+  user claim, set by ``Auth0AuthenticationMiddleware``. A machine token has
+  no user and is refused (403).
 - project and survey IDs: ``connection.path_params``
 - cached grant: the ``FlowForm-Permission-Token`` header
 - required permission and resource: ``handler.opt``
@@ -35,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guards.permissions import repository, tokens
 from app.api.guards.permissions.permission_set import PermissionName
+from app.models.schema.types import UserId
 
 type Resource = Literal["project", "survey"]
 
@@ -67,9 +69,11 @@ class PermissionGuard:
     async def __call__(self, connection: ASGIConnection, handler: BaseRouteHandler) -> None:
         permission: PermissionName = handler.opt["permission"]
         resource: Resource = handler.opt["resource"]
-        # The Auth0 user ID (the access token's "sub" claim, e.g. "auth0|abc123"),
-        # set by Auth0AuthenticationMiddleware. Full claims are on connection.auth.
-        auth0_user_id: str = connection.user
+        # The FlowForm user ID from the access token, set by
+        # Auth0AuthenticationMiddleware; None for a machine token.
+        user_id: UserId | None = connection.user
+        if user_id is None:
+            raise PermissionDeniedException()
         project_id = connection.path_params["project_id"]
         survey_id = connection.path_params["survey_id"] if resource == "survey" else None
 
@@ -78,13 +82,13 @@ class PermissionGuard:
 
         # 1. Reuse the token if it is valid for this user and resource.
         grant: tokens.Grant | None = None if handler.opt.get("fresh", False) else tokens.read(connection.headers.get(tokens.HEADER), self.secret)
-        cached = grant is not None and grant.applies_to(auth0_user_id, project_id, survey_id)
+        cached = grant is not None and grant.applies_to(user_id, project_id, survey_id)
         span.set_attribute(f"{AUTHZ}.cache", "hit" if cached else "miss")
 
         # 2. Otherwise ask the database. A session is only opened here.
         if not cached:
             async with self.sessions() as session:
-                grant = await repository.get_grant(session, auth0_user_id, project_id, survey_id)
+                grant = await repository.get_grant(session, user_id, project_id, survey_id)
 
         # 3. Decide.
         if grant is None or permission not in grant.permissions:
