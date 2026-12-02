@@ -19,8 +19,22 @@ from app.models.orm import (
     survey_role_permissions,
 )
 
-# survey_links uses a PostgreSQL-only server default and is not needed here.
-TABLES = [t for t in CoreBase.metadata.sorted_tables if t.name != "survey_links"]
+# Only the tables the permission query reads; others use PostgreSQL-only server defaults.
+TABLES = [
+    CoreBase.metadata.tables[name]
+    for name in (
+        "permissions",
+        "users",
+        "projects",
+        "project_roles",
+        "project_role_permissions",
+        "project_memberships",
+        "surveys",
+        "survey_roles",
+        "survey_role_permissions",
+        "survey_membership_roles",
+    )
+]
 
 ALICE, BOB, CAROL = "auth0|alice", "auth0|bob", "auth0|carol"
 PROJECT, OTHER_PROJECT = 1, 2

@@ -1,4 +1,4 @@
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, func  # flowcheck: ignore[FF-C-005] the declarative bases every ORM model inherits
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
 
 from app.models.schema.types import Timestamp

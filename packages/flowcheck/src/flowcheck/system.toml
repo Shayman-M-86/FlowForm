@@ -25,6 +25,7 @@
 ProjectId = { entity = "project" }
 ProjectRoleId = { entity = "project role", stores = ["core"] }
 MembershipId = { entity = "project membership", stores = ["core"] }
+InvitationId = { entity = "project invitation", stores = ["core"] }
 SurveyId = { entity = "survey" }
 SurveyVersionId = { entity = "survey version" }
 SurveyRoleId = { entity = "survey role", stores = ["core"] }
@@ -35,6 +36,22 @@ Auth0UserId = { entity = "user", stores = ["core"], classification = "personal" 
 PublicId = { entity = "user", stores = ["core"], classification = "personal" }
 Email = { entity = "user", stores = ["core"], classification = "personal" }
 PermissionId = { entity = "permission", stores = ["core"] }
+AuditLogId = { entity = "audit log entry", stores = ["core"] }
+LinkageKeyVersionNumber = { entity = "linkage key version" }
+SurveyKeyId = { entity = "survey encryption key", stores = ["core"] }
+SurveyFieldUuid = { entity = "survey field" }
+# Subjects, participants and sessions identify respondents: the response
+# database reaches them only through pseudonymous locators.
+SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }
+SubjectIdentityId = { entity = "project subject identity", stores = ["core"], classification = "personal" }
+SubjectTokenId = { entity = "project subject token", stores = ["core"] }
+SubjectCode = { entity = "project subject", stores = ["core"], classification = "personal" }
+ParticipantId = { entity = "project participant", stores = ["core"], classification = "personal" }
+SubmissionSessionId = { entity = "submission session", stores = ["core"] }
+SubmissionEventId = { entity = "submission event", stores = ["core"] }
+AnswerSlotId = { entity = "submission answer slot", stores = ["core"] }
+IpObservationId = { entity = "subject IP observation", stores = ["core"] }
+IpAddress = { entity = "subject IP observation", stores = ["core"], classification = "personal" }
 SurveyLinkToken = { entity = "survey link", stores = ["core"], classification = "secret" }
 
 # Field names that must never reach a client, whatever their type.
