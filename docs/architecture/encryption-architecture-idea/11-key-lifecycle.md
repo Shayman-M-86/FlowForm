@@ -7,9 +7,13 @@ periods, and recovery service levels remain open.**
 
 ## Independent version axes
 
-Record immutable versions for survey encryption keys, survey linkage protection
-keys, addressing derivation, key-protection formats, answer formats, validation
-profiles, and signing keys. A “current key” selects material for new issuance;
+Record immutable versions for survey keys, protocol profiles, and signing keys.
+A survey key version holds both the survey encryption pair and the survey
+linkage key; they rotate together but stay cryptographically independent, each
+under its own KMS key. Rotating only one creates a new version that copies the
+other's wrapped value unchanged. A protocol version names an immutable profile
+in code covering addressing derivation, key-protection formats, answer formats,
+and validation profiles. A “current key” selects material for new issuance;
 historical recovery uses recorded versions.
 
 ## Rotation behaviour

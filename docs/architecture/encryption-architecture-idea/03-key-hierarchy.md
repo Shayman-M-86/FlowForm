@@ -10,8 +10,8 @@ This section owns what keys exist. Rotation is owned by [key lifecycle](11-key-l
 | Symbol | Kind and scope | Purpose | Durable location |
 | --- | --- | --- | --- |
 | `K_KMS` | AWS-managed symmetric wrapping root | Protect survey private and linkage material | AWS KMS; core stores key references |
-| `PK_survey`, `SK_survey` | Independent encryption pair per survey key version | Protect/recover session private keys | Public key and KMS-wrapped private key in core |
-| `K_link` | Independent random 256-bit symmetric key per survey linkage version | Protect/recover session addressing secrets | KMS-wrapped value in core |
+| `PK_survey`, `SK_survey` | Independent encryption pair per survey key version (shared with `K_link`) | Protect/recover session private keys | Public key and KMS-wrapped private key in core |
+| `K_link` | Independent random 256-bit symmetric key per survey key version | Protect/recover session addressing secrets | KMS-wrapped value in core |
 | `PK_session`, `SK_session` | Independent encryption pair per session | Encrypt/decrypt answers | Public key in core and JWT; protected private key in core |
 | `K_address` | Independent random 256-bit secret per session | Derive answer locators | Protected value in core |
 | Issuer signing keys | Asymmetric signing keys, separate from encryption keys | Authenticate session JWTs and question segments | Trusted signing facility; verifiers receive public keys |

@@ -3,6 +3,7 @@ import json
 from itertools import count
 from time import time
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import jwt
@@ -23,6 +24,7 @@ from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
 from app.core.settings import Settings
 from app.integrations.auth0.auth0 import create_auth0_client
+from app.models.schema.types import UserId
 
 ISSUER = "https://tenant.auth0.com/"
 AUDIENCE = "https://api.flowform.test"
@@ -34,7 +36,7 @@ next_id = count(1).__next__
 def grant(subject, project_id, survey_id, permissions):
     return Grant(
         sub=subject,
-        user_id=next_id(),
+        user_id=UserId(uuid4()),
         project_id=project_id,
         survey_id=survey_id,
         permissions=frozenset(permissions),
@@ -281,6 +283,7 @@ def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
         {"permissions": {"survey:view": True}},
         {"user_id": "invalid"},
         {"user_id": "1"},
+        {"user_id": 1},
         {"user_id": True},
         {"project_id": None},
         {"survey_id": "invalid"},

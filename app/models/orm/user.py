@@ -1,12 +1,11 @@
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
-    BigInteger,
     Boolean,
     DateTime,
-    Identity,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -17,7 +16,6 @@ from app.models.schema.types import (
     Auth0UserId,
     DisplayName,
     Email,
-    PublicId,
     Timestamp,
     UserId,
 )
@@ -31,19 +29,11 @@ class User(CoreBase, kw_only=True):
 
     __tablename__ = "users"
 
-    id: Mapped[UserId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    public_id: Mapped[PublicId] = mapped_column(
-        Text,
-        nullable=False,
-        unique=True,
-        server_default=text("translate(encode(gen_random_bytes(6), 'base64'), '+/', '-_')"),
-        init=False,
-    )
+    id: Mapped[UserId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
     auth0_user_id: Mapped[Auth0UserId] = mapped_column(Text, unique=True, nullable=False)
     email: Mapped[Email] = mapped_column(Text, nullable=False)
     display_name: Mapped[DisplayName | None] = mapped_column(Text, nullable=True, default=None)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
-    platform_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.

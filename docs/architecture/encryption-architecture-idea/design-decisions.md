@@ -56,7 +56,8 @@ These complete the explanation without claiming that earlier chats settled them:
    using authenticated symmetric encryption to protect session addressing
    secrets. A separate asymmetric linkage pair remains an alternative.
 2. A candidate HPKE profile using X25519, HKDF-SHA256, and AES-256-GCM in fresh
-   single-shot base contexts. Suite selection and libraries remain open.
+   single-shot base contexts. The suite is now decided (below); the library
+   remains open.
 3. Full-length HMAC-SHA256 locators with versioned domain-separated inputs.
 4. Asymmetric session-token signing so the verifier has no forging authority;
    exact JOSE profile and signer/key separation remain open.
@@ -74,10 +75,13 @@ The ORM mappings follow this proposal; these choices settle parts of the open
 
 | Decision | Choice | Where |
 | --- | --- | --- |
-| Survey linkage protection | Proposed default: symmetric `K_link` per survey linkage version, KMS-wrapped | `survey_linkage_key_versions` in [survey_key.py](../../../app/models/orm/survey_key.py) |
-| Survey key versioning | Append-only versions keyed `(survey_id, version)`; `retired_at` stops new issuance, not recovery | [survey_key.py](../../../app/models/orm/survey_key.py) |
-| Session recovery material | One-to-one `submission_session_keys` row, not columns on the session | [submission_session.py](../../../app/models/orm/submission_session.py) |
-| Recovery material deletion order | `RESTRICT` foreign keys: response rows, then recovery material, then session; a survey or project cascade cannot destroy it first | [submission_session.py](../../../app/models/orm/submission_session.py) |
+| Survey linkage protection | Proposed default: symmetric `K_link`, KMS-wrapped | `survey_key_versions` in [survey_key.py](../../../app/models/orm/survey_key.py) |
+| Survey key versioning | One append-only `survey_key_versions` row per version, keyed `(survey_id, version)`, holding both the encryption pair and `K_link`. They rotate together; each keeps its own KMS key. Rotating one copies the other's wrapped value into the new version. `retired_at` stops new issuance, not recovery | [survey_key.py](../../../app/models/orm/survey_key.py) |
+| Session recovery material | Columns on `submission_sessions`, written in the same insert (replaced the earlier one-to-one table) | [submission_session.py](../../../app/models/orm/submission_session.py) |
+| Recovery material deletion order | Session FKs to surveys and projects are `RESTRICT`: delete response rows, then the session; a survey or project cascade cannot destroy recovery material first | [submission_session.py](../../../app/models/orm/submission_session.py) |
+| Protocol versions | One `protocol_version` per row naming an immutable profile in code (HPKE suite, answer/validation formats, key-protection formats, addressing derivation). Never edited; any change needs a new profile, and old profiles stay supported. Profile 1 stays a draft until the remaining open items below are decided | [protocol.py](../../../app/capabilities/encryption/protocol.py) (draft), [submission_session.py](../../../app/models/orm/submission_session.py), [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
+| Binary payloads | HPKE `enc` and the AES-GCM nonce are serialised inside their protected payloads, not separate columns; answer rows store one opaque `encrypted_payload` | [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
+| Profile 1 suite and layouts | Base-mode HPKE with X25519 / HKDF-SHA256 / AES-256-GCM; raw 32-byte keys; answers `enc ‖ ciphertext`, session private key `enc ‖ ciphertext` (80 B), addressing secret `nonce ‖ ciphertext` (60 B), survey keys as raw KMS blobs; whole context in `info` with empty AAD; deterministic CBOR; no compression or padding | [Encryption](04-encryption-protocol.md#profile-1-decisions) |
 | Response namespace | Each response store is its own namespace; `answer_locator` alone is the primary key | `encrypted_answers` in [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
 | Response row timestamp | No `updated_at` | [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
 | Core per-answer records | No answer-slot rows and no submission events; `last_activity_at` removed, because saving never writes to core | — |
@@ -89,7 +93,7 @@ The ORM mappings follow this proposal; these choices settle parts of the open
 | Decision | Why it matters | Authoritative section |
 | --- | --- | --- |
 | Symmetric or asymmetric survey linkage protection | Determines whether issuance needs survey linkage decryption | [Keys](03-key-hierarchy.md) |
-| Crypto library, suites, key encoding, exact authenticated bytes | Required for interoperability and security review | [Encryption](04-encryption-protocol.md) |
+| HPKE library, key-protection context bytes, namespace representation, CBOR value semantics, size limits, test vectors | Required for interoperability and security review (suite and payload layouts are decided) | [Encryption](04-encryption-protocol.md) |
 | JOSE/COSE profiles, verification-key distribution, TTL/skew/renewal | Determines write authority and rotation compatibility | [Authorisation](06-submission-authorisation.md) |
 | Last-write-wins acceptance or revision protocol | Determines retry/concurrency behaviour | [Authorisation](06-submission-authorisation.md) |
 | Immediate revocation and completion closure | Changes the no-session-lookup baseline or needs another gating mechanism | [Authorisation](06-submission-authorisation.md) |

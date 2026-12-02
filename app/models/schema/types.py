@@ -44,14 +44,15 @@ SurveyId = NewType("SurveyId", int)
 SurveyVersionId = NewType("SurveyVersionId", int)
 SurveyRoleId = NewType("SurveyRoleId", int)
 ResponseStoreId = NewType("ResponseStoreId", int)
-UserId = NewType("UserId", int)
 PermissionId = NewType("PermissionId", int)
 AuditLogId = NewType("AuditLogId", int)
 IpObservationId = NewType("IpObservationId", int)
-# Immutable per-survey key versions (encryption-architecture-idea/11-key-lifecycle.md).
-SurveyKeyVersion = NewType("SurveyKeyVersion", int)
-LinkageKeyVersion = NewType("LinkageKeyVersion", int)
+# Immutable per-survey key version: one version holds both survey keys (encryption-architecture-idea/11-key-lifecycle.md).
+SurveyKeyVersionId = NewType("SurveyKeyVersionId", int)
+# An immutable crypto protocol profile defined in code; a new combination needs a new number.
+ProtocolVersion = NewType("ProtocolVersion", int)
 
+UserId = NewType("UserId", UUID)
 SurveyLinkId = NewType("SurveyLinkId", UUID)
 SubjectId = NewType("SubjectId", UUID)
 SubjectIdentityId = NewType("SubjectIdentityId", UUID)
@@ -59,7 +60,7 @@ SubjectTokenId = NewType("SubjectTokenId", UUID)
 ParticipantId = NewType("ParticipantId", UUID)
 SubmissionSessionId = NewType("SubmissionSessionId", UUID)
 
-# Full 32-byte HMAC-SHA256 output addressing one answer slot (encryption-architecture-idea/05-cryptographic-linkage.md).
+# Full 32-byte HMAC-SHA256 output addressing one question's answer in one session (encryption-architecture-idea/05-cryptographic-linkage.md).
 AnswerLocator = NewType("AnswerLocator", bytes)
 
 POSITIVE = {"exclusiveMinimum": 0}
@@ -67,7 +68,6 @@ PathProjectId = Annotated[ProjectId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathSurveyId = Annotated[SurveyId, PathParameter(gt=0, schema_extra=POSITIVE)]
 # A positive id with no entity of its own: reviewed security code (contracts.py) uses it until re-reviewed.
 type DatabaseId = Annotated[int, Field(gt=0)]
-type PublicId = Annotated[str, str_cons(SHORT_TEXT)]
 type Auth0UserId = Annotated[str, str_cons(MEDIUM_TEXT)]
 
 # Time

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -42,6 +43,7 @@ from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
 from app.core.settings import Settings
 from app.integrations.observability import audit_log
+from app.models.schema.types import UserId
 
 SECRET_PARAMETER = "s3cr3t-value"
 
@@ -277,7 +279,7 @@ def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(trac
 def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, exporters, monkeypatch):
     granted = Grant(
         sub="auth0|actor",
-        user_id=41,
+        user_id=UserId(UUID(int=41)),
         project_id=42,
         survey_id=43,
         permissions=frozenset({"survey:view"}),

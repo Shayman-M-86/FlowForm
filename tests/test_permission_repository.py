@@ -1,7 +1,9 @@
 import asyncio
+from uuid import UUID
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import ForeignKeyConstraint, insert
+from sqlalchemy.dialects.sqlite.base import SQLiteDDLCompiler
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.guards.permissions.repository import get_grant
@@ -37,6 +39,7 @@ TABLES = [
 ]
 
 ALICE, BOB, CAROL = "auth0|alice", "auth0|bob", "auth0|carol"
+ALICE_ID, BOB_ID, CAROL_ID = (UUID(int=n) for n in (1, 2, 3))
 PROJECT, OTHER_PROJECT = 1, 2
 SURVEY, OTHER_PROJECT_SURVEY = 10, 20
 
@@ -55,9 +58,9 @@ async def seed(session: AsyncSession) -> None:
         (
             User,
             [
-                {"id": 1, "public_id": "a", "auth0_user_id": ALICE, "email": "a@x.io"},
-                {"id": 2, "public_id": "b", "auth0_user_id": BOB, "email": "b@x.io"},
-                {"id": 3, "public_id": "c", "auth0_user_id": CAROL, "email": "c@x.io"},
+                {"id": ALICE_ID, "auth0_user_id": ALICE, "email": "a@x.io"},
+                {"id": BOB_ID, "auth0_user_id": BOB, "email": "b@x.io"},
+                {"id": CAROL_ID, "auth0_user_id": CAROL, "email": "c@x.io"},
             ],
         ),
         (
@@ -80,10 +83,10 @@ async def seed(session: AsyncSession) -> None:
             ProjectMembership,
             [
                 # Alice: active editor with a survey role. Bob: suspended.
-                {"id": 1, "user_id": 1, "project_id": PROJECT, "role_id": 1},
+                {"id": 1, "user_id": ALICE_ID, "project_id": PROJECT, "role_id": 1},
                 {
                     "id": 2,
-                    "user_id": 2,
+                    "user_id": BOB_ID,
                     "project_id": PROJECT,
                     "role_id": 1,
                     "status": "suspended",
@@ -117,8 +120,16 @@ async def seed(session: AsyncSession) -> None:
     )
 
 
+def sqlite_ondelete(compiler: SQLiteDDLCompiler, constraint: ForeignKeyConstraint) -> str:
+    """Drop PostgreSQL's column list ("SET NULL (role_id)"), which SQLite cannot parse."""
+    return " ON DELETE " + str(constraint.ondelete).partition(" (")[0]
+
+
 @pytest.fixture
-def run_with_session():
+def run_with_session(monkeypatch):
+    # SQLite here does not enforce foreign keys, so only the DDL needs to parse.
+    monkeypatch.setattr(SQLiteDDLCompiler, "define_constraint_ondelete_cascade", sqlite_ondelete)
+
     def run(check):
         async def main():
             engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -138,7 +149,7 @@ def test_project_grant_comes_from_the_project_role(run_with_session):
     async def check(session):
         grant = await get_grant(session, ALICE, PROJECT, None)
         assert grant is not None
-        assert grant.user_id == 1
+        assert grant.user_id == ALICE_ID
         assert grant.sub == ALICE
         assert (grant.project_id, grant.survey_id) == (PROJECT, None)
         assert grant.permissions == {"project:edit", "survey:view"}

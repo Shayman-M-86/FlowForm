@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -47,7 +48,7 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
     default_response_store_id: Mapped[ResponseStoreId | None] = mapped_column(BigInteger, nullable=True, default=None)
     published_version_id: Mapped[SurveyVersionId | None] = mapped_column(BigInteger, nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
-        BigInteger,
+        Uuid,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         default=None,
@@ -56,22 +57,19 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_surveys_project_id_id"),
-        ForeignKeyConstraint(
-            ["default_response_store_id"],
-            ["response_stores.id"],
-            ondelete="SET NULL",
-            name="fk_surveys_default_store",
-        ),
+        # Deleting the store clears only default_response_store_id.
         ForeignKeyConstraint(
             ["project_id", "default_response_store_id"],
             ["response_stores.project_id", "response_stores.id"],
+            ondelete="SET NULL (default_response_store_id)",
             name="fk_surveys_default_store_same_project",
         ),
         # Deferred — survey_versions table doesn't exist yet at Survey DDL time
         ForeignKeyConstraint(
             ["id", "published_version_id"],
             ["survey_versions.survey_id", "survey_versions.id"],
-            ondelete="SET NULL",
+            # Clears only published_version_id; a bare SET NULL would also null id.
+            ondelete="SET NULL (published_version_id)",
             name="fk_surveys_published_version_same_survey",
             use_alter=True,
         ),
@@ -115,7 +113,7 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     content: Mapped[SurveyContent | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=None)
     published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
-        BigInteger,
+        Uuid,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         default=None,

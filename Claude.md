@@ -113,6 +113,8 @@ app/database/ manages database engines, session factories, transaction utilities
 - Repositories do not independently commit caller-owned transactions.
 - Concurrent database tasks must not share the same SQLAlchemy AsyncSession.
 - Core and response databases remain explicitly separated.
+- Tables store direct relationships only. Derive a transitive one, such as a key version's project through its survey, with a join. A redundant column such as `project_id` needs an explicit reason, stated in a comment on the model: a rule the direct parent can't enforce (two parents that must share a project, or a per-project unique index), a measured performance need, partitioning, row-level security, or an independent or historical ownership relationship.
+- A scoped reference is one composite foreign key, not a composite plus a single-column key to the same table. Use `ON DELETE SET NULL (column)` to clear only the nullable column. A foreign key column has the exact type of the key it references.
 Session lifecycle and transaction ownership are separate responsibilities.
 Location: app/integrations/
 

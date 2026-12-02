@@ -33,14 +33,12 @@ SurveyLinkId = { entity = "survey link" }
 ResponseStoreId = { entity = "response store" }
 UserId = { entity = "user", stores = ["core"], classification = "personal" }
 Auth0UserId = { entity = "user", stores = ["core"], classification = "personal" }
-PublicId = { entity = "user", stores = ["core"], classification = "personal" }
 Email = { entity = "user", stores = ["core"], classification = "personal" }
 PermissionId = { entity = "permission", stores = ["core"] }
 AuditLogId = { entity = "audit log entry", stores = ["core"] }
-SurveyKeyVersion = { entity = "survey encryption key version", stores = ["core"] }
-LinkageKeyVersion = { entity = "survey linkage key version", stores = ["core"] }
+SurveyKeyVersionId = { entity = "survey key version", stores = ["core"] }
 # Correlation-sensitive but not secret: participants hold their own locators.
-AnswerLocator = { entity = "answer slot" }
+AnswerLocator = { entity = "encrypted answer" }
 # Subjects, participants and sessions identify respondents: the response
 # database reaches them only through pseudonymous locators.
 SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }

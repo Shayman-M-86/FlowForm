@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Text, func
+from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,7 +18,7 @@ class AuditLog(CoreBase, kw_only=True):
 
     id: Mapped[AuditLogId] = mapped_column(BigInteger, primary_key=True, init=False)
     user_id: Mapped[UserId | None] = mapped_column(
-        BigInteger,
+        Uuid,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         default=None,

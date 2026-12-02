@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     Table,
     Text,
     UniqueConstraint,
@@ -33,7 +34,7 @@ survey_role_permissions = Table(
     ),
     Column(
         "permission_id",
-        BigInteger,
+        Integer,
         ForeignKey("permissions.id", ondelete="CASCADE"),
         primary_key=True,
     ),

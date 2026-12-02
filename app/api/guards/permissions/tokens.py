@@ -12,6 +12,7 @@ import msgspec
 from pydantic import SecretStr
 
 from app.api.guards.permissions.permission_set import PermissionName
+from app.models.schema.types import UserId
 
 HEADER = "flowform-permission-token"
 ISSUER = "flowform"
@@ -25,7 +26,7 @@ class Grant(msgspec.Struct, frozen=True, gc=False):
     """One immutable grant, constructed directly from trusted database rows."""
 
     sub: str
-    user_id: int
+    user_id: UserId
     project_id: int
     survey_id: int | None
     permissions: frozenset[PermissionName]

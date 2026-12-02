@@ -8,9 +8,11 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
+    Integer,
     Table,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
@@ -48,7 +50,7 @@ project_role_permissions = Table(
     ),
     Column(
         "permission_id",
-        BigInteger,
+        Integer,
         ForeignKey("permissions.id", ondelete="CASCADE"),
         primary_key=True,
     ),
@@ -64,7 +66,7 @@ class Project(CoreBase, kw_only=True):
     name: Mapped[ProjectName] = mapped_column(Text, nullable=False)
     slug: Mapped[Slug] = mapped_column(Text, unique=True, nullable=False)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
-        BigInteger,
+        Uuid,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         default=None,
@@ -105,30 +107,28 @@ class ProjectMembership(CoreBase, kw_only=True):
     __tablename__ = "project_memberships"
 
     id: Mapped[MembershipId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    user_id: Mapped[UserId] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[UserId] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    role_id: Mapped[ProjectRoleId | None] = mapped_column(
-        BigInteger,
-        ForeignKey("project_roles.id", ondelete="SET NULL"),
-        nullable=True,
-        default=None,
-    )
+    role_id: Mapped[ProjectRoleId | None] = mapped_column(BigInteger, nullable=True, default=None)
     status: Mapped[ProjectMemberStatus] = mapped_column(Text, nullable=False, server_default=text("'active'"), default="active")
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_project_memberships_project_id_id"),
+        # One FK checks both that the role exists and that it is in this project;
+        # deleting the role clears only role_id.
         ForeignKeyConstraint(
             ["project_id", "role_id"],
             ["project_roles.project_id", "project_roles.id"],
+            ondelete="SET NULL (role_id)",
             name="fk_project_memberships_role_same_project",
         ),
     )
 
     user: Mapped[User] = relationship("User", foreign_keys=[user_id], back_populates="project_memberships", init=False)
     project: Mapped[Project] = relationship("Project", foreign_keys=[project_id], back_populates="memberships", init=False)
-    role: Mapped[ProjectRole | None] = relationship("ProjectRole", foreign_keys=[role_id], init=False)
+    role: Mapped[ProjectRole | None] = relationship("ProjectRole", foreign_keys=[project_id, role_id], overlaps="project,memberships", init=False)
 
     survey_roles: Mapped[list[SurveyMembershipRole]] = relationship(
         "SurveyMembershipRole",

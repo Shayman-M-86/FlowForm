@@ -15,12 +15,10 @@ persistence and relationships; field names may change.
 erDiagram
     PROJECT ||--o{ SURVEY : owns
     SURVEY ||--o{ SURVEY_VERSION : versions
-    SURVEY ||--o{ SURVEY_ENCRYPTION_KEY_VERSION : protects
-    SURVEY ||--o{ SURVEY_LINKAGE_KEY_VERSION : protects
+    SURVEY ||--o{ SURVEY_KEY_VERSION : protects
     SURVEY ||--o{ SUBMISSION_SESSION : collects
     SURVEY_VERSION ||--o{ SUBMISSION_SESSION : pins
-    SURVEY_ENCRYPTION_KEY_VERSION ||--o{ SUBMISSION_SESSION : wraps_private_key
-    SURVEY_LINKAGE_KEY_VERSION ||--o{ SUBMISSION_SESSION : wraps_addressing_secret
+    SURVEY_KEY_VERSION ||--o{ SUBMISSION_SESSION : wraps_session_secrets
     PROJECT_SUBJECT o|--o{ SUBMISSION_SESSION : associates
 ```
 
@@ -37,15 +35,14 @@ The save endpoint receives none of those relational identifiers.
 
 | Logical record | Persisted facts |
 | --- | --- |
-| Survey encryption key version | Survey/project ownership, immutable key version, public key, KMS-wrapped private key, KMS key reference, protection/context versions, creation and retirement metadata |
-| Survey linkage key version | Survey/project ownership, independent linkage version, KMS-wrapped `K_link`, KMS reference and protection/context versions |
-| Submission session | Internal session UUID, project/survey/version references, optional subject/link relationships, lifecycle timestamps/status, logical response-store namespace |
-| Session recovery material | Session public key, protected session private key and HPKE encapsulation, survey encryption key-version reference, protected `K_address` and nonce, survey linkage key-version reference, encryption/addressing/validation format versions |
+| Survey key version | Survey ownership (project through the survey), immutable version, protocol version, public key, KMS-wrapped private key, KMS-wrapped `K_link`, one KMS key reference per wrapped key, creation and retirement metadata |
+| Submission session | Internal session UUID, project/survey/version references, optional subject/link relationships, lifecycle timestamps/status, logical response-store namespace, and its recovery material: survey key-version reference, protocol version, session public key, protected session private key (with its HPKE encapsulation), protected `K_address` (with its nonce) |
 | Credential issuance metadata | Issuance/expiry information and bundle identifier if needed for renewal or audit; retention policy remains open |
 
-Session recovery material may be columns on the session or a one-to-one core
-record. That physical choice is open. Commit it with the session in one core
-transaction before exposing usable credentials. Composite foreign keys should
+Session recovery material lives in columns on the session row, written in the
+same insert before usable credentials are exposed. A protocol version names an
+immutable profile defined in code that fixes the HPKE suite and every format,
+protection and addressing version; changing any of them needs a new profile. Composite foreign keys should
 enforce same-project, same-survey, and correct version ownership where applicable.
 
 Core does not need plaintext answer values or a persisted per-session list of
@@ -63,15 +60,15 @@ metadata without a session-grouping column.
 flowchart LR
     subgraph Core["Core database"]
         Session["Session<br/>Internal UUID + survey version<br/>Response-store namespace"]
-        Material["Recovery material<br/>Public key + protected private key<br/>Protected addressing secret<br/>Immutable key / format versions"]
+        Material["Recovery material<br/>Public key + protected private key<br/>Protected addressing secret<br/>Key version + protocol version"]
         Session --- Material
     end
     Material --> Recover["Authorised recovery<br/>Derives locators"]
     Recover -->|"Lookup L1"| R1
     Recover -->|"Lookup L2"| R2
     subgraph Response["Response database"]
-        R1["Row L1<br/>Format + HPKE profile<br/>enc + ciphertext"]
-        R2["Row L2<br/>Format + HPKE profile<br/>enc + ciphertext"]
+        R1["Row L1<br/>Protocol version<br/>Encrypted payload"]
+        R2["Row L2<br/>Protocol version<br/>Encrypted payload"]
     end
 ```
 
@@ -80,11 +77,8 @@ One current encrypted answer row:
 | Field | Purpose |
 | --- | --- |
 | `answer_locator` | Full 32-byte HMAC output; primary key within the logical store namespace |
-| `ciphertext_format_version` | Selects the bounded row/payload format |
-| `hpke_profile` | Allowlisted encryption suite/profile |
-| `enc` | HPKE encapsulation output |
-| `ciphertext` | Encrypted answer payload and AEAD tag |
-| Optional `updated_at` | Operational timestamp; privacy cost must be accepted |
+| `protocol_version` | Selects the immutable profile: HPKE suite, payload format and serialisation |
+| `encrypted_payload` | Opaque to the database: HPKE encapsulation `enc` plus the ciphertext and AEAD tag |
 
 If multiple logical namespaces share a physical table, the primary key is
 `(store_namespace, answer_locator)` and the namespace is shared infrastructure

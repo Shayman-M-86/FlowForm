@@ -85,7 +85,7 @@ class ProjectSubject(CoreBase, kw_only=True):
 
     tokens: Mapped[list[ProjectSubjectToken]] = relationship(
         "ProjectSubjectToken",
-        foreign_keys="[ProjectSubjectToken.project_id, ProjectSubjectToken.project_subject_id]",
+        foreign_keys="[ProjectSubjectToken.project_subject_id]",
         back_populates="subject",
         viewonly=True,
         init=False,
@@ -101,7 +101,7 @@ class ProjectSubjectIdentity(CoreBase, kw_only=True):
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     project_subject_id: Mapped[SubjectId] = mapped_column(Uuid, nullable=False)
     identity_type: Mapped[SubjectIdentityType] = mapped_column(Text, nullable=False)
-    user_id: Mapped[UserId | None] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, default=None)
+    user_id: Mapped[UserId | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, default=None)
     normalized_email: Mapped[Email | None] = mapped_column(Text, nullable=True, default=None)
     verification_status: Mapped[SubjectIdentityVerificationStatus] = mapped_column(
         Text,
@@ -113,6 +113,9 @@ class ProjectSubjectIdentity(CoreBase, kw_only=True):
     attached_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
     revoked_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
 
+    # project_id is deliberately redundant with the subject's: the SQL schema's
+    # partial unique indexes are per project (one active subject per user, one
+    # verified owner per email), which the subject FK alone cannot express.
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
         # Target of project_participants' identity FK: proves an identity belongs
@@ -153,28 +156,17 @@ class ProjectSubjectToken(CoreBase, kw_only=True):
     __tablename__ = "project_subject_tokens"
 
     id: Mapped[SubjectTokenId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
-    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    project_subject_id: Mapped[SubjectId] = mapped_column(Uuid, nullable=False)
+    # The project comes through the subject; tokens have no project rule of their own.
+    project_subject_id: Mapped[SubjectId] = mapped_column(Uuid, ForeignKey("project_subjects.id", ondelete="CASCADE"), nullable=False)
     token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     expires_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False)
     last_used_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     revoked_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
-    # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["project_id", "project_subject_id"],
-            ["project_subjects.project_id", "project_subjects.id"],
-            ondelete="CASCADE",
-            name="fk_project_subject_tokens_subject_same_project",
-        ),
-    )
-
     subject: Mapped[ProjectSubject] = relationship(
         "ProjectSubject",
-        foreign_keys=[project_id, project_subject_id],
+        foreign_keys=[project_subject_id],
         back_populates="tokens",
-        overlaps="project",
         init=False,
     )
