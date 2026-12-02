@@ -2,8 +2,12 @@
 
 [Overview](README.md) · [Previous: validation](07-answer-validation.md) · [Next: responsibilities](09-component-responsibilities.md)
 
-**Status: logical proposed records, not SQL DDL or implemented ORM mappings.**
-This section owns persistence and relationships; field names may change.
+**Status: logical proposed records.** ORM mappings now implement them in
+[survey_key.py](../../../app/models/orm/survey_key.py),
+[submission_session.py](../../../app/models/orm/submission_session.py) and
+[encrypted_answer.py](../../../app/models/orm/encrypted_answer.py); see the
+[decisions taken](design-decisions.md#decisions-taken). This section owns
+persistence and relationships; field names may change.
 
 ## Core relationships
 

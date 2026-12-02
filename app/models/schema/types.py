@@ -48,18 +48,19 @@ UserId = NewType("UserId", int)
 PermissionId = NewType("PermissionId", int)
 AuditLogId = NewType("AuditLogId", int)
 IpObservationId = NewType("IpObservationId", int)
-LinkageKeyVersionNumber = NewType("LinkageKeyVersionNumber", int)
+# Immutable per-survey key versions (encryption-architecture-idea/11-key-lifecycle.md).
+SurveyKeyVersion = NewType("SurveyKeyVersion", int)
+LinkageKeyVersion = NewType("LinkageKeyVersion", int)
 
 SurveyLinkId = NewType("SurveyLinkId", UUID)
-SurveyKeyId = NewType("SurveyKeyId", UUID)
-SurveyFieldUuid = NewType("SurveyFieldUuid", UUID)
 SubjectId = NewType("SubjectId", UUID)
 SubjectIdentityId = NewType("SubjectIdentityId", UUID)
 SubjectTokenId = NewType("SubjectTokenId", UUID)
 ParticipantId = NewType("ParticipantId", UUID)
 SubmissionSessionId = NewType("SubmissionSessionId", UUID)
-SubmissionEventId = NewType("SubmissionEventId", UUID)
-AnswerSlotId = NewType("AnswerSlotId", UUID)
+
+# Full 32-byte HMAC-SHA256 output addressing one answer slot (encryption-architecture-idea/05-cryptographic-linkage.md).
+AnswerLocator = NewType("AnswerLocator", bytes)
 
 POSITIVE = {"exclusiveMinimum": 0}
 PathProjectId = Annotated[ProjectId, PathParameter(gt=0, schema_extra=POSITIVE)]
@@ -93,6 +94,5 @@ type SurveyTitle = Annotated[str, str_cons(MEDIUM_TEXT)]
 type SurveyVersionNumber = Annotated[int, Field(ge=1)]
 type DocumentRevision = Annotated[int, Field(ge=0)]
 type SurveyContent = dict[str, Any]
-type FieldReadableId = Annotated[str, str_cons(SHORT_TEXT)]
 type SurveyLinkName = Annotated[str, str_cons(SHORT_TEXT)]
 type SurveyLinkToken = Annotated[str, str_cons(MEDIUM_TEXT)]

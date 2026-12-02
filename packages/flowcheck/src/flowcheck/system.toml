@@ -37,9 +37,10 @@ PublicId = { entity = "user", stores = ["core"], classification = "personal" }
 Email = { entity = "user", stores = ["core"], classification = "personal" }
 PermissionId = { entity = "permission", stores = ["core"] }
 AuditLogId = { entity = "audit log entry", stores = ["core"] }
-LinkageKeyVersionNumber = { entity = "linkage key version" }
-SurveyKeyId = { entity = "survey encryption key", stores = ["core"] }
-SurveyFieldUuid = { entity = "survey field" }
+SurveyKeyVersion = { entity = "survey encryption key version", stores = ["core"] }
+LinkageKeyVersion = { entity = "survey linkage key version", stores = ["core"] }
+# Correlation-sensitive but not secret: participants hold their own locators.
+AnswerLocator = { entity = "answer slot" }
 # Subjects, participants and sessions identify respondents: the response
 # database reaches them only through pseudonymous locators.
 SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }
@@ -48,8 +49,6 @@ SubjectTokenId = { entity = "project subject token", stores = ["core"] }
 SubjectCode = { entity = "project subject", stores = ["core"], classification = "personal" }
 ParticipantId = { entity = "project participant", stores = ["core"], classification = "personal" }
 SubmissionSessionId = { entity = "submission session", stores = ["core"] }
-SubmissionEventId = { entity = "submission event", stores = ["core"] }
-AnswerSlotId = { entity = "submission answer slot", stores = ["core"] }
 IpObservationId = { entity = "subject IP observation", stores = ["core"] }
 IpAddress = { entity = "subject IP observation", stores = ["core"], classification = "personal" }
 SurveyLinkToken = { entity = "survey link", stores = ["core"], classification = "secret" }

@@ -187,8 +187,9 @@ assumed here. Stable question UUIDs and a retained immutable published document
 are requirements for implementing this proposal.
 
 The existing Auth0 and permission tokens must not be accepted as submission
-credentials. This documentation adds no application code, schema migration,
-cryptographic implementation, or deployment configuration.
+credentials. The core and response ORM mappings follow this proposal (see
+[decisions taken](design-decisions.md#decisions-taken)). There is still no
+schema migration, cryptographic implementation, or deployment configuration.
 https://chatgpt.com/share/6b0d131f-63a8-83ec-a8be-829df5ba32eb
 https://chatgpt.com/share/6b0d1332-db2c-83ec-a362-5fb64de454ae
 https://chatgpt.com/share/6b0d134e-c7d4-83ec-88c7-ec829c8042e9

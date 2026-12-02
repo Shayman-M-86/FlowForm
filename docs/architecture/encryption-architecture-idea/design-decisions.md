@@ -67,6 +67,23 @@ These complete the explanation without claiming that earlier chats settled them:
 7. Response rows omit session key fingerprints and token identifiers, and
    session secrets remain stable through ordinary credential renewal.
 
+## Decisions taken
+
+The ORM mappings follow this proposal; these choices settle parts of the open
+"physical record layout" decision below. Recorded 2 December 2026.
+
+| Decision | Choice | Where |
+| --- | --- | --- |
+| Survey linkage protection | Proposed default: symmetric `K_link` per survey linkage version, KMS-wrapped | `survey_linkage_key_versions` in [survey_key.py](../../../app/models/orm/survey_key.py) |
+| Survey key versioning | Append-only versions keyed `(survey_id, version)`; `retired_at` stops new issuance, not recovery | [survey_key.py](../../../app/models/orm/survey_key.py) |
+| Session recovery material | One-to-one `submission_session_keys` row, not columns on the session | [submission_session.py](../../../app/models/orm/submission_session.py) |
+| Recovery material deletion order | `RESTRICT` foreign keys: response rows, then recovery material, then session; a survey or project cascade cannot destroy it first | [submission_session.py](../../../app/models/orm/submission_session.py) |
+| Response namespace | Each response store is its own namespace; `answer_locator` alone is the primary key | `encrypted_answers` in [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
+| Response row timestamp | No `updated_at` | [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
+| Core per-answer records | No answer-slot rows and no submission events; `last_activity_at` removed, because saving never writes to core | — |
+| Old FlowForm material removed | Response envelopes, session DEKs, the global Secrets Manager linkage key and the single survey branch key | — |
+| Session resumption credential | Old `browser_session_token_hash` removed; renewal credentials are still open (below) | — |
+
 ## Decisions needed before implementation
 
 | Decision | Why it matters | Authoritative section |

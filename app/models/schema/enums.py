@@ -25,7 +25,6 @@ type CanonicalSubjectFilter = Literal["canonical", "alias", "all"]
 type SubmissionChannel = Literal["link", "slug", "system"]
 type SubmissionStatus = Literal["pending", "stored", "failed"]
 type SubmissionSessionStatus = Literal["in_progress", "completed", "abandoned"]
-type SubmissionEventType = Literal["session_started", "field_viewed", "answer_saved", "session_completed"]
 type SubmissionAnswerState = Literal["answered", "cleared"]
 type ExportFormat = Literal["csv", "json"]
 
