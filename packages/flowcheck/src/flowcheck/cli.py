@@ -475,9 +475,13 @@ def display_complexity(result: dict) -> None:
         for row in rows:
             values = " ".join(f"{row[k]:>5}" for k, _ in columns)
             print(f"{row[name]:{width}}  {values}")
+            if key == "behaviours" and row.get("contracts"):
+                print(f"{'':{width}}  relies on reviewed: {', '.join(row['contracts'])} (one function, file and mechanism each)")
         print()
     print(
         "score = cplx + cond + 2*(fns-1) + 3*(files-1) + 4*(mech-1) + 2*depth + 5*find. "
+        "A reviewed security contract counts as one function, file and mechanism, not what it runs "
+        "(flowcheck contracts). "
         "shape: the densest stacking of execution mechanisms (loop, try, with, async "
         "with, ...); for a function its own, for a behaviour its worst function. "
         "Heuristics for comparing, not thresholds. --format json lists every function "

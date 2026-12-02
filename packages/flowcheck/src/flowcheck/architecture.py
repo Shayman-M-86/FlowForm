@@ -66,9 +66,13 @@ GUARD_ENTRY = "app.api.guards.permissions.guard.require_permission"
 GRANT = "app.api.guards.permissions.tokens.Grant"
 TOKENS_READ = "app.api.guards.permissions.tokens.read"
 GET_GRANT = "app.api.guards.permissions.repository.get_grant"
-GET_GRANT_PARAMETERS = ("session", "auth0_user_id", "project_id", "survey_id")
+GET_GRANT_PARAMETERS = ("session", "user_id", "project_id", "survey_id")
 # Application-state key holding the PermissionGuard instance.
 PERMISSION_GUARD_STATE = "permission_guard"
+# Machine-to-machine routes: the service guard and its application-state key.
+SERVICE_GUARD = "app.api.guards.service.ServiceGuard"
+SERVICE_GUARD_ENTRY = "app.api.guards.service.require_service_scope"
+SERVICE_GUARD_STATE = "service_guard"
 # Path parameters the reviewed guard reads to scope a grant.
 GUARD_RESOURCE_PARAMETERS = ("project_id", "survey_id")
 # Authentication middleware exclusion the reviewed model supports.

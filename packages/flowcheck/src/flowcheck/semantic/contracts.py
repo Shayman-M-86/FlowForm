@@ -12,20 +12,25 @@ from flowcheck import architecture as a
 
 SECURITY_CONTRACTS = {
     a.GUARD_ENTRY: "1601e715b3d4dda83a0002878e26e7be2d026196c7e6ab3fc2f6f2829a7dd9df",
-    f"{a.AUTH}.__init__": "08db4f425c5186f6e645b9ab580e5313e7370db48cc0f85b2ea2a1bb7e964299",
-    f"{a.AUTH}.authenticate_request": "70914d52f8cf851a634a6f3f53e609b76ee2743f05506c65917eb6719a3b984a",
+    f"{a.AUTH}.__init__": "0675dadfbbaa5de39d5101618f6c83860cdf6358a2b82637c87b7281ba301acd",
+    f"{a.AUTH}.authenticate_request": "3153849c5a55219c92d279aff1f735ba9a0606b1c10e10b32fb4b44ec6fdf50f",
+    f"{a.AUTH}.user_id": "e6a69166ed1385f102d49c31d77bcea8063ec3aa2fcc4e1f196f1aacf54d1e79",
     a.AUTH0_CLIENT: "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
     f"{a.GUARD}.__init__": "5fdd0b3a96cbd5970edeed466986414a0e274189950817510ea38bf9727afdf1",
-    f"{a.GUARD}.__call__": "8dbf425495aaee375b75071552a07d6b9df78a4b4f8f86dc43f6de8edd260d42",
-    a.TOKENS_READ: "d35ee1b0871b84623a08ec750f3e097b605efda514c36cc863ef399ded98d5bf",
-    f"{a.GRANT}.applies_to": "0f545ad3633e3140c78752239c52ef0fbfc4db7c16a9609bca7a6e839706a091",
-    a.GET_GRANT: "7e97614e384807d28b31a9533474534e849893464fff1d080ba73912285e1b01",
+    f"{a.GUARD}.__call__": "9f3b99304696e8bd3bf5fa8394bd090b694d82161a98a5a330fb758d69ff4797",
+    a.TOKENS_READ: "dde41b86fc8f5b0330a73ca24cc878dcb132bc8b433b27fbff655b2396c82ae4",
+    f"{a.GRANT}.applies_to": "e85a3cc6a4e7197bb135f699ff9e6cea49982c8b384151839757919598ad4f24",
+    a.GET_GRANT: "4240a63507a7cba4e627398beaddbfc3c7e80dbc94d2796d4ed472c25594c49d",
+    a.SERVICE_GUARD_ENTRY: "378c34bf899d8c33b40a3b91984583a0b8a1e671c86a06f7473974890bf5d26a",
+    f"{a.SERVICE_GUARD}.__init__": "4aca3bb222c51c4db1242edccc106fa61859c373cc24fa29930bb8e31903c8ee",
+    f"{a.SERVICE_GUARD}.__call__": "82c477ccbda2dc24ab1b9c4830cea5a96bb9b611d0b6e863b5b4b0c6f730c1ec",
 }
 
 # The reviewed symbols each modeled guarantee depends on.
 AUTHENTICATION = (
     f"{a.AUTH}.__init__",
     f"{a.AUTH}.authenticate_request",
+    f"{a.AUTH}.user_id",
     a.AUTH0_CLIENT,
 )
 GUARD_DELEGATE = (a.GUARD_ENTRY,)
@@ -36,6 +41,21 @@ GUARD = (
     f"{a.GRANT}.applies_to",
     a.GET_GRANT,
 )
+SERVICE_GUARD_DELEGATE = (a.SERVICE_GUARD_ENTRY,)
+SERVICE_GUARD = (
+    f"{a.SERVICE_GUARD}.__init__",
+    f"{a.SERVICE_GUARD}.__call__",
+)
+
+
+# Each reviewed guarantee as one unit a reader relies on without reading it.
+# Behaviour complexity (behaviour.py) counts a unit once instead of what runs
+# inside it, but only while every symbol in it is reviewed.
+UNITS = {
+    "authentication": AUTHENTICATION,
+    "permission guard": GUARD_DELEGATE + GUARD,
+    "service guard": SERVICE_GUARD_DELEGATE + SERVICE_GUARD,
+}
 
 
 def fingerprint(function) -> str:
@@ -45,6 +65,12 @@ def fingerprint(function) -> str:
 def reviewed(project, symbol: str) -> bool:
     function = project.functions.get(symbol)
     return function is not None and fingerprint(function) == SECURITY_CONTRACTS.get(symbol)
+
+
+def reviewed_units(project) -> dict[str, str]:
+    """Each symbol of a fully reviewed unit, mapped to the unit's name. A unit
+    with any changed or missing symbol is left out: its code counts in full."""
+    return {symbol: name for name, symbols in UNITS.items() if all(reviewed(project, symbol) for symbol in symbols) for symbol in symbols}
 
 
 def contract_status(project) -> list[dict]:

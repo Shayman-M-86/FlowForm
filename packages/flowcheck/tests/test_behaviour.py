@@ -7,12 +7,14 @@ from astroid import extract_node
 
 pytest.importorskip("flowcheck")
 
+from flowcheck import architecture as a  # noqa: E402
 from flowcheck import codemetrics  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
 from flowcheck.hotspots import LIMITS, grade, settings  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
+from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
 from test_flowcheck import REPOSITORY  # noqa: E402
 
@@ -62,6 +64,34 @@ def test_complexity_scores_behaviours_and_functions():
     assert scores == sorted(scores, reverse=True)
     reach = {row["function"]: row for row in result["functions"]}
     assert reach["app.core.app.create_app"]["functions"] == startup["functions"]
+
+
+SURVEY_ROUTE = "GET /projects/{project_id:int}/surveys/{survey_id:int}"
+
+
+def test_reviewed_contracts_count_as_one_unit_each():
+    result, _ = report(REPOSITORY, "complexity", "HEAD", [])
+    survey = next(row for row in result["behaviours"] if row["behaviour"] == SURVEY_ROUTE)
+    assert survey["contracts"] == ["authentication", "permission guard"]
+    # Middleware, guard (factory and call: one hand-off) and handler.
+    assert survey["mechanisms"] == 3
+    # The route's own code; the guard's and middleware's internals are not run here.
+    assert all(name.startswith("app.features.surveys.") for name in survey["runs"])
+    assert survey["functions"] == len(survey["runs"]) + 2
+    # Still measured where it lives.
+    reach = {row["function"]: row for row in result["functions"]}
+    assert reach["app.api.guards.permissions.guard.PermissionGuard.__call__"]["cognitive"] > survey["cognitive"]
+
+
+def test_a_changed_contract_counts_in_full(monkeypatch):
+    monkeypatch.setitem(contracts.SECURITY_CONTRACTS, a.GET_GRANT, "0" * 64)
+    result, _ = report(REPOSITORY, "complexity", "HEAD", [])
+    survey = next(row for row in result["behaviours"] if row["behaviour"] == SURVEY_ROUTE)
+    # One changed symbol withdraws the whole permission-guard unit: what the
+    # route reaches of it counts as its own code again (the guard's call is no
+    # longer modelled as an entry point either; FF-R5 reports the lost guarantee).
+    assert survey["contracts"] == ["authentication"]
+    assert a.GUARD_ENTRY in survey["runs"]
 
 
 def test_structural_profile_of_the_database_probe():
@@ -168,8 +198,8 @@ def test_hotspot_explanations_say_what_a_measurement_is_made_of():
     # Inputs stop at the function: callers' arguments and column declarations are not counted.
     assert grant["metrics"]["inputs"] < 30
     text = grant["explanations"]["inputs"]
-    assert "4 parameters (auth0_user_id, project_id, session, survey_id)" in text
-    assert "ProjectMembership.{id, project_id, role_id, status}" in text
+    assert "4 parameters (project_id, session, survey_id, user_id)" in text
+    assert "ProjectMembership.{project_id, status, user_id}" in text
     assert "Coordinator.__init__" in functions["app.core.app.create_app"]["explanations"]["fan_out"]
 
 

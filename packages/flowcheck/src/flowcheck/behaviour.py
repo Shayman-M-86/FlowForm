@@ -15,6 +15,15 @@ and the framework hand-offs between them. ``flowcheck complexity`` measures:
                   (a guard and a handler; three callbacks for one exception)
     findings      FlowCheck findings inside those functions
 
+A reviewed security contract (semantic/contracts.py: authentication, the
+permission guard, the service guard) counts as one function in one file and
+one mechanism, not as everything it runs: a route relies on its guarantee the way it relies on a
+library call. This holds only while every symbol of the contract is reviewed;
+what a behaviour reaches of a changed contract counts as its own code (and the
+guarantee it no longer has is reported by the security rules). The
+contract's own functions are still scored by themselves (``functions`` below,
+and hotspots), so its complexity is measured once, where it lives.
+
 and combines them into one score (``shape``, reported alongside, is the
 highest structural execution complexity among them: see structure.py):
 
@@ -35,6 +44,7 @@ import networkx as nx
 
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import RUNS, Graphs
+from flowcheck.semantic import contracts
 
 WEIGHTS = {"functions": 2, "files": 3, "mechanisms": 4, "depth": 2, "findings": 5}
 
@@ -100,22 +110,48 @@ def behaviours(project, graphs: Graphs, pipeline: Pipeline) -> list[Behaviour]:
     return found
 
 
-def extent(project, graph: nx.DiGraph, complexity: dict, conditions: dict, roots) -> dict[str, Any]:
-    """What one behaviour (its entry points ``roots``) runs and how much of it."""
-    functions = set(roots)
+def extent(project, graph: nx.DiGraph, complexity: dict, conditions: dict, roots, units: dict[str, str] | None = None) -> dict[str, Any]:
+    """What one behaviour (its entry points ``roots``) runs and how much of it.
+
+    ``units`` maps each symbol of a reviewed security contract to its unit
+    (contracts.reviewed_units). Reaching one counts the unit once, as one
+    function in one file, and nothing it runs: following the behaviour relies
+    on the reviewed guarantee, not on reading its implementation. Its entry
+    points count as one mechanism. Code the behaviour also reaches outside the
+    unit still counts."""
+    units = units or {}
+    functions: set[str] = set()
+    used: set[str] = set()
     depth = 0
     for root in roots:
-        lengths = nx.single_source_shortest_path_length(graph, root)
+        if root in units:
+            used.add(units[root])
+            continue
+        lengths = {root: 0}
+        frontier = [root]
+        while frontier:
+            following = []
+            for node in frontier:
+                for target in graph.successors(node):
+                    if target in units:
+                        used.add(units[target])
+                    elif target not in lengths:
+                        lengths[target] = lengths[node] + 1
+                        following.append(target)
+            frontier = following
         functions |= set(lengths)
         depth = max(depth, *lengths.values())
     return {
-        "functions": len(functions),
-        "files": len({project.functions[f].root().name for f in functions}),
+        "functions": len(functions) + len(used),
+        "files": len({project.functions[f].root().name for f in functions}) + len(used),
         "cognitive": sum(complexity.get(f, 0) for f in functions),
         "conditions": sum(conditions[f] for f in functions),
         "depth": depth,
-        "mechanisms": len(roots),
+        # Entry points inside one unit (a guard's factory and its call) are one
+        # hand-off to it.
+        "mechanisms": len({units.get(root, root) for root in roots}),
         "runs": sorted(functions),
+        "contracts": sorted(used),
     }
 
 
@@ -133,8 +169,10 @@ def measure(project, findings) -> dict:
         if module:
             located[f"{module}.{finding.symbol}"] += 1
 
-    def score(roots) -> dict:
-        parts = extent(project, graph, complexity, conditions, roots)
+    units = contracts.reviewed_units(project)
+
+    def score(roots, units=None) -> dict:
+        parts = extent(project, graph, complexity, conditions, roots, units)
         functions = parts.pop("runs")
         parts["findings"] = sum(located[f] for f in functions)
         parts["score"] = (
@@ -155,7 +193,7 @@ def measure(project, findings) -> dict:
             {
                 "behaviour": item.name,
                 "entry_points": list(item.roots),
-                **score(item.roots),
+                **score(item.roots, units),
             }
             for item in behaviours(project, graphs, pipeline)
         ],

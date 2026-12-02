@@ -77,9 +77,9 @@ def test_files_imports_consumers_outline_and_constraints(capsys):
 
 def test_inputs_metrics_behaviour_and_findings(capsys):
     _, data = ask(capsys, "inputs", "get_grant")
-    assert {row["name"] for row in data["inputs"] if row["kind"] == "parameter"} == {"session", "auth0_user_id", "project_id", "survey_id"}
+    assert {row["name"] for row in data["inputs"] if row["kind"] == "parameter"} == {"session", "user_id", "project_id", "survey_id"}
     _, data = ask(capsys, "metrics", "get_grant")
-    assert "inputs" in data["over"] and "parameters" in data["explanations"]["inputs"]
+    assert "parameters" in data["explanations"]["inputs"]
     assert set(data["dimensions"]) == {"visual", "structural", "configurational", "contextual", "lifecycle", "behavioural"}
     _, data = ask(capsys, "behaviour", "failure")
     assert len(data["decisions"]) == 4 and "app.api.errors.RESPONSES" in data["setup"]

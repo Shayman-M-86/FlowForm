@@ -7,9 +7,7 @@ from uuid import UUID
 import httpx
 import pytest
 from litestar import get
-from litestar.di import NamedDependency
 from litestar.exceptions import PermissionDeniedException
-from litestar.params import SkipValidation
 from litestar.plugins.opentelemetry import OpenTelemetryPlugin
 from litestar.testing import TestClient
 from opentelemetry import metrics, trace
@@ -36,12 +34,13 @@ from opentelemetry.test.globals_test import (
 from opentelemetry.trace import SpanKind, StatusCode
 from pydantic import SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
 from app.core.settings import Settings
+from app.database.sessions import DbSession
 from app.integrations.observability import audit_log
 from app.models.schema.types import UserId
 
@@ -113,7 +112,7 @@ def test_telemetry_is_disabled_by_default(health_settings, monkeypatch):
 
 def test_method_only_request_names_and_parameterized_query_spans(traced_app, exporters):
     @get("/probe/{item:int}", opt={"exclude_from_auth": True})
-    async def probe(item: int, core_session: NamedDependency[SkipValidation[AsyncSession]]) -> None:
+    async def probe(item: int, core_session: DbSession) -> None:
         await core_session.execute(text("SELECT :secret"), {"secret": SECRET_PARAMETER})
 
     traced_app.register(probe)

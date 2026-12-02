@@ -128,8 +128,10 @@ categories = 3
 [tool.flowcheck.hotspots.behaviours]
 # Limits are reached at their value. Every guarded route runs the
 # authentication middleware, the permission guard and its handler (3
-# mechanisms) across routes, service, guard and middleware (4 files): the
+# mechanisms) across routes, service and the two reviewed security contracts,
+# each counted as one file and function, not what it runs (4 files): the
 # limits sit one above that baseline so only routes that add to it are flagged.
+# A changed (unreviewed) contract counts as the route's own code until reviewed.
 mechanisms = 4
 files = 5
 

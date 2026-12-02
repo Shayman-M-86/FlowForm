@@ -272,8 +272,9 @@ class FlowFormApplication:
                 evidence = (
                     f"Registered authentication middleware {a.AUTH}",
                     "Successful middleware validates signature/issuer/audience/expiry and a nonempty string sub",
+                    "A user token yields the UUID user claim; a client-credentials token yields no user",
                 )
-                identity = self.e.fresh(state, function, frame, "str", "identity", proof=evidence)
+                identity = self.e.fresh(state, function, frame, "uuid.UUID", "identity", proof=evidence)
                 self.fields(connection, state)["user"] = identity
                 self.fields(connection, state)["auth"] = self.e.fresh(
                     state,
@@ -281,7 +282,7 @@ class FlowFormApplication:
                     frame,
                     "jwt.claims",
                     "dict",
-                    fields={"sub": identity},
+                    fields={"sub": self.e.fresh(state, function, frame, "str", "data", proof=evidence)},
                     proof=evidence,
                 )
                 self.entry(
@@ -291,7 +292,7 @@ class FlowFormApplication:
                     "authentication",
                     function,
                     path,
-                    ("verified JWT claims", "nonempty subject"),
+                    ("verified JWT claims", "nonempty subject", "user UUID or machine client"),
                 )
                 authenticated = True
             else:
@@ -321,6 +322,9 @@ class FlowFormApplication:
         authorized = False
         for guard in guards:
             guard_type = self.symbol(guard, state)
+            if guard_type == a.SERVICE_GUARD_ENTRY:
+                authorized = self.authorize_service(function, path, opt, app, authenticated, state, frame) or authorized
+                continue
             if guard_type == a.GUARD_ENTRY:
                 if not self.contract(contracts.GUARD_DELEGATE, function):
                     continue
@@ -378,10 +382,9 @@ class FlowFormApplication:
                 "authorization",
                 proof=proof,
                 fields={
-                    "sub": subject,
+                    "user_id": subject,
                     "project_id": project,
                     "survey_id": survey,
-                    "user_id": self.e.fresh(state, function, frame, "int", "identity"),
                 },
             )
             for ref in grant.refs:
@@ -398,6 +401,37 @@ class FlowFormApplication:
             )
             authorized = True
         return authorized
+
+    def authorize_service(self, function, path, opt, app, authenticated, state, frame):
+        """Admit only the configured machine client with the route's scope."""
+        if not self.contract(contracts.SERVICE_GUARD_DELEGATE, function):
+            return False
+        guard = self.fields(self.fields(app, state).get("state", UNKNOWN), state).get(a.SERVICE_GUARD_STATE, UNKNOWN)
+        if self.symbol(guard, state) != a.SERVICE_GUARD:
+            self.e.note(
+                function,
+                a.SERVICE_GUARD_ENTRY,
+                f"Application state {a.SERVICE_GUARD_STATE} does not resolve to the configured ServiceGuard",
+            )
+            return False
+        scope = opt.get("scope", UNKNOWN)
+        if not (authenticated and scope.known and self.contract(contracts.SERVICE_GUARD, function)):
+            self.e.note(
+                function,
+                a.SERVICE_GUARD,
+                "Service authorization requires a modeled identity, a declared scope and a reviewed guard contract",
+            )
+            return False
+        self.entry(
+            a.SERVICE_GUARD_ENTRY,
+            frame.context.name,
+            "request",
+            "authorization",
+            function,
+            path,
+            ("configured machine client", f"scope {scope.constant}"),
+        )
+        return True
 
     def request(self, function, path, providers, guards, opt, options, app, method):
         state = self.e.base.copy()
@@ -577,7 +611,7 @@ class FlowFormApplication:
                 authorization
                 and all(values[name] != UNKNOWN for name in parameters[1:])
                 and (
-                    values["auth0_user_id"] == authorization.subject
+                    values["user_id"] == authorization.subject
                     and values["project_id"] == authorization.project
                     and values["survey_id"] == authorization.survey
                 )

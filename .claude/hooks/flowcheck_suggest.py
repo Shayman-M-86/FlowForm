@@ -85,6 +85,27 @@ def module_path(dotted: str, root: Path) -> str:
     return Path(*parts).with_suffix(".py").as_posix()
 
 
+def checkout_root(start: Path) -> Path | None:
+    """The FlowForm checkout containing ``start``, as the flowcheck launcher finds it."""
+    for directory in (start.resolve(), *start.resolve().parents):
+        if (directory / "packages/flowcheck/pyproject.toml").is_file() and (directory / "app/__init__.py").is_file():
+            return directory
+    return None
+
+
+def repo_relative(paths: list[str], cwd: Path, root: Path) -> list[str]:
+    """Search paths (relative to the shell's directory) as repository-relative
+    paths; none given means the directory itself. Paths outside the repository
+    are dropped."""
+    found = []
+    for raw in paths or ["."]:
+        try:
+            found.append((cwd / Path(raw).expanduser()).resolve().relative_to(root.resolve()).as_posix())
+        except ValueError, OSError:
+            continue
+    return found
+
+
 def in_scope(paths: list[str], filters: list[str]) -> bool:
     """True when the search covers app/ Python source."""
     if any(NON_PYTHON.search(f) for f in filters):
@@ -194,47 +215,69 @@ def simple_commands(command: str) -> list[list[str]]:
     return [words for words in commands if words]
 
 
-def bash_suggestions(command: str, root: Path) -> list[tuple[str, str]]:
+# `uv run` options that take a value as the next argument.
+UV_VALUED = {"--group", "--with", "--with-editable", "--python", "-p", "--project", "--directory", "--extra", "--package", "--env-file", "--index"}
+
+
+def unwrap(words: list[str]) -> tuple[str, list[str], bool]:
+    """The program a command runs and its arguments, looking through env
+    assignments and `uv run [options]`; and whether `uv run` was used."""
+    while words and "=" in words[0] and not words[0].startswith("-"):
+        words = words[1:]
+    via_uv = False
+    if len(words) >= 2 and os.path.basename(words[0]) == "uv" and words[1] == "run":
+        via_uv = True
+        rest = iter(words[2:])
+        words = []
+        for word in rest:
+            if word.startswith("-"):
+                if word in UV_VALUED:
+                    next(rest, None)
+                continue
+            words = [word, *rest]
+            break
+    if len(words) >= 3 and os.path.basename(words[0]).startswith("python") and words[1] == "-m":
+        words = words[2:]
+    if not words:
+        return "", [], via_uv
+    return words[0], words[1:], via_uv
+
+
+def bash_suggestions(command: str, root: Path, cwd: Path | None = None) -> list[tuple[str, str]]:
+    cwd = cwd or root
     out: list[tuple[str, str]] = []
-    if re.search(r"\buv\s+run\b[^|;&]*\bflowcheck\b", command) or re.search(r"\.venv/bin/flowcheck\b", command):
-        out.append(("launcher", "`flowcheck` is on PATH and runs from any directory in the repo: no `uv run` or `.venv/bin` prefix needed."))
-    if re.search(r"\b(radon|complexipy)\b", command):
-        out.append(
-            (
-                "metrics",
-                "FlowCheck already measures complexity against the project's limits: `flowcheck hotspots`, "
-                "`flowcheck query metrics NAME`, `flowcheck dimensions FILE`.",
-            )
-        )
     for words in simple_commands(command):
-        while words and ("=" in words[0] and not words[0].startswith("-")):
-            words = words[1:]  # env assignments
-        if not words:
+        program, argv, via_uv = unwrap(words)
+        name = os.path.basename(program)
+        if name == "flowcheck" and (via_uv or program != name):
+            out.append(("launcher", "`flowcheck` is on PATH and runs from any directory in the repo: no `uv run` or `.venv/bin` prefix needed."))
             continue
-        program = os.path.basename(words[0])
-        argv = words[1:]
-        if program == "git" and argv[:1] == ["grep"]:
+        if name in {"radon", "complexipy"}:
+            out.append(
+                (
+                    "metrics",
+                    "FlowCheck already measures complexity against the project's limits: `flowcheck hotspots`, "
+                    "`flowcheck query metrics NAME`, `flowcheck dimensions FILE`.",
+                )
+            )
+            continue
+        if name == "git" and argv[:1] == ["grep"]:
             argv = argv[1:]
-        elif program not in SEARCHERS:
+        elif name not in SEARCHERS:
             continue
         pattern, paths, filters = parse_search(argv)
-        if pattern and in_scope(paths, filters):
+        paths = repo_relative(paths, cwd, root)
+        if pattern and paths and in_scope(paths, filters):
             out.extend(suggestions_for(pattern, paths, root))
     return out
 
 
-def grep_tool_suggestions(tool_input: dict, root: Path) -> list[tuple[str, str]]:
+def grep_tool_suggestions(tool_input: dict, root: Path, cwd: Path | None = None) -> list[tuple[str, str]]:
     pattern = tool_input.get("pattern") or ""
     path = tool_input.get("path")
-    rel = []
-    if path:
-        p = Path(path)
-        try:
-            rel = [p.resolve().relative_to(root.resolve()).as_posix() or "."]
-        except ValueError:
-            return []  # outside the repository
+    rel = repo_relative([path] if path else [], cwd or root, root)
     filters = [f for f in (tool_input.get("glob"), tool_input.get("type")) if f]
-    if not pattern or not in_scope(rel, filters):
+    if not pattern or not rel or not in_scope(rel, filters):
         return []
     return suggestions_for(pattern, rel, root)
 
@@ -256,13 +299,14 @@ def already_shown(session: str, keys: list[str]) -> set[str]:
 
 def main() -> None:
     event = json.load(sys.stdin)
-    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".")
+    cwd = Path(event.get("cwd") or ".")
+    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or checkout_root(cwd) or cwd)
     tool = event.get("tool_name")
     tool_input = event.get("tool_input") or {}
     if tool == "Bash":
-        found = bash_suggestions(tool_input.get("command") or "", root)
+        found = bash_suggestions(tool_input.get("command") or "", root, cwd)
     elif tool == "Grep":
-        found = grep_tool_suggestions(tool_input, root)
+        found = grep_tool_suggestions(tool_input, root, cwd)
     else:
         return
     found = list(dict(found).items())  # dedupe within the call, keep order

@@ -3,14 +3,12 @@ from contextlib import closing
 from typing import Any
 
 from litestar import get
-from litestar.di import NamedDependency
-from litestar.params import SkipValidation
 from litestar.testing import TestClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app import create_app
 from app.core.settings import Settings
+from app.database.sessions import DbSession
 
 
 def test_liveness_and_readiness(tmp_path, health_settings):
@@ -73,8 +71,8 @@ def test_request_sessions_are_distinct_and_require_explicit_commit(tmp_path, hea
 
     @get("/transaction-probe", opt={"exclude_from_auth": True})
     async def transaction_probe(
-        core_session: NamedDependency[SkipValidation[AsyncSession]],
-        response_session: NamedDependency[SkipValidation[AsyncSession]],
+        core_session: DbSession,
+        response_session: DbSession,
     ) -> None:
         assert core_session is not response_session
         async with core_session.begin():

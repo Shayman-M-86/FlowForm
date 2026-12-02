@@ -1,8 +1,6 @@
 from litestar import Router, get
-from litestar.di import NamedDependency
-from litestar.params import SkipValidation
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database.sessions import DbSession
 from app.features.health.schemas import HealthStatus
 from app.features.health.service import check_databases
 
@@ -15,8 +13,8 @@ def liveness() -> HealthStatus:
 
 @get("/ready")
 async def readiness(
-    core_session: NamedDependency[SkipValidation[AsyncSession]],
-    response_session: NamedDependency[SkipValidation[AsyncSession]],
+    core_session: DbSession,
+    response_session: DbSession,
 ) -> HealthStatus:
     """Check connectivity to both databases."""
     await check_databases(core_session, response_session)

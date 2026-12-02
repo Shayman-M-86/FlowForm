@@ -88,6 +88,7 @@ from flowcheck import behaviour, codemetrics, explain, failure_model, files, str
 from flowcheck.failure_model import Model
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
+from flowcheck.semantic import contracts
 from flowcheck.settings import tool_settings
 
 LIMITS: dict[str, dict[str, float]] = {
@@ -124,8 +125,9 @@ LIMITS: dict[str, dict[str, float]] = {
     "behaviours": {
         # Every guarded route runs the authentication middleware, the
         # permission guard and its handler (3 mechanisms) across routes,
-        # service, guard and middleware (4 files): files and mechanisms sit one
-        # above that baseline, so only routes that add to it are flagged.
+        # service and the two reviewed contracts, each counted as one file
+        # (4 files; behaviour.py): files and mechanisms sit one above that
+        # baseline, so only routes that add to it are flagged.
         "functions": 8,
         "files": 5,
         "cognitive": 15,
@@ -220,14 +222,15 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
     graph = behaviour.runs(graphs)
     complexity = {name: values["cognitive"] for name, values in functions.items()}
     conditions = {name: values["conditions"] for name, values in functions.items()}
+    units = contracts.reviewed_units(project)
     found = {}
     for item in behaviour.behaviours(project, graphs, pipeline):
         if item.name.startswith("startup:"):
             continue
-        parts = behaviour.extent(project, graph, complexity, conditions, item.roots)
+        parts = behaviour.extent(project, graph, complexity, conditions, item.roots, units)
         values: dict[str, Any] = {name: parts[name] for name in ("functions", "files", "cognitive", "conditions", "mechanisms")}
         values["decisions"] = values["setup"] = 0
-        detail: dict[str, Any] = {"entry_points": list(item.roots), "anchor": project.functions[item.main]}
+        detail: dict[str, Any] = {"entry_points": list(item.roots), "contracts": parts["contracts"], "anchor": project.functions[item.main]}
         if item.name.startswith("failure:"):
             detail |= failure_detail(project, pipeline, values)
         found[item.name] = {"metrics": values, **detail}

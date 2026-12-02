@@ -12,8 +12,8 @@ HOOK = Path(__file__).with_name("flowcheck_suggest.py")
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def run(tool: str, tool_input: dict, session: str | None = None) -> str:
-    event = {"session_id": session or uuid.uuid4().hex, "cwd": str(ROOT), "tool_name": tool, "tool_input": tool_input}
+def run(tool: str, tool_input: dict, session: str | None = None, cwd: Path = ROOT) -> str:
+    event = {"session_id": session or uuid.uuid4().hex, "cwd": str(cwd), "tool_name": tool, "tool_input": tool_input}
     result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=False)
     assert result.returncode == 0
     if not result.stdout:
@@ -38,6 +38,8 @@ def run(tool: str, tool_input: dict, session: str | None = None) -> str:
         ("git grep -n 'def log_failure'", "query locate log_failure"),
         ("uv run --group flowcheck flowcheck diff", "`flowcheck` is on PATH"),
         ("uv run radon cc app", "flowcheck hotspots"),
+        (".venv/bin/flowcheck check", "`flowcheck` is on PATH"),
+        ("uv run python -m flowcheck rules", "`flowcheck` is on PATH"),
     ],
 )
 def test_suggests(command: str, expected: str) -> None:
@@ -56,6 +58,9 @@ def test_suggests(command: str, expected: str) -> None:
         "rg 'some error message' app",
         "uv run pytest",
         "flowcheck diff",
+        "uv run pytest packages/flowcheck/tests -q",
+        "uv run ruff check packages/flowcheck",
+        "cat packages/flowcheck/README.md",
     ],
 )
 def test_stays_quiet(command: str) -> None:
@@ -66,6 +71,15 @@ def test_grep_tool() -> None:
     assert "query locate get_grant" in run("Grep", {"pattern": "def get_grant", "path": str(ROOT / "app")})
     assert run("Grep", {"pattern": "def get_grant", "path": str(ROOT / "tests")}) == ""
     assert run("Grep", {"pattern": "get_grant", "glob": "*.md"}) == ""
+
+
+def test_paths_are_relative_to_the_shell_directory() -> None:
+    venv = ROOT / ".venv/lib"
+    venv.mkdir(parents=True, exist_ok=True)
+    assert run("Bash", {"command": "grep -rn 'def _normalize_annotation' ."}, cwd=venv) == ""
+    assert "query locate get_grant" in run("Bash", {"command": "grep -rn 'def get_grant' ."}, cwd=ROOT / "app")
+    assert "query outline app/api/errors.py" in run("Bash", {"command": 'grep -n "def \\|class " errors.py'}, cwd=ROOT / "app/api")
+    assert run("Bash", {"command": "rg 'def get_grant' /tmp"}) == ""
 
 
 def test_once_per_session() -> None:
