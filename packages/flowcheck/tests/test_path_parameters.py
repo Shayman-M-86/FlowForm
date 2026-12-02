@@ -36,14 +36,14 @@ def test_actual_assignment_alias_and_mounted_router_prefix(app_copy):
     "project,survey,names",
     [
         ("int", "int", {"project_id", "survey_id"}),
-        ("DatabaseId", "PathDatabaseId", {"project_id"}),
-        ("PathDatabaseId", "DatabaseId", {"survey_id"}),
-        ("FromQuery[int]", "PathDatabaseId", {"project_id"}),
-        ("FromHeader[int]", "PathDatabaseId", {"project_id"}),
-        ("PathDatabaseId", "Annotated[int, QueryParameter(gt=0)]", {"survey_id"}),
-        (None, "PathDatabaseId", {"project_id"}),
-        ("SkipValidation[PathDatabaseId]", "PathDatabaseId", {"project_id"}),
-        ("FromPath[SkipValidation[int]]", "PathDatabaseId", {"project_id"}),
+        ("DatabaseId", "PathSurveyId", {"project_id"}),
+        ("PathProjectId", "DatabaseId", {"survey_id"}),
+        ("FromQuery[int]", "PathSurveyId", {"project_id"}),
+        ("FromHeader[int]", "PathSurveyId", {"project_id"}),
+        ("PathProjectId", "Annotated[int, QueryParameter(gt=0)]", {"survey_id"}),
+        (None, "PathSurveyId", {"project_id"}),
+        ("SkipValidation[PathProjectId]", "PathSurveyId", {"project_id"}),
+        ("FromPath[SkipValidation[int]]", "PathSurveyId", {"project_id"}),
     ],
 )
 def test_missing_wrong_or_disabled_path_metadata(app_copy, project, survey, names):
@@ -54,7 +54,7 @@ def test_missing_wrong_or_disabled_path_metadata(app_copy, project, survey, name
     assert all(item.severity == "error" and item.confidence == "confirmed" for item in found)
     assert all(item.path == ROUTES and "Mounted path: /projects/" in item.evidence[0] for item in found)
     assert len({(item.line, item.column) for item in found}) == len(names)
-    if project == "SkipValidation[PathDatabaseId]":
+    if project == "SkipValidation[PathProjectId]":
         assert "SkipValidation" in found[0].message
 
 
@@ -64,12 +64,12 @@ def test_missing_wrong_or_disabled_path_metadata(app_copy, project, survey, name
         ("FromPath[int]", ""),
         ("FromPath[DatabaseId]", ""),
         ("Annotated[int, PathParameter(gt=0)]", ""),
-        ("PathDatabaseId", ""),
-        ("Alias", "Alias = PathDatabaseId"),
+        ("PathSurveyId", ""),
+        ("Alias", "Alias = PathSurveyId"),
         ("Alias", "Alias: TypeAlias = Annotated[DatabaseId, PathParameter(gt=0)]"),
         ("Annotated[int, marker]", "marker = PathParameter(gt=0)"),
         ("Alias", "Alias = FromPath[int]"),
-        ('"PathDatabaseId"', ""),
+        ('"PathSurveyId"', ""),
         ('"FromPath[int]"', ""),
         (
             "A[int, P(gt=0)]",
@@ -94,7 +94,7 @@ def test_misleading_path_name_is_not_a_marker(app_copy):
         ("Alias", "Alias = PathParameter(gt=0)"),
         ('Annotated[int, "PathParameter(gt=0)"]', ""),
         ("Annotated[int, FromPath[int]]", ""),
-        ("Annotated[int, PathDatabaseId]", ""),
+        ("Annotated[int, PathSurveyId]", ""),
     ],
 )
 def test_type_expressions_and_strings_are_not_metadata_instances(app_copy, hint, extra):
@@ -138,7 +138,7 @@ def test_unconsumed_url_slots_and_unmounted_handlers_need_no_annotations(app_cop
 
 
 def test_alias_import_reexport_and_keyword_only_argument(app_copy):
-    (app_copy / "app/api/path_types.py").write_text("from app.models.schema.types import PathDatabaseId as PathId\n")
+    (app_copy / "app/api/path_types.py").write_text("from app.models.schema.types import PathSurveyId as PathId\n")
     route(app_copy, "PathId", "PathId", "from app.api.path_types import PathId")
     source = (app_copy / ROUTES).read_text().replace("async def example(project_id:", "async def example(*, project_id:")
     (app_copy / ROUTES).write_text(source)
@@ -148,7 +148,7 @@ def test_alias_import_reexport_and_keyword_only_argument(app_copy):
 
 
 def test_alias_cycle_does_not_claim_valid_metadata(app_copy):
-    route(app_copy, "First", "PathDatabaseId", "First = Second; Second = First")
+    route(app_copy, "First", "PathSurveyId", "First = Second; Second = First")
     assert len(findings(app_copy)) == 1
 
 

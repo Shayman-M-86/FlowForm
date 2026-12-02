@@ -7,6 +7,7 @@ from astroid import extract_node
 
 pytest.importorskip("flowcheck")
 
+from flowcheck import codemetrics  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
@@ -170,3 +171,23 @@ def test_hotspot_explanations_say_what_a_measurement_is_made_of():
     assert "4 parameters (auth0_user_id, project_id, session, survey_id)" in text
     assert "ProjectMembership.{id, project_id, role_id, status}" in text
     assert "Coordinator.__init__" in functions["app.core.app.create_app"]["explanations"]["fan_out"]
+
+
+def test_maintainability_is_graded_lower_is_worse():
+    assert grade({"maintainability": 15}, {"maintainability": 20})["over"] == ["maintainability"]
+    assert grade({"maintainability": 25}, {"maintainability": 20})["near"] == ["maintainability"]
+    assert grade({"maintainability": 80}, {"maintainability": 20}) == {"over": [], "near": [], "load": 0.25}
+
+
+def test_visual_studio_metrics():
+    project = Project(REPOSITORY)
+    try:
+        found = codemetrics.maintainability(project, project.functions["app.core.app.create_app"])
+        assert 0 < found.index <= 100 and found.lines > 0
+        depth, chain = codemetrics.depth(project, "app.features.health.errors.DatabaseUnavailableError")
+        assert depth == 3 and chain[-1].endswith("Exception")
+        coupled = codemetrics.coupled(project, project.classes["app.core.container.InstantiationCoordinator"])
+        assert "app.core.settings.Settings" in coupled
+        assert not any(name.startswith("typing.") for name in coupled)
+    finally:
+        project.close()

@@ -47,17 +47,18 @@ ANALYSIS = [item for item in registry.rules().values() if item.kind == "analysis
 def test_rule_ids_are_unique_well_formed_and_documented():
     for item in registry.rules().values():
         assert item.message and item.suggestion and item.detection
-        assert item.severity in {"error", "warning"}
+        assert item.severity in {"error", "warning", "suggestion"}
         if item.kind == "provider":
             provider, _ = item.id.split("/", 1)
             assert provider in providers.PROVIDERS and item.root_cause
             assert not item.checks and policy.known(item.id)
             continue
-        # R: a root cause; S: suppression policy; C: complexity, no root cause.
-        assert re.fullmatch(r"FF-(R\d|S|C)-\d{3}", item.id), item.id
+        # R: a root cause; S: suppression policy; C: complexity and M:
+        # modernisation, no root cause.
+        assert re.fullmatch(r"FF-(R\d|S|C|M)-\d{3}", item.id), item.id
         if item.kind == "analysis":
             category = item.id.split("-")[1]
-            assert item.root_cause == (None if category == "C" else category)
+            assert item.root_cause == (None if category in {"C", "M"} else category)
     with pytest.raises(ValueError):
         registry.rule(
             "FF-R1-001",
@@ -113,13 +114,13 @@ def temporary_rules():
     declared = []
 
     def declare(id, **spec):
-        defaults = dict(
-            root_cause="R8",
-            severity="warning",
-            message=f"{id} default message.",
-            suggestion=f"{id} default suggestion.",
-            detection=f"{id} detection",
-        )
+        defaults = {
+            "root_cause": "R8",
+            "severity": "warning",
+            "message": f"{id} default message.",
+            "suggestion": f"{id} default suggestion.",
+            "detection": f"{id} detection",
+        }
         item = registry.rule(id, **{**defaults, **spec})
         declared.append(item)
         return item

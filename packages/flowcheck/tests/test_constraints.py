@@ -40,7 +40,7 @@ def test_patterns_capture_and_bind():
 
 
 def test_consumer_counts_per_group(app_copy):
-    spec = dict(target=("app/features/health/schemas.py",))
+    spec = {"target": ("app/features/health/schemas.py",)}
     existing = files(evaluate(app_copy, **spec, max_consumers=0))
     assert existing  # health's own modules import its schemas
     for module in ("app/api/errors.py", "app/core/errors.py"):
@@ -86,10 +86,10 @@ def test_forbidden_consumers_and_allowed_dependencies(app_copy):
 
 
 def test_transitive_dependencies_follow_import_chains(app_copy):
-    spec = dict(
-        target=("app/features/surveys/routes.py",),
-        forbidden_dependencies=("app/database/**",),
-    )
+    spec = {
+        "target": ("app/features/surveys/routes.py",),
+        "forbidden_dependencies": ("app/database/**",),
+    }
     assert evaluate(app_copy, **spec) == []  # no direct import
     append(app_copy, "app/features/surveys/schemas.py", "from app.database import config\n")
     chained = evaluate(app_copy, **spec, transitive=True)
@@ -98,7 +98,7 @@ def test_transitive_dependencies_follow_import_chains(app_copy):
 
 def test_exclude_and_type_checking(app_copy):
     (app_copy / "app/models/probe.py").write_text("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.api import errors\n")
-    spec = dict(target=("app/models/**",), forbidden_dependencies=("app/api/**",))
+    spec = {"target": ("app/models/**",), "forbidden_dependencies": ("app/api/**",)}
     assert evaluate(app_copy, **spec) == []  # type-only imports never execute
     assert files(evaluate(app_copy, **spec, type_checking=True)) == ["app/models/probe.py"]
     assert evaluate(app_copy, **spec, type_checking=True, exclude=("app/models/probe.py",)) == []

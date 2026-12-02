@@ -39,7 +39,7 @@ def main():
             prefix = original.decode() if original is not None else ""
             for label, source in (
                 ("incorrect", case.bad),
-                *zip(("corrected", "necessary"), case.clean),
+                *zip(("corrected", "necessary"), case.clean, strict=True),
             ):
                 write_variant(root, target, prefix, source)
                 result, _ = report(root, "diff", "HEAD", selected)

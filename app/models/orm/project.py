@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -21,12 +19,15 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.orm.base import CoreBase
 from app.models.schema.enums import ProjectMemberStatus
 from app.models.schema.types import (
-    DatabaseId,
+    MembershipId,
+    ProjectId,
     ProjectName,
+    ProjectRoleId,
     RoleDescription,
     RoleName,
     Slug,
     Timestamp,
+    UserId,
 )
 
 if TYPE_CHECKING:
@@ -59,10 +60,10 @@ class Project(CoreBase, kw_only=True):
 
     __tablename__ = "projects"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    id: Mapped[ProjectId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
     name: Mapped[ProjectName] = mapped_column(Text, nullable=False)
     slug: Mapped[Slug] = mapped_column(Text, unique=True, nullable=False)
-    created_by_user_id: Mapped[DatabaseId | None] = mapped_column(
+    created_by_user_id: Mapped[UserId | None] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
@@ -85,8 +86,8 @@ class ProjectRole(CoreBase, kw_only=True):
 
     __tablename__ = "project_roles"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    id: Mapped[ProjectRoleId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[RoleName] = mapped_column(Text, nullable=False)
     description: Mapped[RoleDescription | None] = mapped_column(Text, nullable=True, default=None)
     is_system_role: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
@@ -103,10 +104,10 @@ class ProjectMembership(CoreBase, kw_only=True):
 
     __tablename__ = "project_memberships"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    user_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    role_id: Mapped[DatabaseId | None] = mapped_column(
+    id: Mapped[MembershipId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    user_id: Mapped[UserId] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    role_id: Mapped[ProjectRoleId | None] = mapped_column(
         BigInteger,
         ForeignKey("project_roles.id", ondelete="SET NULL"),
         nullable=True,

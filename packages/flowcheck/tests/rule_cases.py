@@ -276,6 +276,78 @@ CONVERTER = """
 """
 
 
+def big_class(*, methods: int, coupled: int, padding: int) -> str:
+    """A class with ``methods`` methods, referring to ``coupled`` classes,
+    stretched by ``padding`` comment lines."""
+    others = "".join(f"class Part{index}:\n    pass\n" for index in range(coupled))
+    body = "".join(f"    def step{index}(self):\n        return Part{index % max(coupled, 1)}() if {coupled} else None\n" for index in range(methods))
+    notes = "".join(f"    # Note {index}.\n" for index in range(padding))
+    return f"{others}class Probe:\n{notes}{body}"
+
+
+def classified(root):
+    (root / "app/core/probe.py").write_text('"""Core probe."""\n')
+
+
+def unclassified(root):
+    (root / "app/scratch").mkdir(exist_ok=True)
+    (root / "app/scratch/__init__.py").write_text("")
+
+
+def with_future(feature: str):
+    def apply(root):
+        path = root / SERVICE
+        path.write_text(f"from __future__ import {feature}\n" + path.read_text())
+
+    return apply
+
+
+HEALTH = "app/features/health/routes.py"
+SCHEMAS = "app/features/surveys/schemas.py"
+GUARD_MODULE = "app/api/guards/permissions/guard.py"
+
+
+def edit(path, old, new):
+    def apply(root):
+        replace(root, path, old, new)
+
+    return apply
+
+
+def summary_route(root):
+    """A second survey endpoint, mounted but not declared in system.toml."""
+    replace(
+        root,
+        ROUTES,
+        "router = Router(",
+        '@get("/{survey_id:int}/summary", opt={"permission": PERMISSIONS.survey.view, "resource": "survey"})\n'
+        "async def survey_summary(project_id: PathProjectId, survey_id: PathSurveyId) -> SurveyRead:\n"
+        "    return await service.get_survey(project_id, survey_id)\n\n\nrouter = Router(",
+    )
+    replace(root, ROUTES, "route_handlers=[get_survey]", "route_handlers=[get_survey, survey_summary]")
+
+
+def renamed(path_old_new):
+    def apply(root):
+        for path, old, new in path_old_new:
+            file = root / path
+            file.write_text(file.read_text().replace(old, new))
+
+    return apply
+
+
+RESPONSE_MODEL = """
+        from sqlalchemy import BigInteger
+        from sqlalchemy.orm import Mapped, mapped_column
+        from app.models.orm.base import BASE
+        from app.models.schema.types import IDENTITY
+        class ProbeRow(BASE):
+            __tablename__ = "probe_rows"
+            id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+            subject_id: Mapped[IDENTITY] = mapped_column(BigInteger)
+"""
+
+
 CASES = [
     Case(
         "FF-R1-001",
@@ -637,8 +709,9 @@ CASES = [
         SERVICE,
         bad="""
         from typing import cast
-        def probe(data: SurveyRead) -> int:
-            return cast(int, data.id)
+        from app.models.schema.types import SurveyId
+        def probe(data: SurveyRead) -> SurveyId:
+            return cast(SurveyId, data.id)
     """,
         clean=(
             """
@@ -704,9 +777,9 @@ CASES = [
     Case(
         "FF-R5-005",
         ROUTES,
-        bad=path_parameters("int", "PathDatabaseId"),
+        bad=path_parameters("int", "PathSurveyId"),
         clean=(
-            path_parameters("PathDatabaseId", "PathDatabaseId"),
+            path_parameters("PathProjectId", "PathSurveyId"),
             path_parameters("FromPath[int]", "Annotated[int, PathParameter(gt=0)]"),
         ),
     ),
@@ -1477,5 +1550,288 @@ CASES = [
                 first.close()
     """,
         ),
+    ),
+    Case(
+        "FF-C-011",
+        SERVICE,
+        bad=big_class(methods=21, coupled=21, padding=300),
+        clean=(
+            big_class(methods=3, coupled=2, padding=0),
+            # Over in methods only (FF-C-012).
+            big_class(methods=21, coupled=2, padding=0),
+        ),
+    ),
+    Case(
+        "FF-C-012",
+        SERVICE,
+        bad=big_class(methods=21, coupled=2, padding=0),
+        clean=(
+            big_class(methods=3, coupled=2, padding=0),
+            # Over in many: reported once, as a hotspot (FF-C-011).
+            big_class(methods=21, coupled=21, padding=300),
+        ),
+    ),
+    Case(
+        "FF-R3-012",
+        "app/scratch/__init__.py",
+        bad=unclassified,
+        clean=(
+            unchanged,
+            # A new file where the architecture declares a role.
+            classified,
+        ),
+    ),
+    Case(
+        "FF-R2-007",
+        SERVICE,
+        # If the request raises, the client is never closed.
+        bad="""
+        import httpx
+        async def probe(url):
+            client = httpx.AsyncClient()
+            response = await client.get(url)
+            await client.aclose()
+            return response
+    """,
+        clean=(
+            """
+        import httpx
+        async def probe(url):
+            async with httpx.AsyncClient() as client:
+                return await client.get(url)
+    """,
+            # Released in finally: every path passes it.
+            """
+        import httpx
+        async def probe(url):
+            client = httpx.AsyncClient()
+            try:
+                return await client.get(url)
+            finally:
+                await client.aclose()
+    """,
+        ),
+    ),
+    Case(
+        "FF-R6-005",
+        SERVICE,
+        # The second test can only see a value the first already ruled out.
+        bad="""
+        def probe(survey):
+            if survey is None:
+                raise LookupError("missing")
+            title = survey.title
+            if survey is None:
+                return ""
+            return title
+    """,
+        clean=(
+            """
+        def probe(survey):
+            if survey is None:
+                raise LookupError("missing")
+            return survey.title
+    """,
+            # Reassigned in between: the second test is about a new value.
+            """
+        def probe(survey, fallback):
+            if survey is None:
+                survey = fallback
+            if survey is None:
+                return ""
+            return survey.title
+    """,
+        ),
+    ),
+    Case(
+        "FF-M-001",
+        SERVICE,
+        bad=with_future("annotations"),
+        clean=(unchanged, with_future("generator_stop")),
+    ),
+    Case(
+        "FF-M-101",
+        SERVICE,
+        bad="""
+        def probe(kind):
+            if kind == "created":
+                return 1
+            elif kind == "updated":
+                return 2
+            elif kind == "deleted":
+                return 3
+            return 0
+    """,
+        clean=(
+            """
+        def probe(kind):
+            match kind:
+                case "created":
+                    return 1
+                case "updated":
+                    return 2
+                case "deleted":
+                    return 3
+            return 0
+    """,
+            # Different subjects: not one match.
+            """
+        def probe(kind, state, flag):
+            if kind == "created":
+                return 1
+            elif state == "open":
+                return 2
+            elif flag:
+                return 3
+            return 0
+    """,
+        ),
+    ),
+    Case(
+        "FF-M-102",
+        SERVICE,
+        bad="""
+        from dataclasses import dataclass
+        @dataclass
+        class Probe:
+            title: str
+    """,
+        clean=(
+            """
+        from dataclasses import dataclass
+        @dataclass(slots=True, frozen=True)
+        class Probe:
+            title: str
+    """,
+            # Not a dataclass.
+            """
+        class Probe:
+            title: str
+    """,
+        ),
+    ),
+    Case(
+        "FF-M-103",
+        SERVICE,
+        bad="""
+        import asyncio
+        async def probe(first, second):
+            return await asyncio.gather(first(), second())
+    """,
+        clean=(
+            """
+        import asyncio
+        async def probe(first, second):
+            async with asyncio.TaskGroup() as group:
+                one, two = group.create_task(first()), group.create_task(second())
+            return one.result(), two.result()
+    """,
+            """
+        import asyncio
+        async def probe():
+            await asyncio.sleep(0)
+    """,
+        ),
+    ),
+    Case(
+        "FF-M-104",
+        SERVICE,
+        bad="""
+        def probe(items, size):
+            for start in range(0, len(items), size):
+                yield items[start : start + size]
+    """,
+        clean=(
+            """
+        from itertools import batched
+        def probe(items, size):
+            yield from batched(items, size)
+    """,
+            # Stepping through indexes without slicing.
+            """
+        def probe(items, size):
+            for start in range(0, len(items), size):
+                yield items[start]
+    """,
+        ),
+    ),
+    Case(
+        "FF-M-105",
+        SERVICE,
+        bad="""
+        class Probe:
+            def copy(self) -> Probe:
+                return Probe()
+    """,
+        clean=(
+            """
+        from typing import Self
+        class Probe:
+            def copy(self) -> Self:
+                return type(self)()
+    """,
+            # A staticmethod has no Self.
+            """
+        class Probe:
+            @staticmethod
+            def make() -> Probe:
+                return Probe()
+    """,
+        ),
+    ),
+    Case(
+        "FF-R3-013",
+        ROUTES,
+        bad=summary_route,
+        clean=(unchanged, edit(SERVICE, "async def get_survey(", "def probe_helper():\n    return None\n\n\nasync def get_survey(")),
+    ),
+    Case(
+        "FF-R3-014",
+        HEALTH,
+        # The contract declares the database ping; the handler stops doing it.
+        bad=edit(HEALTH, "    await check_databases(core_session, response_session)\n", ""),
+        clean=(unchanged, edit(HEALTH, '"""Check connectivity to both databases."""', '"""Check that both databases answer."""')),
+    ),
+    Case(
+        "FF-R3-015",
+        SERVICE,
+        bad=edit(SERVICE, "SurveyRead(id=survey_id, project_id=project_id)", "SurveyRead(id=project_id, project_id=survey_id)"),
+        clean=(
+            unchanged,
+            edit(SERVICE, "SurveyRead(id=survey_id, project_id=project_id)", "SurveyRead(id=SurveyId(int(survey_id)), project_id=project_id)"),
+        ),
+    ),
+    Case(
+        "FF-R3-016",
+        SERVICE,
+        # A person's id in the response database.
+        bad=RESPONSE_MODEL.replace("BASE", "ResponseBase").replace("IDENTITY", "UserId"),
+        clean=(
+            RESPONSE_MODEL.replace("BASE", "ResponseBase").replace("IDENTITY", "SurveyId"),
+            RESPONSE_MODEL.replace("BASE", "CoreBase").replace("IDENTITY", "UserId"),
+        ),
+    ),
+    Case(
+        "FF-R5-009",
+        ROUTES,
+        # Nothing authorizes the request any more.
+        bad=edit(ROUTES, "    guards=[require_permission],\n", ""),
+        clean=(unchanged, edit(ROUTES, 'tags=["Surveys"]', 'tags=["Surveys", "Projects"]')),
+    ),
+    Case(
+        "FF-R5-010",
+        SCHEMAS,
+        bad=renamed([(SCHEMAS, "    project_id: Annotated[ProjectId, Gt(0)]", '    project_id: Annotated[ProjectId, Gt(0)]\n    token: str = ""')]),
+        clean=(
+            unchanged,
+            renamed([(SCHEMAS, "    project_id: Annotated[ProjectId, Gt(0)]", '    project_id: Annotated[ProjectId, Gt(0)]\n    title: str = ""')]),
+        ),
+    ),
+    Case(
+        "FF-R5-011",
+        ROUTES,
+        # The declared establisher of `authorized` no longer exists.
+        bad=renamed([(GUARD_MODULE, "def require_permission(", "def require_access("), (ROUTES, "require_permission", "require_access")]),
+        clean=(unchanged, renamed([(SERVICE, "def get_survey(", "def fetch_survey("), (ROUTES, "service.get_survey(", "service.fetch_survey(")])),
     ),
 ]

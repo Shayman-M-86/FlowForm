@@ -91,7 +91,8 @@ def test_four_configurations(app_copy, case):
     path = app_copy / case.target
     original_lines = len(path.read_text().splitlines()) if path.exists() else 0
     apply_variant(app_copy, case.target, case.bad)
-    result, code = report(app_copy, "diff", "HEAD", list(case.providers))
+    suggestion = registry.rules()[case.rule].severity == "suggestion"
+    result, code = report(app_copy, "diff", "HEAD", list(case.providers), suggestions=suggestion)
     introduced = [finding for finding in result["diagnostics"]["introduced"] if finding["rule"] == case.rule]
     assert introduced, result
     assert introduced[0]["path"] == case.target
@@ -103,7 +104,7 @@ def test_four_configurations(app_copy, case):
     for variant in case.clean:
         reset(app_copy)
         apply_variant(app_copy, case.target, variant)
-        result, _ = report(app_copy, "diff", "HEAD", list(case.providers))
+        result, _ = report(app_copy, "diff", "HEAD", list(case.providers), suggestions=suggestion)
         assert not [finding for finding in result["diagnostics"]["introduced"] if finding["rule"] == case.rule], result
 
 

@@ -15,22 +15,14 @@ from app.core.settings import Settings
 KeyCache = NamedDependency[SkipValidation[SharedKeyCache]]
 
 
-@get(
-    "/test/keys/{identifier:str}", opt={"exclude_from_auth": True}, sync_to_thread=False
-)
-def read_key(
-    key_cache: KeyCache, identifier: FromPath[str]
-) -> dict[str, str | int | None]:
+@get("/test/keys/{identifier:str}", opt={"exclude_from_auth": True}, sync_to_thread=False)
+def read_key(key_cache: KeyCache, identifier: FromPath[str]) -> dict[str, str | int | None]:
     key = key_cache.get(identifier)
     return {"key": key.hex() if key else None, "pid": os.getpid()}
 
 
-@put(
-    "/test/keys/{identifier:str}", opt={"exclude_from_auth": True}, sync_to_thread=False
-)
-def write_key(
-    key_cache: KeyCache, identifier: FromPath[str], data: JSONBody[dict[str, str]]
-) -> bool:
+@put("/test/keys/{identifier:str}", opt={"exclude_from_auth": True}, sync_to_thread=False)
+def write_key(key_cache: KeyCache, identifier: FromPath[str], data: JSONBody[dict[str, str]]) -> bool:
     return key_cache.set(identifier, bytes.fromhex(data["key"]), ttl=60)
 
 
@@ -53,9 +45,7 @@ def worker(base_settings: dict, number: int, results) -> None:
     """One API worker process: its own app, lifespan and cache handle."""
     with TestClient(build_app(base_settings)) as client:
         shared = client.get("/test/keys/shared").json()
-        stored = client.put(
-            f"/test/keys/worker-{number}", json={"key": f"{number:02x}" * 32}
-        ).json()
+        stored = client.put(f"/test/keys/worker-{number}", json={"key": f"{number:02x}" * 32}).json()
         results.put((number, shared["pid"], shared["key"], stored))
 
 
@@ -67,10 +57,7 @@ def test_workers_share_keys_through_the_app(health_settings):
         assert client.put("/test/keys/shared", json={"key": "ab" * 32}).json()
 
         results = context.Queue()
-        processes = [
-            context.Process(target=worker, args=(health_settings, number, results))
-            for number in range(1, 4)
-        ]
+        processes = [context.Process(target=worker, args=(health_settings, number, results)) for number in range(1, 4)]
         for process in processes:
             process.start()
         outcomes = sorted(results.get(timeout=60) for _ in processes)
@@ -94,7 +81,6 @@ def test_mismatched_capacity_stops_startup(health_settings):
     with TestClient(build_app(health_settings, key_cache_capacity=100)):
         mismatched = build_app(health_settings, key_cache_capacity=200)
         # Litestar wraps startup failures in an exception group.
-        with pytest.raises(BaseExceptionGroup) as failure:
-            with TestClient(mismatched):
-                pass
+        with pytest.raises(BaseExceptionGroup) as failure, TestClient(mismatched):
+            pass
         assert failure.group_contains(ValueError, match="capacity mismatch")

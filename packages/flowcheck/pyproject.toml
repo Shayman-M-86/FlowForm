@@ -12,6 +12,7 @@ dependencies = [
     "pyright>=1.1,<2",
     "ruff>=0.17.6",
     "z3-solver>=4.13",
+    "radon>=6",
 ]
 
 [project.scripts]

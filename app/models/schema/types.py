@@ -8,7 +8,7 @@
 # Constraints only protect paths that validate with Pydantic. Limits that must
 # hold for every writer belong in a database CHECK constraint as well.
 
-from typing import Annotated, Any
+from typing import Annotated, Any, NewType
 
 # flowcheck: ignore[FF-R3-001] routes ignore Pydantic constraints on path params, so each ID type declares its PathParameter beside the Pydantic one
 from litestar.params import PathParameter
@@ -24,11 +24,32 @@ def str_cons(max_length: int, pattern: str | None = None) -> StringConstraints:
 
 
 # Identifiers
+#
+# Each entity has its own id type, so one entity's id cannot be passed where
+# another's is expected: type checkers reject it, and FlowCheck traces each
+# identity through the system (packages/flowcheck/src/flowcheck/system.toml).
+#
+# Values are positive database ids. A schema field states it with
+# ``Annotated[SurveyId, Gt(0)]`` (Pyrefly rejects ``Field(gt=0)`` on a NewType);
+# a route reading one from its path uses ``Path...Id``. Litestar enforces ``gt``
+# on a NewType path parameter but leaves it out of the OpenAPI schema, so the
+# schema states it as well.
+ProjectId = NewType("ProjectId", int)
+ProjectRoleId = NewType("ProjectRoleId", int)
+MembershipId = NewType("MembershipId", int)
+SurveyId = NewType("SurveyId", int)
+SurveyVersionId = NewType("SurveyVersionId", int)
+SurveyRoleId = NewType("SurveyRoleId", int)
+SurveyLinkId = NewType("SurveyLinkId", int)
+ResponseStoreId = NewType("ResponseStoreId", int)
+UserId = NewType("UserId", int)
+PermissionId = NewType("PermissionId", int)
+
+POSITIVE = {"exclusiveMinimum": 0}
+PathProjectId = Annotated[ProjectId, PathParameter(gt=0, schema_extra=POSITIVE)]
+PathSurveyId = Annotated[SurveyId, PathParameter(gt=0, schema_extra=POSITIVE)]
+# A positive id with no entity of its own: reviewed security code (contracts.py) uses it until re-reviewed.
 type DatabaseId = Annotated[int, Field(gt=0)]
-PathDatabaseId = Annotated[
-    DatabaseId,
-    PathParameter(gt=0),
-]
 type PublicId = Annotated[str, str_cons(SHORT_TEXT)]
 type Auth0UserId = Annotated[str, str_cons(MEDIUM_TEXT)]
 

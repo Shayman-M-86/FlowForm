@@ -101,9 +101,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             verifier = create_auth0_client(settings, client)
             for _ in range(3):
-                claims = await verifier.verify_access_token(
-                    access_token(key), required_claims=["sub"]
-                )
+                claims = await verifier.verify_access_token(access_token(key), required_claims=["sub"])
                 assert claims["sub"] == "auth0|actor"
             assert len(calls) == 2
             for overrides in (
@@ -114,11 +112,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
                 with pytest.raises(VerifyAccessTokenError):
                     await verifier.verify_access_token(access_token(key, **overrides))
             with pytest.raises(VerifyAccessTokenError):
-                await verifier.verify_access_token(
-                    access_token(
-                        rsa.generate_private_key(public_exponent=65537, key_size=2048)
-                    )
-                )
+                await verifier.verify_access_token(access_token(rsa.generate_private_key(public_exponent=65537, key_size=2048)))
             assert len(calls) == 2
 
     asyncio.run(run())
@@ -135,9 +129,7 @@ def configured_client(monkeypatch, key):
         return httpx.Response(
             200,
             json=(
-                {"issuer": ISSUER, "jwks_uri": ISSUER + ".well-known/jwks.json"}
-                if request.url.path.endswith("openid-configuration")
-                else jwks(key)
+                {"issuer": ISSUER, "jwks_uri": ISSUER + ".well-known/jwks.json"} if request.url.path.endswith("openid-configuration") else jwks(key)
             ),
         )
 
@@ -164,9 +156,7 @@ def configured_client(monkeypatch, key):
 
     lookup = Lookup()
     lookup.provider = provider
-    monkeypatch.setattr(
-        "app.api.guards.permissions.repository.get_grant", lookup.get_grant
-    )
+    monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", lookup.get_grant)
     # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
     # _env_file is a pydantic-settings init option outside the field signature.
     values: dict[str, Any] = {
@@ -186,9 +176,7 @@ def configured_client(monkeypatch, key):
     survey = {"permission": "survey:view", "resource": "survey"}
 
     @get("/projects/{project_id:int}/surveys/{survey_id:int}", opt=survey)
-    async def protected(
-        project_id: FromPath[int], survey_id: FromPath[int]
-    ) -> dict[str, bool]:
+    async def protected(project_id: FromPath[int], survey_id: FromPath[int]) -> dict[str, bool]:
         calls.append(survey_id)
         return {"ok": True}
 
@@ -196,9 +184,7 @@ def configured_client(monkeypatch, key):
         "/projects/{project_id:int}/surveys/{survey_id:int}/fresh",
         opt={**survey, "fresh": True},
     )
-    async def fresh(
-        project_id: FromPath[int], survey_id: FromPath[int]
-    ) -> dict[str, bool]:
+    async def fresh(project_id: FromPath[int], survey_id: FromPath[int]) -> dict[str, bool]:
         return {"ok": True}
 
     @get("/projects/{project_id:int}/surveys/{survey_id:int}/failure", opt=survey)
@@ -209,9 +195,7 @@ def configured_client(monkeypatch, key):
         "/projects/{project_id:int}",
         opt={"permission": "project:edit", "resource": "project"},
     )
-    async def project(
-        project_id: FromPath[int], request: Request
-    ) -> dict[str, str | None]:
+    async def project(project_id: FromPath[int], request: Request) -> dict[str, str | None]:
         permission = request.state.permission
         return {
             "project_id": str(permission.project_id),
@@ -263,9 +247,7 @@ def test_request_authentication_and_permission_cache(configured_client, key):
     for bad_path in (f"/probe/projects/{next_id()}/surveys/{next_id()}", path):
         bad_headers = dict(headers)
         if bad_path == path:
-            bad_headers["Authorization"] = "Bearer " + access_token(
-                key, sub="auth0|other"
-            )
+            bad_headers["Authorization"] = "Bearer " + access_token(key, sub="auth0|other")
         response = client.get(bad_path, headers=bad_headers)
         assert response.status_code == 403
         assert HEADER not in response.headers
@@ -288,9 +270,7 @@ def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
     issued = grant("actor", next_id(), next_id(), {"survey:view"})
     token = tokens.issue(issued, secret)
     assert tokens.read(token, secret) == issued
-    claims = jwt.decode(
-        token, SECRET, algorithms=["HS256"], audience="flowform-permissions"
-    )
+    claims = jwt.decode(token, SECRET, algorithms=["HS256"], audience="flowform-permissions")
     for changes in (
         {"exp": int(time()) - 1},
         {"exp": claims["iat"] + 301},
@@ -322,18 +302,13 @@ def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
         "purpose",
     ):
         incomplete = {name: value for name, value in claims.items() if name != missing}
-        assert (
-            tokens.read(jwt.encode(incomplete, SECRET, algorithm="HS256"), secret)
-            is None
-        )
+        assert tokens.read(jwt.encode(incomplete, SECRET, algorithm="HS256"), secret) is None
     assert tokens.read(token + "corrupt", secret) is None
     assert tokens.read("x" * 16_385, secret) is None
     assert tokens.read(None, secret) is None
 
 
-def test_token_bound_to_another_subject_or_resource_is_not_reused(
-    configured_client, key
-):
+def test_token_bound_to_another_subject_or_resource_is_not_reused(configured_client, key):
     client, lookup, calls = configured_client
     project_id, survey_id = next_id(), next_id()
     path = f"/probe/projects/{project_id}/surveys/{survey_id}"
@@ -386,9 +361,7 @@ def test_project_guard_uses_typed_path_and_request_state(configured_client, key)
     assert lookup.calls == 1
 
 
-def test_guarded_route_without_permission_declaration_fails_closed(
-    configured_client, key
-):
+def test_guarded_route_without_permission_declaration_fails_closed(configured_client, key):
     client, lookup, calls = configured_client
     response = client.get(
         f"/probe/projects/{next_id()}/undeclared",
@@ -417,9 +390,7 @@ def test_survey_route_is_guarded(configured_client, key):
 
 
 @pytest.mark.parametrize("subject", ["", None, 123, ["auth0|actor"]])
-def test_invalid_subject_is_rejected_before_authorization(
-    configured_client, key, subject
-):
+def test_invalid_subject_is_rejected_before_authorization(configured_client, key, subject):
     client, lookup, calls = configured_client
     response = client.get(
         f"/probe/projects/{next_id()}/surveys/{next_id()}",
@@ -432,9 +403,7 @@ def test_invalid_subject_is_rejected_before_authorization(
     assert not calls
 
 
-@pytest.mark.parametrize(
-    "header", [None, "", "Basic token", "Bearer ", "Bearer " + "x" * 16_385]
-)
+@pytest.mark.parametrize("header", [None, "", "Basic token", "Bearer ", "Bearer " + "x" * 16_385])
 def test_sdk_rejects_invalid_credentials(configured_client, header):
     client, lookup, calls = configured_client
     response = client.get(

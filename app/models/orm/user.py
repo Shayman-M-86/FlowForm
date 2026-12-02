@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -17,11 +15,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.orm.base import CoreBase
 from app.models.schema.types import (
     Auth0UserId,
-    DatabaseId,
     DisplayName,
     Email,
     PublicId,
     Timestamp,
+    UserId,
 )
 
 if TYPE_CHECKING:
@@ -33,7 +31,7 @@ class User(CoreBase, kw_only=True):
 
     __tablename__ = "users"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    id: Mapped[UserId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
     public_id: Mapped[PublicId] = mapped_column(
         Text,
         nullable=False,

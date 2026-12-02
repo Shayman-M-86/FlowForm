@@ -13,7 +13,8 @@
 # Run `flowcheck architecture` to see what each constraint currently matches.
 
 # Roles -------------------------------------------------------------------------
-# Every file under app/ has the role of its first matching pattern.
+# Every file under app/ has the role of its first matching pattern, and every
+# file must match one: FF-R3-012 reports files the architecture does not cover.
 
 [roles]
 "app/__init__.py" = "package"
@@ -24,6 +25,8 @@
 "app/features/*/services/**" = "service"
 "app/features/*/repository.py" = "repository"
 "app/features/*/repositories/**" = "repository"
+# Database queries shared across features or workers.
+"app/repositories/**" = "repository"
 "app/features/*/schemas.py" = "schemas"
 "app/features/*/errors.py" = "errors"
 "app/features/*/dependencies.py" = "dependencies"

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -16,7 +14,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.orm.base import CoreBase
-from app.models.schema.types import DatabaseId, RoleDescription, RoleName, Timestamp
+from app.models.schema.types import MembershipId, ProjectId, RoleDescription, RoleName, SurveyId, SurveyRoleId, Timestamp
 
 if TYPE_CHECKING:
     from app.models.orm.permission import Permission
@@ -47,8 +45,8 @@ class SurveyRole(CoreBase, kw_only=True):
 
     __tablename__ = "survey_roles"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True, init=False)
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    id: Mapped[SurveyRoleId] = mapped_column(BigInteger, primary_key=True, init=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[RoleName] = mapped_column(Text, nullable=False)
     description: Mapped[RoleDescription | None] = mapped_column(Text, nullable=True, default=None)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
@@ -71,10 +69,10 @@ class SurveyMembershipRole(CoreBase, kw_only=True):
 
     __tablename__ = "survey_membership_roles"
 
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, nullable=False)
-    survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True)
-    membership_id: Mapped[DatabaseId] = mapped_column(BigInteger, primary_key=True)
-    role_id: Mapped[DatabaseId] = mapped_column(BigInteger, nullable=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, nullable=False)
+    survey_id: Mapped[SurveyId] = mapped_column(BigInteger, primary_key=True)
+    membership_id: Mapped[MembershipId] = mapped_column(BigInteger, primary_key=True)
+    role_id: Mapped[SurveyRoleId] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     __table_args__ = (

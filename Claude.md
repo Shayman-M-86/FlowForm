@@ -210,6 +210,7 @@ uv run pytest                               # the app's tests, a few seconds
 uv run ruff check app && uv run pyrefly check
 uv run --group flowcheck flowcheck check    # architecture and complexity findings
 uv run --group flowcheck flowcheck diff     # only the findings your change introduces
+uv run --group flowcheck flowcheck suggest  # optional improvements (modern Python, ...); never failures
 ```
 
 Run FlowCheck's own suite (`uv run pytest packages/flowcheck/tests`, several minutes) only when `packages/flowcheck/` changes.

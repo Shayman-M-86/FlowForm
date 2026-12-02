@@ -77,14 +77,14 @@ def shared_service(root, source):
 def validation_route(
     root,
     body,
-    parameters="project_id: PathDatabaseId, survey_id: PathDatabaseId",
+    parameters="project_id: PathProjectId, survey_id: PathSurveyId",
     extra="",
 ):
     source = dedent("""
         from litestar import Router, Request, get
         from litestar.params import FromPath, FromQuery, FromHeader, FromCookie
         from litestar.exceptions import ValidationException, NotFoundException
-        from app.models.schema.types import PathDatabaseId
+        from app.models.schema.types import PathProjectId, PathSurveyId
         from app.features.surveys.schemas import SurveyRead
         from app.features.health.errors import DatabaseUnavailableError
     """)
@@ -96,7 +96,7 @@ def validation_route(
     (root / ROUTES).write_text(source)
 
 
-def path_route(root, project="PathDatabaseId", survey="PathDatabaseId", extra="", other=""):
+def path_route(root, project="PathProjectId", survey="PathSurveyId", extra="", other=""):
     project_arg = "project_id" + (f": {project}" if project else "")
     survey_arg = "survey_id" + (f": {survey}" if survey else "")
     (root / ROUTES).write_text(
@@ -104,7 +104,7 @@ def path_route(root, project="PathDatabaseId", survey="PathDatabaseId", extra=""
         from typing import Annotated, TypeAlias
         from litestar import Router, get
         from litestar.params import FromPath, FromQuery, FromHeader, PathParameter, QueryParameter, SkipValidation
-        from app.models.schema.types import DatabaseId, PathDatabaseId
+        from app.models.schema.types import DatabaseId, PathProjectId, PathSurveyId
         {extra}
         @get("/surveys/{{survey_id:int}}")
         async def example({project_arg}, {survey_arg}{other}) -> dict:

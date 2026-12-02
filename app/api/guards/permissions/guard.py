@@ -53,7 +53,7 @@ class PermissionGuard:
         self.secret = secret
         self.sessions = sessions
 
-    def __deepcopy__(self, memo: dict[int, object]) -> "PermissionGuard":
+    def __deepcopy__(self, memo: dict[int, object]) -> PermissionGuard:
         # Litestar deep-copies routers on registration. Stay one shared
         # instance: a copied session factory would open its own pool.
         return self

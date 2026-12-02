@@ -86,7 +86,7 @@ class Hierarchy:
         if local is not None:
             bases = tuple(self.project.resolve(base.value if isinstance(base, nodes.Subscript) else base) for base in local.bases)
             if not all(bases) or any(
-                isinstance(base, nodes.Subscript) and self.generic_base(target) is not True for base, target in zip(local.bases, bases)
+                isinstance(base, nodes.Subscript) and self.generic_base(target) is not True for base, target in zip(local.bases, bases, strict=False)
             ):
                 return None
             return Class(name, bases or ("builtins.object",), frozenset(local.locals))

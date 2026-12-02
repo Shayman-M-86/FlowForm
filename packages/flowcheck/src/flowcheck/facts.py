@@ -8,10 +8,13 @@ from complexipy import code_complexity
 
 from flowcheck import contribution, egraph, hotspots, structure, timing
 from flowcheck.architecture import Architecture
+from flowcheck.cfg import CFG, build
 from flowcheck.effects import Effects
 from flowcheck.failure_model import Model
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
+from flowcheck.operations import Operations
+from flowcheck.system import System
 
 
 class Context:
@@ -62,6 +65,22 @@ class Context:
 
     def complexity(self, module):
         return self.memo(("complexity", module), lambda: code_complexity(self.project.sources[module]))
+
+    @cached_property
+    @timing.timed("shared.operations")
+    def operations(self) -> Operations:
+        """What every call site and meaningful statement does (operations.py)."""
+        return Operations(self.project, self.effects)
+
+    def cfg(self, function) -> CFG:
+        """The function's control-flow graph (cfg.py)."""
+        return self.memo(("cfg", function.qname()), lambda: build(function))
+
+    @cached_property
+    @timing.timed("shared.system")
+    def system(self) -> System:
+        """Endpoints, stores, identities and contracts (system.py, system.toml)."""
+        return System(self.project)
 
     @cached_property
     def pipeline(self):

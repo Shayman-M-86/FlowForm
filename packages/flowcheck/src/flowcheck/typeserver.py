@@ -66,11 +66,11 @@ class InferredType:
 
     kind: str  # see KINDS
     name: str  # qualified name; for kind "builtin": any, unknown, never, ...
-    args: tuple["InferredType", ...] = ()  # type arguments, or union members
+    args: tuple[InferredType, ...] = ()  # type arguments, or union members
     instance: bool = False
     literal: Any = None
 
-    def members(self) -> tuple["InferredType", ...]:
+    def members(self) -> tuple[InferredType, ...]:
         return self.args if self.kind == "union" else (self,)
 
     def symbols(self) -> frozenset[str]:
@@ -79,7 +79,7 @@ class InferredType:
 
 
 class TypeServer:
-    def __init__(self, project: "Project"):
+    def __init__(self, project: Project):
         self.project = project
         self._process: subprocess.Popen | None = None
         self._buffer = b""

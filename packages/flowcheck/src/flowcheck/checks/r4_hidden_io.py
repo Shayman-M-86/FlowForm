@@ -54,25 +54,13 @@ HIDDEN_STATE = rule(
     suggestion="Receive it as a parameter. When the framework fixes the signature (Litestar's exception logging hook gets no exception), suppress this with that reason.",
 )
 
-# Calls whose result depends on where and when they run, not on their arguments.
-INTERPRETER_STATE = {
-    "sys.exception": "the exception currently being handled",
-    "sys.exc_info": "the exception currently being handled",
-    "sys.last_exc": "the last unhandled exception",
-    "sys._getframe": "the calling stack frame",
-    "inspect.currentframe": "the calling stack frame",
-    "inspect.stack": "the calling stack",
-    "threading.local": "thread-local storage",
-    "threading.current_thread": "the running thread",
-    "contextvars.copy_context": "the current context variables",
-}
-
 
 @HIDDEN_STATE.check(CallSite)
 def hidden_state(call, ctx):
-    if call.target in INTERPRETER_STATE:
+    operation = ctx.operations.at(call.node)
+    if operation is not None and operation.kind == "hidden_input":
         yield hit(
             call.node,
-            f"{call.target}() returns {INTERPRETER_STATE[call.target]}",
+            operation.detail,
             f"{call.function.name} depends on the context it is called in",
         )

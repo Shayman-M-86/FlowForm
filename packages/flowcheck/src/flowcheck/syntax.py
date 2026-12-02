@@ -29,9 +29,9 @@ def parameters(function) -> list[tuple[nodes.AssignName, nodes.NodeNG | None]]:
     """
     signature = function.args
     return [
-        *zip(signature.posonlyargs, signature.posonlyargs_annotations),
-        *zip(signature.args or [], signature.annotations),
-        *zip(signature.kwonlyargs, signature.kwonlyargs_annotations),
+        *zip(signature.posonlyargs, signature.posonlyargs_annotations, strict=True),
+        *zip(signature.args or [], signature.annotations, strict=True),
+        *zip(signature.kwonlyargs, signature.kwonlyargs_annotations, strict=True),
     ]
 
 

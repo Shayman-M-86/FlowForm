@@ -6,14 +6,14 @@ from app.api.guards.permissions.guard import require_permission
 from app.api.guards.permissions.permission_set import PERMISSIONS
 from app.features.surveys import service
 from app.features.surveys.schemas import SurveyRead
-from app.models.schema.types import PathDatabaseId
+from app.models.schema.types import PathProjectId, PathSurveyId
 
 
 @get(
     "/{survey_id:int}",
     opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
 )
-async def get_survey(project_id: PathDatabaseId, survey_id: PathDatabaseId) -> SurveyRead:
+async def get_survey(project_id: PathProjectId, survey_id: PathSurveyId) -> SurveyRead:
     return await service.get_survey(project_id, survey_id)
 
 

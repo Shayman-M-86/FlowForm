@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 class Call:
     """One modeled call site, with helpers for building results."""
 
-    e: "Execution"
+    e: Execution
     target: Value
     args: list[Value]
     kwargs: dict[str, Value]

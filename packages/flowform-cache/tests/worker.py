@@ -38,10 +38,7 @@ elif mode == "read":
     assert actual == (bytes.fromhex(expected) if expected is not None else None)
     print(json.dumps({"ok": True}))
 elif mode == "stress":
-    keys = [
-        (f"tenant/7/survey/{i}/key/3", hashlib.sha256(str(i).encode()).digest())
-        for i in range(32)
-    ]
+    keys = [(f"tenant/7/survey/{i}/key/3", hashlib.sha256(str(i).encode()).digest()) for i in range(32)]
     hits = writes = 0
     for i in range(10_000):
         name, value = keys[i % len(keys)]
@@ -51,9 +48,7 @@ elif mode == "stress":
         assert result is None or result == value
         hits += result is not None
     assert hits > 0
-    print(
-        json.dumps({"ok": True, "hits": hits, "writes": writes, "iterations": 10_000})
-    )
+    print(json.dumps({"ok": True, "hits": hits, "writes": writes, "iterations": 10_000}))
 elif mode == "fork":
     # This worker is single threaded before fork; the outer pytest process uses
     # exec-based children and a watchdog rather than forking its own test runtime.

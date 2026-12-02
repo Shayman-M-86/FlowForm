@@ -69,9 +69,7 @@ def exporters(sdk_enabled, monkeypatch):
     """Collect telemetry in memory, with fresh globals for each test."""
     spans, logs = InMemorySpanExporter(), InMemoryLogRecordExporter()
     reader = InMemoryMetricReader()
-    monkeypatch.setattr(
-        "app.integrations.observability.OTLPSpanExporter", lambda: spans
-    )
+    monkeypatch.setattr("app.integrations.observability.OTLPSpanExporter", lambda: spans)
     monkeypatch.setattr("app.integrations.observability.OTLPLogExporter", lambda: logs)
     monkeypatch.setattr("app.integrations.observability.OTLPMetricExporter", object)
     monkeypatch.setattr(
@@ -113,9 +111,7 @@ def test_telemetry_is_disabled_by_default(health_settings, monkeypatch):
 
 def test_method_only_request_names_and_parameterized_query_spans(traced_app, exporters):
     @get("/probe/{item:int}", opt={"exclude_from_auth": True})
-    async def probe(
-        item: int, core_session: NamedDependency[SkipValidation[AsyncSession]]
-    ) -> None:
+    async def probe(item: int, core_session: NamedDependency[SkipValidation[AsyncSession]]) -> None:
         await core_session.execute(text("SELECT :secret"), {"secret": SECRET_PARAMETER})
 
     traced_app.register(probe)
@@ -151,9 +147,7 @@ def test_method_only_request_names_and_parameterized_query_spans(traced_app, exp
 def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters):
     @get("/logged", opt={"exclude_from_auth": True})
     async def logged() -> None:
-        logging.getLogger("flowform.probe").info(
-            "Probe logged", extra={"resource_type": "survey"}
-        )
+        logging.getLogger("flowform.probe").info("Probe logged", extra={"resource_type": "survey"})
         logging.getLogger("sqlalchemy.engine").warning("Third-party warning")
         logging.getLogger("flowform.probe").debug("Below the level")
         audit_log.warning("Permission denied", extra={"resource_type": "survey"})
@@ -164,9 +158,7 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
         assert len(otel_handlers()) == 1
     assert not otel_handlers()  # removed on shutdown
 
-    [server] = [
-        s for s in exporters.spans.get_finished_spans() if s.kind is SpanKind.SERVER
-    ]
+    [server] = [s for s in exporters.spans.get_finished_spans() if s.kind is SpanKind.SERVER]
     records = {r.log_record.body: r for r in exporters.logs.get_finished_logs()}
     assert "Below the level" not in records
 
@@ -187,9 +179,7 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
     assert records["Third-party warning"].log_record.severity_text == "WARN"
 
 
-def test_basic_metrics_use_the_shared_resource_and_exclude_health(
-    traced_app, exporters
-):
+def test_basic_metrics_use_the_shared_resource_and_exclude_health(traced_app, exporters):
     @get("/metric-probe", opt={"exclude_from_auth": True})
     async def probe() -> None:
         pass
@@ -215,10 +205,7 @@ def test_basic_metrics_use_the_shared_resource_and_exclude_health(
             if metric.name in {"http.server.duration", "http.server.request.duration"}
         ]
         assert durations
-        assert all(
-            sum(point.count for point in metric.data.data_points) == 1
-            for metric in durations
-        )
+        assert all(sum(point.count for point in metric.data.data_points) == 1 for metric in durations)
 
 
 def test_unhandled_exceptions_are_exported_as_errors(traced_app, exporters):
@@ -230,20 +217,14 @@ def test_unhandled_exceptions_are_exported_as_errors(traced_app, exporters):
     with TestClient(traced_app, raise_server_exceptions=False) as client:
         assert client.get("/boom").status_code == 500
 
-    [error] = [
-        r.log_record
-        for r in exporters.logs.get_finished_logs()
-        if "Uncaught exception" in str(r.log_record.body)
-    ]
+    [error] = [r.log_record for r in exporters.logs.get_finished_logs() if "Uncaught exception" in str(r.log_record.body)]
     assert error.severity_text == "ERROR"
     assert error.attributes["exception.message"] == "boom"
     assert "RuntimeError: boom" in error.attributes["exception.stacktrace"]
 
 
 @pytest.mark.parametrize("service_name", ["flowform-api", "flowform-worker"])
-def test_configuration_comes_from_standard_environment_variables(
-    health_settings, exporters, monkeypatch, service_name
-):
+def test_configuration_comes_from_standard_environment_variables(health_settings, exporters, monkeypatch, service_name):
     monkeypatch.setenv("OTEL_SERVICE_NAME", service_name)
     monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment.name=test")
     monkeypatch.setenv("OTEL_TRACES_SAMPLER", "traceidratio")
@@ -262,17 +243,13 @@ def test_configuration_comes_from_standard_environment_variables(
         assert "TraceIdRatioBased{0.25}" in provider.sampler.get_description()
         # Sampling is tested above; this span always records to check SDK limits.
         provider.sampler = ALWAYS_ON
-        with provider.get_tracer(__name__).start_as_current_span(
-            "limited", attributes={"a": 1, "b": 2, "c": 3}
-        ):
+        with provider.get_tracer(__name__).start_as_current_span("limited", attributes={"a": 1, "b": 2, "c": 3}):
             pass
     [span] = exporters.spans.get_finished_spans()
     assert len(span.attributes) == 2
 
 
-def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(
-    traced_app, exporters
-):
+def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(traced_app, exporters):
     @get("/outbound", opt={"exclude_from_auth": True})
     async def outbound() -> None:
         # Nothing listens on port 1: the call fails fast without leaving the host.
@@ -292,16 +269,12 @@ def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(
     assert not LoggingInstrumentor().is_instrumented_by_opentelemetry
     spans = exporters.spans.get_finished_spans()
     [server] = [s for s in spans if s.kind is SpanKind.SERVER]
-    [call] = [
-        s for s in spans if s.kind is SpanKind.CLIENT and "http.url" in s.attributes
-    ]
+    [call] = [s for s in spans if s.kind is SpanKind.CLIENT and "http.url" in s.attributes]
     assert call.attributes["http.url"] == "http://127.0.0.1:1/.well-known/jwks.json"
     assert call.parent.span_id == server.context.span_id
 
 
-def test_authorization_span_records_only_low_cardinality_outcomes(
-    traced_app, exporters, monkeypatch
-):
+def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, exporters, monkeypatch):
     granted = Grant(
         sub="auth0|actor",
         user_id=41,
@@ -315,13 +288,9 @@ def test_authorization_span_records_only_low_cardinality_outcomes(
         return next(lookups)
 
     monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
-    guard = PermissionGuard(
-        SecretStr("test-only-permission-signing-key-32-bytes"), async_sessionmaker()
-    )
+    guard = PermissionGuard(SecretStr("test-only-permission-signing-key-32-bytes"), async_sessionmaker())
     # Duck-typed stand-ins for the Litestar handler and connection.
-    handler: Any = SimpleNamespace(
-        opt={"permission": "survey:view", "resource": "survey"}
-    )
+    handler: Any = SimpleNamespace(opt={"permission": "survey:view", "resource": "survey"})
 
     def connection() -> Any:
         return SimpleNamespace(

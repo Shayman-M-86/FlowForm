@@ -32,6 +32,7 @@ import sys
 from collections import deque
 from dataclasses import asdict, dataclass
 from functools import cached_property
+from itertools import pairwise
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -387,7 +388,7 @@ def path(index: Index, args) -> tuple[dict, list[str]]:
     except nx.NetworkXNoPath, nx.NodeNotFound:
         return {"source": source.to_dict(), "target": target.to_dict(), "path": None}, [f"No {args.relations} path from {source.id} to {target.id}"]
     steps, text = [], [f"{source.id} reaches {target.id} in {len(chain) - 1} steps"]
-    for first, second in zip(chain, chain[1:], strict=False):
+    for first, second in pairwise(chain):
         relation = min((data["relation"] for data in graph.get_edge_data(first, second).values()), key=lambda r: (r.file, r.line))
         steps.append(relation.to_dict())
         label = relation.detail if relation.relation == "calls" else relation.relation
@@ -516,9 +517,8 @@ def metrics(index: Index, args) -> tuple[dict, list[str]]:
 
     entity = index.resolve(args.target)
     table = hotspots.table(index.project, index.graphs)
-    unit, key = ("files", entity.file) if entity.kind == "module" else ("functions", entity.id)
-    if entity.kind == "class":
-        raise QueryError("metrics takes a function or a file; for a class, ask about its methods or its file")
+    unit = {"module": "files", "class": "classes"}.get(entity.kind, "functions")
+    key = entity.file if unit == "files" else entity.id
     row = table[unit][key]
     limits = table["limits"][unit]
     text = [f"{entity.id}  {entity.at}"]
@@ -605,6 +605,128 @@ def plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
+def operations_of(index: Index, args) -> tuple[dict, list[str]]:
+    entity = index.resolve(args.target)
+    model = index.project.facts.operations
+    names = sorted(name for name in index.within(entity) if name in model.by_function or name == entity.id)
+    if entity.kind == "module":
+        names = [entity.id, *names]
+    rows, text = [], []
+    wanted = set(args.kind.split(",")) if args.kind else None
+    for name in dict.fromkeys(names):
+        found = [item for item in model.of(name) if wanted is None or item.kind in wanted]
+        if not found:
+            continue
+        text.append(f"{name}")
+        for item in found:
+            rows.append(
+                {"function": name, "kind": item.kind, "resource": item.resource, "target": item.target, "line": item.line, "code": item.describe()}
+            )
+            text.append(f"  line {item.line:<4} {item.describe()[:110]}")
+    return {"target": entity.to_dict(), "operations": rows}, text or [f"No operations in {entity.id}"]
+
+
+def control_flow(index: Index, args) -> tuple[dict, list[str]]:
+    entity = index.resolve(args.target)
+    if entity.kind not in {"function", "method"}:
+        raise QueryError(f"cfg takes a function; {args.target!r} is a {entity.kind}")
+    graph = index.project.facts.cfg(index.node(entity))
+    ids = {node: f"n{number}" for number, node in enumerate(graph.graph)}
+    edges = [{"from": graph.label(a), "to": graph.label(b), "kinds": sorted(graph.graph.edges[a, b]["kinds"])} for a, b in graph.graph.edges]
+    data = {"target": entity.to_dict(), "nodes": [graph.label(node) for node in graph.graph], "edges": edges}
+    if args.mermaid:
+        text = ["flowchart TD"] + [f'  {ids[node]}["{graph.label(node).replace(chr(34), chr(39))}"]' for node in graph.graph]
+        text += [f"  {ids[a]} -->|{graph.kind(a, b)}| {ids[b]}" for a, b in graph.graph.edges]
+        return data, text
+    text = [f"Control flow of {entity.id} ({entity.at}): {len(graph.statements())} statements"]
+    for node in sorted(graph.graph, key=lambda n: (n != "ENTRY", n in ("EXIT", "RAISE"), getattr(n, "lineno", 0) or 0)):
+        successors = [f"{graph.label(target)} [{graph.kind(node, target)}]" for target in graph.graph.successors(node)]
+        if successors:
+            text.append(f"  {graph.label(node)}")
+            text += [f"    -> {item}" for item in successors]
+    return data, text
+
+
+def system_model(index: Index, args) -> tuple[dict, list[str]]:
+    model = index.project.facts.system
+    declared = model.declared
+    target = args.name or ""
+    if target in declared.identities:
+        identity = declared.identities[target]
+        uses = model.uses_of(target)
+        text = [f"{target}: {identity.entity} ({identity.classification}); allowed stores: {', '.join(identity.stores) or 'any'}"]
+        for label, items in uses.items():
+            text.append(f"  {label}: {', '.join(items) or '-'}")
+        return {
+            "identity": {"name": target, "entity": identity.entity, "classification": identity.classification, "stores": list(identity.stores)},
+            **uses,
+        }, text
+    tables = [table for table in model.tables.values() if table.name == target or table.model.endswith(f".{target}")]
+    if tables:
+        table = tables[0]
+        users = {
+            key: sorted(effect for effect in model.effects(endpoint) if effect.endswith(f":{table.name}"))
+            for key, endpoint in model.endpoints.items()
+        }
+        users = {key: effects for key, effects in users.items() if effects}
+        text = [f"{table.store}.{table.name} ({table.model})"]
+        text += [f"  {column.name}: {column.identity or '-'}" for column in table.columns]
+        text.append(f"  used by: {'; '.join(f'{key} ({", ".join(effects)})' for key, effects in users.items()) or '-'}")
+        return {
+            "table": {"name": table.name, "model": table.model, "store": table.store, "columns": [vars(c) for c in table.columns]},
+            "used_by": users,
+        }, text
+    endpoints = [endpoint for key, endpoint in model.endpoints.items() if target and target.lower() in key.lower()]
+    if target and len(endpoints) == 1:
+        endpoint = endpoints[0]
+        contract = declared.contracts.get(endpoint.key)
+        established = model.established(endpoint)
+        effects = model.effects(endpoint)
+        data = {
+            "endpoint": endpoint.key,
+            "handler": endpoint.handler,
+            "runs_first": list(endpoint.entries),
+            "consumes": [vars(item) for item in endpoint.parameters],
+            "effects": sorted(effects),
+            "exposes": [{"path": path, "identity": item.identity, "schema": schema} for path, item, schema in model.exposure(endpoint)],
+            "established": established,
+            "contract": vars(contract) if contract else None,
+        }
+        text = [endpoint.key, f"  handler: {endpoint.handler}", f"  runs first: {', '.join(endpoint.entries) or '-'}"]
+        text.append(f"  consumes: {', '.join(f'{item.name} ({item.identity or "-"})' for item in endpoint.parameters) or '-'}")
+        text.append(f"  effects: {', '.join(sorted(effects)) or '-'}")
+        text.append(f"  exposes: {', '.join(f'{path} ({item.identity or "-"})' for path, item, _ in model.exposure(endpoint)) or '-'}")
+        text.append(f"  established: {'; '.join(f'{name}: {how}' for name, how in established.items()) or '-'}")
+        if contract:
+            text.append(
+                f"  contract: requires {', '.join(contract.requires) or '-'}; effects {', '.join(contract.effects) or '-'}; produces {', '.join(contract.produces) or '-'}"
+            )
+        else:
+            text.append("  contract: none (FF-R3-013)")
+        return data, text
+    if target:
+        raise QueryError(f"{target!r} is no identity, table or single endpoint; try `flowcheck query system` for the overview")
+    text = ["Endpoints"] + [
+        f"  {key:<56} {'contract' if key in declared.contracts else 'NO CONTRACT'}  effects: {', '.join(sorted(model.effects(e))) or '-'}"
+        for key, e in model.endpoints.items()
+    ]
+    stores: dict[str, list[str]] = {}
+    for table in model.tables.values():
+        stores.setdefault(table.store, []).append(table.name)
+    text += ["", "Stores"] + [f"  {store}: {', '.join(sorted(names))}" for store, names in sorted(stores.items())]
+    text += ["", "Identities"] + [f"  {name:<18} {identity.entity} ({identity.classification})" for name, identity in declared.identities.items()]
+    text += ["", "Guarantees"] + [
+        f"  {name:<14} {guarantee.lifetime:<11} by {', '.join(guarantee.established_by) or '-'}" for name, guarantee in declared.guarantees.items()
+    ]
+    data = {
+        "endpoints": {key: {"contract": key in declared.contracts, "effects": sorted(model.effects(e))} for key, e in model.endpoints.items()},
+        "stores": stores,
+        "identities": list(declared.identities),
+        "guarantees": list(declared.guarantees),
+    }
+    return data, text
+
+
 def more(total: int, limit: int, indent: str = "") -> list[str]:
     return [f"{indent}... {total - limit} more (raise --limit)"] if total > limit else []
 
@@ -667,6 +789,21 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "help": "every value from outside a function that its result depends on",
         "examples": ["inputs get_grant"],
     },
+    "operations": {
+        "run": operations_of,
+        "help": "what each call and meaningful statement does: read, write, validation, acquire, release, dispatch, ...",
+        "examples": ["operations PermissionGuard.__call__", "operations app/api/errors.py --kind write,acquire,release"],
+    },
+    "cfg": {
+        "run": control_flow,
+        "help": "a function's control-flow graph: every path, including the ones exceptions take",
+        "examples": ["cfg check_databases", "cfg PermissionGuard.__call__ --mermaid"],
+    },
+    "system": {
+        "run": system_model,
+        "help": "the system model: endpoints, contracts, stores, identities; or one identity's, table's or endpoint's lifecycle",
+        "examples": ["system", "system SurveyId", "system surveys", 'system "GET /projects"'],
+    },
     "behaviour": {
         "run": behaviours,
         "help": "the behaviours (routes, lifespans, failure handling), or what one runs",
@@ -674,8 +811,8 @@ QUESTIONS: dict[str, dict[str, Any]] = {
     },
     "metrics": {
         "run": metrics,
-        "help": "a function's or file's measurements against their limits, with explanations and dimensions",
-        "examples": ["metrics get_grant", "metrics app/core/container.py"],
+        "help": "a function's, class's or file's measurements against their limits, with explanations (and dimensions, for a function)",
+        "examples": ["metrics get_grant", "metrics InstantiationCoordinator", "metrics app/core/container.py"],
     },
     "findings": {
         "run": findings,
@@ -719,6 +856,13 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("location", metavar="FILE:LINE")
         elif name == "behaviour":
             sub.add_argument("name", nargs="?", metavar="NAME", help="part of a behaviour's name (omit to list them)")
+        elif name == "system":
+            sub.add_argument(
+                "name",
+                nargs="?",
+                metavar="NAME",
+                help="an identity (SurveyId), a table or model (surveys), or part of an endpoint (omit for the overview)",
+            )
         else:
             sub.add_argument("target", metavar="TARGET")
         if name in {"callers", "callees", "graph", "path"}:
@@ -732,6 +876,14 @@ def parser() -> argparse.ArgumentParser:
             )
             sub.add_argument("--mermaid", action="store_true", help="print a Mermaid flowchart")
             sub.add_argument("--include-inner", action="store_true", help="also start from everything defined inside the target")
+        if name == "operations":
+            sub.add_argument(
+                "--kind",
+                default="",
+                help="only these kinds, comma-separated (read, write, validation, delegation, acquire, release, global_state, dispatch, hidden_input, conversion, compute, call)",
+            )
+        if name == "cfg":
+            sub.add_argument("--mermaid", action="store_true", help="print a Mermaid flowchart")
         if name == "findings":
             sub.add_argument("--rule", default="", help="only rules whose id starts with this (FF-R8, FF-C-004)")
     return top

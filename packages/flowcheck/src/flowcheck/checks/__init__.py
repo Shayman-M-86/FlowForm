@@ -7,6 +7,7 @@ Importing this package registers all rules. To add a rule, declare it with
 
 from flowcheck.checks import (  # noqa: F401
     declared,
+    modernisation,
     r1_abstraction,
     r2_lifecycle,
     r3_boundaries,
@@ -20,4 +21,5 @@ from flowcheck.checks import (  # noqa: F401
     r8_unnecessary,
     representation,
     structure_rules,
+    system_rules,
 )

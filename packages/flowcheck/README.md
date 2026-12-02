@@ -25,6 +25,8 @@ uv run --group flowcheck flowcheck complexity            # a score per behaviour
 uv run --group flowcheck flowcheck hotspots              # every measurement side by side; spots high in many at once
 uv run --group flowcheck flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
 uv run --group flowcheck flowcheck query -h               # questions about the code: where, who calls, how connected
+uv run --group flowcheck flowcheck suggest               # improvements worth considering (never failures)
+uv run --group flowcheck flowcheck suggest --category modernisation --confidence high
 uv run --group flowcheck flowcheck architecture          # declared rules and what they match
 uv run --group flowcheck flowcheck contracts             # reviewed security models
 uv run --group flowcheck flowcheck rules                 # the rule registry as a table
@@ -116,6 +118,14 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-C-008` | — | A nested function reads 3 or more of its definer's locals without receiving them, and is handed out of its definer (returned, passed or stored) to run later | all of `app/` | Warning |
 | `FF-C-009` | — | A lambda containing a decision (conditional, comparison, boolean operator or comprehension) passed as an argument to an object being constructed | all of `app/` | Warning |
 | `FF-C-010` | — | A function with 3 or more distinct roles: constructing objects, installing process-wide state, defining behaviour that runs later, owning a resource lifecycle | all of `app/` | Warning |
+| `FF-C-011` | — | A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, length (3 by default) | all of `app/` | Warning |
+| `FF-C-012` | — | A class at or over its limit in one or more of inheritance depth, class coupling (distinct classes it refers to), methods and length, but fewer than make it a hotspot (FF-C-011 reports those) | all of `app/` | Warning |
+| `FF-M-001` | — | A module imports `annotations` from `__future__`, which Python 3.14 makes unnecessary: annotations are evaluated lazily by default (PEP 649, PEP 749) | all of `app/` | Warning |
+| `FF-M-101` | — | An if/elif chain of three or more mutually exclusive branches that each compare the same subject: against literals or constants (value patterns) or with isinstance (class patterns) | all of `app/` | Suggestion |
+| `FF-M-102` | — | A dataclass without `slots=True`, without `frozen=True` although no code assigns its fields after construction, or with five or more fields and no `kw_only=True` | all of `app/` | Suggestion |
+| `FF-M-103` | — | `asyncio.gather` (consider `asyncio.TaskGroup`) or `asyncio.wait_for` (consider `async with asyncio.timeout(...)`) | all of `app/` | Suggestion |
+| `FF-M-104` | — | A loop over `range(0, len(items), size)` slicing `items[start:start + size]` | all of `app/` | Suggestion |
+| `FF-M-105` | — | A method (not a staticmethod) annotated as returning its own class by name | all of `app/` | Suggestion |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
 | `FF-R1-002` | R1 | A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
@@ -124,6 +134,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R2-004` | R2 | A cached provider retains an execution-scoped resource in its returned object graph | all of `app/` | Error |
 | `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | all of `app/` | Error |
 | `FF-R2-006` | R2 | A `finally` block releases two or more resources in sequence (shutdown, close, uninstrument, dispose, ...): if one release raises, the rest never run | all of `app/` | Warning |
+| `FF-R2-007` | R2 | A resource acquired into a local name (an HTTP client, a session, a connection, an opened file) and released in the same function, where some path out of the function, normal or exceptional, skips every release (control-flow graph) | all of `app/` | Warning |
 | `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms | all of `app/` | Error |
 | `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not `app/features/*/routes.py` | Error |
 | `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | all of `app/` | Error |
@@ -135,6 +146,11 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R3-009` | R3 | A routes module defines a top-level function that is not a route handler | `app/features/*/routes.py` | Error |
 | `FF-R3-010` | R3 | A feature's routes module is imported by anything but the API router registry | all of `app/` | Error |
 | `FF-R3-011` | R3 | A feature's schemas are imported from outside that feature | all of `app/` | Error |
+| `FF-R3-012` | R3 | A file under app/ that matches none of the role patterns in architecture.toml, so no architectural rule can say where it belongs | all of `app/` | Warning |
+| `FF-R3-013` | R3 | A mounted endpoint with no operation contract in system.toml, or a contract naming no mounted endpoint | all of `app/` | Warning |
+| `FF-R3-014` | R3 | An endpoint whose handler (and everything it runs) reads or writes tables its contract does not declare, or does not perform an effect its contract declares | all of `app/` | Warning |
+| `FF-R3-015` | R3 | A call passes a value with one declared identity (from its parameter or field annotation) to a parameter or field declared with another: a survey id where a project id is expected | all of `app/` | Error |
+| `FF-R3-016` | R3 | An ORM column holds an identity that system.toml does not allow in that model's store (a person's id in the response database) | all of `app/` | Error |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | all of `app/` | Warning |
 | `FF-R4-002` | R4 | A function reads an input from interpreter or thread state (the active exception, the current frame, thread-locals, a copied context) instead of receiving it | all of `app/` | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |
@@ -144,10 +160,14 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | all of `app/` | Warning |
 | `FF-R5-007` | R5 | A failure callback compares its own status for an exception with an HTTP status, and Z3 finds an exception for which that status differs from the one Litestar responds with | all of `app/` | Warning |
 | `FF-R5-008` | R5 | The exception logging hook leaves an exception whose response is a server error (5xx) unlogged, or logs one whose response is a client error at warning level or above, proven with Z3 over every modelled exception | all of `app/` | Warning |
+| `FF-R5-009` | R5 | An endpoint whose contract requires a guarantee that nothing establishes before its work: no entry point running before the handler establishes it, and no call in the handler that every path passes does | all of `app/` | Error |
+| `FF-R5-010` | R5 | An endpoint's response schema (nested schemas included) has a field whose identity is declared secret, or whose name is declared sensitive | all of `app/` | Error |
+| `FF-R5-011` | R5 | An operation requires a guarantee that no operation declares it establishes and no existing function establishes (including a declared establisher that no longer exists) | all of `app/` | Warning |
 | `FF-R6-001` | R6 | Equivalent repository retrieval repeats while its earlier result remains available, including across calls | all of `app/` | Warning |
 | `FF-R6-002` | R6 | Two callbacks Litestar runs for the same raised exception (exception handler, problem-details map, exception logging hook) each pass the exception to the same app function | all of `app/` | Warning |
 | `FF-R6-003` | R6 | A function calls the same side-effect-free app function twice with arguments built from the same values, on paths that both run | all of `app/` | Warning |
 | `FF-R6-004` | R6 | Two functions, or the derivations of a result inside them, have the same value-provenance graph up to local names (Weisfeiler-Lehman hash; at least 12 points for a function, 10 for a slice) | all of `app/` | Warning |
+| `FF-R6-005` | R6 | A condition tested again where every path to it has already tested the same condition, and nothing on any path in between assigns or mutates what it reads (control-flow graph) | all of `app/` | Warning |
 | `FF-R7-001` | R7 | A locally constructed Pydantic model is dumped to a dictionary and fed into another model | all of `app/` | Warning |
 | `FF-R7-002` | R7 | Equality saturation over a function's side-effect-free expressions finds an equivalent form at least 2 operations cheaper than the one written (tuple built to be indexed, double negation, identical branches, literal decisions, pure one-line helpers) | all of `app/` | Warning |
 | `FF-R8-001` | R8 | A function no entry point (mounted route, guard, middleware, lifespan, app factory or tool entry module) can reach | all of `app/` | Warning |
@@ -399,6 +419,14 @@ on, length) and each file (complexity,
 summed structure, functions, imports, consumers, external packages, import
 distance, cross-domain imports, length). Each has a fixed limit: a value at or
 over it is marked `!`, within 75% `~`, and `load` sums value/limit for ranking.
+Visual Studio's code metrics are measured too ([codemetrics.py](src/flowcheck/codemetrics.py)):
+each function's maintainability index (0-100 from Halstead volume, cyclomatic
+complexity and lines, measured by Radon; lower is worse, and like Visual
+Studio, 20 is the limit), and for each class its depth of inheritance, its
+coupling (distinct classes it refers to, builtins and typing constructs
+excluded), its methods and its length. Classes over their limits are reported
+by FF-C-011 (in three or more categories) and FF-C-012.
+
 Behaviours are graded too (each route, lifespan and the handling of a raised
 exception; startup is the composition root, covered by `create_app`'s row):
 functions run, files, cognitive complexity, conditions, framework mechanisms,
@@ -429,6 +457,93 @@ functions = { cognitive = 12, lines = 60 }
 files = { lines = 400 }
 ```
 
+### The system model: endpoints, data, stores and contracts
+
+[system.py](src/flowcheck/system.py) sees the application as data moving
+between components. From the code it extracts every mounted endpoint (handler,
+the middleware and guards that run first, parameters, response schema), every
+ORM table and the store it belongs to (by declarative base), each endpoint's
+database reads and writes (through the operation model, attributed to the
+tables the reading or writing function names) and the fields each response
+sends, nested schemas included. Identities are resolved through annotations and
+aliases: `PathSurveyId` and `Mapped[SurveyId | None]` are both the survey
+identity.
+
+[system.toml](src/flowcheck/system.toml) declares what code cannot say: which
+base is which store; what each id type identifies, which stores may hold it,
+and whether it is personal or secret; sensitive field names; named guarantees
+(authenticated, authorized, ...) with the functions that establish them and
+their lifetime; and one operation contract per endpoint (`requires`,
+`establishes`, `effects`, `produces`). Unknown guarantees, identities or
+lifetimes are configuration errors.
+
+Rules hold the code to it: an endpoint without a contract, or a contract
+without an endpoint (FF-R3-013); effects differing from the contract
+(FF-R3-014); one identity passed where another is expected, including str
+identities type checkers cannot tell apart (FF-R3-015); an identity stored
+where it may not be, such as a person's id in the response database
+(FF-R3-016); a required guarantee not established before the work, with the
+causal path endpoint -> handler -> effects (FF-R5-009); a secret or sensitive
+field in a response (FF-R5-010); and a requirement nothing in the system can
+establish (FF-R5-011). `flowcheck query system` shows the model;
+`flowcheck query system SurveyId`, a table or an endpoint shows one item's
+lifecycle: who consumes, produces, stores and exposes it.
+
+### Modernisation and suggestions
+
+Mandatory modernisation for Python 3.14 is Ruff's: `pyproject.toml` selects
+every pyupgrade rule (builtin generics, `X | None`, PEP 695 type parameters,
+`super()`, `datetime.UTC`, `StrEnum`, f-strings, ...), naive-UTC datetime calls,
+explicit `strict=` on `zip`/`batched`/`map`, exception chaining, and the
+simplifications with one established form (`enumerate`, `pairwise`,
+`removeprefix`, literals, no `else` after `return`, ...). FlowCheck does not
+duplicate them.
+
+FlowCheck's modernisation rules (`FF-M`) cover what Ruff's catalogue does not,
+checked against Ruff 0.17 with every rule and preview enabled. One is a
+warning: an obsolete `from __future__ import annotations` (FF-M-001; Python
+3.14 defers annotations itself, and the ORM models were verified to map without
+it). The others are *suggestions*: alternatives worth considering, whose fit
+depends on intent: an if/elif chain on one subject as `match` (FF-M-101),
+dataclass `slots`/`frozen`/`kw_only` (FF-M-102; frozen only when no code assigns
+the fields after construction), `TaskGroup` and `asyncio.timeout` (FF-M-103),
+`itertools.batched` (FF-M-104) and `Self` (FF-M-105).
+
+A rule with severity `suggestion` is never a finding: `check` and `diff` leave
+it out and it never fails a run. `flowcheck suggest` lists suggestions,
+filtered by `--category` (modernisation, complexity, ...) and `--confidence`
+(high, medium, low: how sure FlowCheck is that the alternative fits, separate
+from how sure it is of the pattern). `flowcheck diff --suggestions` lists the
+suggestions a change introduces.
+
+### Operations and control flow
+
+Two shared facts let rules ask what code *does* and in what order, instead of
+matching syntax (`ctx.operations`, `ctx.cfg(function)`).
+
+**The operation model** ([operations.py](src/flowcheck/operations.py)), like
+Roslyn's `IOperation`, classifies every call site, and the statements that mean
+something on their own, once: `read` and `write` (of the database or an
+external service), `validation` (`model_validate`, `if ...: raise`, `assert`),
+`delegation` (a call that is all its function does), `acquire` and `release`
+(HTTP clients, sessions, connections, files; every `with` item), `global_state`,
+`dispatch` (`isinstance`, `type(x)` used to choose), `hidden_input`
+(`sys.exception()` and other interpreter state), `conversion`, `compute` (a pure
+app function) and `call`. R4-002 and the R6/R9 read rules use it instead of
+their own lists. `flowcheck query operations TARGET` lists it.
+
+**Control-flow graphs** ([cfg.py](src/flowcheck/cfg.py)) have one node per
+statement plus `ENTRY`, `EXIT` and `RAISE`. Edges carry every way control passes
+along them (`next`, `true`/`false`, `loop`/`back`/`done`, `break`, `continue`,
+`return`, `case`, `enter`, `exception`, `raise`, `reraise`). Statements that
+call, await or subscript may raise to the innermost handler, through `finally`
+or out of the function; returns pass through `finally`. Rules ask for a path
+that escapes some statements, whether one statement dominates another, and what
+lies between two statements. FF-R2-007 uses them to find a resource that some
+path (an exception or an early return) leaves without releasing; FF-R6-005 to
+find a condition tested again where every path has already decided it.
+`flowcheck query cfg FUNCTION` prints the graph (`--mermaid` for a diagram).
+
 ### Asking about the code: `flowcheck query`
 
 [query.py](src/flowcheck/query.py) answers precise questions for people and
@@ -449,6 +564,9 @@ gives the same answer as data.
 | `flow FILE:LINE` | value provenance at a line |
 | `inputs FUNCTION` | the values from outside a function its result depends on |
 | `behaviour [NAME]` | routes, lifespans and failure handling, or everything one runs (with the failure model's decisions and wiring) |
+| `operations TARGET` | what each call and meaningful statement does, with lines (`--kind`) |
+| `cfg FUNCTION` | the control-flow graph, exceptional paths included (`--mermaid`) |
+| `system [NAME]` | the system model, or one identity's, table's or endpoint's lifecycle |
 | `metrics TARGET` | hotspot measurements against limits with explanations, complexity dimensions, the most concentrated region |
 | `findings TARGET` | findings inside a function, class or file (`--rule` prefix) |
 | `constraints FILE` | the declared architecture rules that apply to a file |
@@ -656,7 +774,7 @@ and import graphs and value provenance (`ctx.graph`), side-effect analysis
 | Declared architecture | [architecture.toml](src/flowcheck/architecture.toml), [constraints.py](src/flowcheck/constraints.py) | File roles and structural rules as data; the constraint primitives that evaluate them |
 | Engine | [engine.py](src/flowcheck/engine.py), [sites.py](src/flowcheck/sites.py) | Visiting subjects, path scoping, building diagnostics, rule interactions |
 | Vocabulary | [architecture.py](src/flowcheck/architecture.py), [vocabulary.py](src/flowcheck/vocabulary.py) | FlowForm layers, conventions and symbols, and the path pattern language; library symbol catalogs |
-| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [flows.py](src/flowcheck/flows.py), [failures.py](src/flowcheck/failures.py), [failure_model.py](src/flowcheck/failure_model.py), [symbolic.py](src/flowcheck/symbolic.py), [effects.py](src/flowcheck/effects.py), [contribution.py](src/flowcheck/contribution.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, value provenance, the request-failure pipeline, side-effect analysis and abstraction contribution |
+| Facts | [project.py](src/flowcheck/project.py), [parameters.py](src/flowcheck/parameters.py), [syntax.py](src/flowcheck/syntax.py), [typeserver.py](src/flowcheck/typeserver.py), [graphs.py](src/flowcheck/graphs.py), [flows.py](src/flowcheck/flows.py), [operations.py](src/flowcheck/operations.py), [cfg.py](src/flowcheck/cfg.py), [system.py](src/flowcheck/system.py), [system.toml](src/flowcheck/system.toml), [failures.py](src/flowcheck/failures.py), [failure_model.py](src/flowcheck/failure_model.py), [symbolic.py](src/flowcheck/symbolic.py), [effects.py](src/flowcheck/effects.py), [contribution.py](src/flowcheck/contribution.py) | Astroid/Grimp project model, shared syntax helpers, inferred types from a private Pyrefly type server, NetworkX call and import graphs, value provenance, the request-failure pipeline, side-effect analysis and abstraction contribution |
 | Semantic model | [semantic/](src/flowcheck/semantic/) | Interpreter, call models, FlowForm composition, security contracts |
 | Policy and output | [policy.py](src/flowcheck/policy.py), [providers.py](src/flowcheck/providers.py), [settings.py](src/flowcheck/settings.py), [cli.py](src/flowcheck/cli.py), [git.py](src/flowcheck/git.py) | Suppressions and per-folder configuration, provider allowlist and runners, metrics, diff |
 | Measurement and views | [locality.py](src/flowcheck/locality.py), [files.py](src/flowcheck/files.py), [behaviour.py](src/flowcheck/behaviour.py), [structure.py](src/flowcheck/structure.py), [hotspots.py](src/flowcheck/hotspots.py), [dimensions.py](src/flowcheck/dimensions.py), [egraph.py](src/flowcheck/egraph.py), [similarity.py](src/flowcheck/similarity.py), [visual.py](src/flowcheck/visual.py), [visual.html](src/flowcheck/visual.html) | Import locality, per-file metrics, behaviour and structural complexity, hotspots; the interactive diagram |

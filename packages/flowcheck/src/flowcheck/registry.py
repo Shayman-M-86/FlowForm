@@ -25,7 +25,12 @@ from typing import Any, Literal
 
 from astroid import nodes
 
-Severity = Literal["error", "warning"]
+# A suggestion is never a failure: `flowcheck suggest` lists it, `check` and
+# `diff` leave it out (see analyse_all in cli.py).
+Severity = Literal["error", "warning", "suggestion"]
+# Categories by rule-id letter: R (root causes), S (suppressions), C
+# (complexity), M (modernisation).
+CATEGORIES = {"R": "root-cause", "S": "suppression", "C": "complexity", "M": "modernisation"}
 Kind = Literal["analysis", "policy", "provider"]
 
 # Supplementary counts in check/diff output, keyed by the root causes they sum.
@@ -54,6 +59,7 @@ class Hit:
     message: str | None = None
     suggestion: str | None = None
     severity: Severity | None = None
+    confidence: str | None = None  # high, medium or low, for a suggestion
     location: Any = None  # Location or semantic Source (path, line, symbol)
     symbol: str | None = None
     anchor: str | None = None
@@ -65,7 +71,7 @@ def hit(node, *evidence: str, **overrides) -> Hit:
 
 @dataclass(frozen=True)
 class Check:
-    rule: "Rule"
+    rule: Rule
     subject: Any  # a site class from flowcheck.sites, or a semantic EventKind
     function: Callable[..., Iterable[Hit]]
     # A fallback check covers sites the semantic model cannot reach; where a
@@ -96,6 +102,11 @@ class Rule:
             return function
 
         return register
+
+    @property
+    def category(self) -> str:
+        letter = self.id.split("-")[1][:1] if self.id.startswith("FF-") else ""
+        return CATEGORIES.get(letter, "provider")
 
     def confidence_for(self, severity: str) -> str:
         return self.confidence or ("confirmed" if severity == "error" else "suspected")

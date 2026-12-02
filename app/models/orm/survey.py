@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -19,13 +17,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.orm.base import CoreBase, TimestampMixin
 from app.models.schema.enums import SurveyVersionStatus, SurveyVisibility
 from app.models.schema.types import (
-    DatabaseId,
     DocumentRevision,
+    ProjectId,
+    ResponseStoreId,
     Slug,
     SurveyContent,
+    SurveyId,
     SurveyTitle,
+    SurveyVersionId,
     SurveyVersionNumber,
     Timestamp,
+    UserId,
 )
 
 if TYPE_CHECKING:
@@ -37,15 +39,15 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
 
     __tablename__ = "surveys"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    id: Mapped[SurveyId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[SurveyTitle] = mapped_column(Text, nullable=False)
     visibility: Mapped[SurveyVisibility] = mapped_column(Text, default="private", nullable=False)
     public_slug: Mapped[Slug | None] = mapped_column(Text, unique=True, nullable=True, default=None)
     # TODO: add the response_stores foreign keys once that table is mapped.
-    default_response_store_id: Mapped[DatabaseId | None] = mapped_column(BigInteger, nullable=True, default=None)
-    published_version_id: Mapped[DatabaseId | None] = mapped_column(BigInteger, nullable=True, default=None)
-    created_by_user_id: Mapped[DatabaseId | None] = mapped_column(
+    default_response_store_id: Mapped[ResponseStoreId | None] = mapped_column(BigInteger, nullable=True, default=None)
+    published_version_id: Mapped[SurveyVersionId | None] = mapped_column(BigInteger, nullable=True, default=None)
+    created_by_user_id: Mapped[UserId | None] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
@@ -94,15 +96,15 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
 
     __tablename__ = "survey_versions"
 
-    id: Mapped[DatabaseId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("surveys.id", ondelete="CASCADE"), nullable=False)
+    id: Mapped[SurveyVersionId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
+    survey_id: Mapped[SurveyId] = mapped_column(BigInteger, ForeignKey("surveys.id", ondelete="CASCADE"), nullable=False)
     version_number: Mapped[SurveyVersionNumber] = mapped_column(Integer, nullable=False)
     status: Mapped[SurveyVersionStatus] = mapped_column(Text, default="draft", nullable=False)
     revision: Mapped[DocumentRevision] = mapped_column(Integer, nullable=False, default=0)
     # JSONB on PostgreSQL, JSON elsewhere.
     content: Mapped[SurveyContent | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=None)
     published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    created_by_user_id: Mapped[DatabaseId | None] = mapped_column(
+    created_by_user_id: Mapped[UserId | None] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,

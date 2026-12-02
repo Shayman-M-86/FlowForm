@@ -21,6 +21,15 @@ Functions
                   parameters, the globals, fields and classes it reads, and the
                   app functions whose results it uses (flows.inputs)
     lines         length
+    maintainability  Visual Studio's maintainability index, 0-100 (Halstead
+                  volume, cyclomatic complexity and lines; codemetrics.py);
+                  lower is worse, so at or below its limit is over
+
+Classes
+    depth         levels of inheritance above it
+    coupling      distinct classes it refers to (Visual Studio's class coupling)
+    methods       methods defined in it
+    lines         length
 
 Files
     complexity    cognitive complexity of the whole file
@@ -75,7 +84,7 @@ from typing import Any
 
 import networkx as nx
 
-from flowcheck import behaviour, explain, failure_model, files, structure
+from flowcheck import behaviour, codemetrics, explain, failure_model, files, structure
 from flowcheck.failure_model import Model
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
@@ -93,6 +102,7 @@ LIMITS: dict[str, dict[str, float]] = {
         "fan_in": 8,
         "inputs": 16,
         "lines": 50,
+        "maintainability": 20,
     },
     "files": {
         "complexity": 20,
@@ -105,17 +115,29 @@ LIMITS: dict[str, dict[str, float]] = {
         "cross_domain": 5,
         "lines": 300,
     },
+    "classes": {
+        "depth": 5,
+        "coupling": 20,
+        "methods": 20,
+        "lines": 300,
+    },
     "behaviours": {
+        # Every guarded route runs the authentication middleware, the
+        # permission guard and its handler (3 mechanisms) across routes,
+        # service, guard and middleware (4 files): files and mechanisms sit one
+        # above that baseline, so only routes that add to it are flagged.
         "functions": 8,
-        "files": 4,
+        "files": 5,
         "cognitive": 15,
         "conditions": 8,
-        "mechanisms": 3,
+        "mechanisms": 4,
         "decisions": 3,
         "setup": 4,
     },
 }
 CATEGORIES = 3
+# Measurements where a lower value is worse: at or below the limit is over.
+LOWER_IS_WORSE = frozenset({"maintainability"})
 NEAR = 0.75
 
 
@@ -132,9 +154,14 @@ def settings(project) -> tuple[dict[str, dict[str, float]], int]:
 
 
 def grade(values: dict[str, float], limits: dict[str, float]) -> dict[str, Any]:
-    over = [name for name, limit in limits.items() if values[name] >= limit]
-    near = [name for name, limit in limits.items() if name not in over and values[name] >= NEAR * limit]
-    load = round(sum(values[name] / limit for name, limit in limits.items()), 2)
+    def share(name, limit):
+        """How far towards its limit a value is: 1.0 at the limit."""
+        value = values[name]
+        return limit / max(value, 1) if name in LOWER_IS_WORSE else value / limit
+
+    over = [name for name, limit in limits.items() if share(name, limit) >= 1]
+    near = [name for name, limit in limits.items() if name not in over and share(name, limit) >= NEAR]
+    load = round(sum(share(name, limit) for name, limit in limits.items()), 2)
     return {"over": over, "near": near, "load": load}
 
 
@@ -161,6 +188,7 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
             "fan_in": graph.in_degree(name),
             "inputs": len(flows.inputs(name)),
             "lines": (function.tolineno or 0) - (function.fromlineno or 0) + 1,
+            "maintainability": codemetrics.maintainability(project, function).index,
         }
     return metrics
 
@@ -269,6 +297,10 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
             path: graded(values, "files", lambda metric, path=path: explain.file(project, graphs, path, metric, functions))
             for path, values in file_values.items()
         },
+        "classes": {
+            name: graded(values, "classes", lambda metric, name=name: explain.cls(project, name, metric))
+            for name, values in codemetrics.class_metrics(project).items()
+        },
         "behaviours": {name: {**row, **grade(row["metrics"], limits["behaviours"])} for name, row in behaviours.items()},
     }
 
@@ -325,6 +357,15 @@ def report(project, findings) -> dict[str, Any]:
                 "hotspot": len(row["over"]) >= graded["categories"],
             }
             for name, row in graded["behaviours"].items()
+        ),
+        "classes": rank(
+            {
+                "name": name,
+                "path": project.paths[project.classes[name].root().name],
+                **row,
+                "hotspot": len(row["over"]) >= graded["categories"],
+            }
+            for name, row in graded["classes"].items()
         ),
         "files": rank(
             {

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from astroid import nodes
 
-from flowcheck import architecture as a
+from flowcheck import operations
 from flowcheck.checks.support import event_hit
 from flowcheck.registry import hit, rule
 from flowcheck.semantic.model import EventKind
@@ -54,9 +54,8 @@ class StraightLine:
     sequences: list[list[nodes.Call]] = field(default_factory=list)
 
 
-def is_read(project, call) -> bool:
-    name = getattr(call.func, "attrname", "") or project.resolve(call.func).split(".")[-1]
-    return project.operation(call) == "database" and (name in a.STRUCTURAL_READ_NAMES or name.startswith(a.READ_PREFIXES))
+def is_read(model: operations.Operations, call) -> bool:
+    return operations.is_database_read(model.at(call))
 
 
 def simple_read(call) -> bool:
@@ -85,7 +84,7 @@ def missing_result_guard(statement, read_results) -> bool:
     )
 
 
-def scan(project, function) -> StraightLine:
+def scan(model: operations.Operations, function) -> StraightLine:
     found = StraightLine()
 
     def block(statements):
@@ -103,7 +102,7 @@ def scan(project, function) -> StraightLine:
                 finish_sequence()
                 continue
             call = body_call(statement)
-            if call is not None and is_read(project, call) and simple_read(call):
+            if call is not None and is_read(model, call) and simple_read(call):
                 key = call.as_string()
                 arguments = {item.name for item in call.nodes_of_class(nodes.Name)}
                 assigned = {target.name for target in getattr(statement, "targets", ()) if isinstance(target, nodes.AssignName)}
@@ -144,7 +143,7 @@ def scan(project, function) -> StraightLine:
 
 
 def straight_line(ctx, function: FunctionSite) -> StraightLine:
-    return ctx.memo(("straight_line", function.name), lambda: scan(ctx.project, function.node))
+    return ctx.memo(("straight_line", function.name), lambda: scan(ctx.operations, function.node))
 
 
 @REPEATED_READ.check(FunctionSite, fallback=True)

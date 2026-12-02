@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import uuid
 from typing import TYPE_CHECKING
 
@@ -20,7 +18,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.orm.base import CoreBase
 from app.models.schema.enums import SurveyLinkAssignmentSource, SurveyLinkType
 from app.models.schema.types import (
-    DatabaseId,
+    ProjectId,
+    SurveyId,
     SurveyLinkName,
     SurveyLinkToken,
     Timestamp,
@@ -43,8 +42,8 @@ class SurveyLink(CoreBase, kw_only=True):
     __tablename__ = "survey_links"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
-    project_id: Mapped[DatabaseId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    survey_id: Mapped[DatabaseId] = mapped_column(BigInteger, nullable=False)
+    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    survey_id: Mapped[SurveyId] = mapped_column(BigInteger, nullable=False)
     name: Mapped[SurveyLinkName] = mapped_column(Text, nullable=False)
     token: Mapped[SurveyLinkToken] = mapped_column(Text, nullable=False, unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False, default=True)

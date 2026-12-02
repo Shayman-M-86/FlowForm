@@ -24,6 +24,7 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-logging>=0.66b2",
     "flowform-cache",
+    "annotated-types>=0.7",
 ]
 
 [dependency-groups]
@@ -65,7 +66,26 @@ line-length = 150
 # PLC0415: imports belong at the top of a module. A genuine exception (special
 # runtime configuration) needs `# noqa: PLC0415` with the reason.
 # B018: an expression statement that does nothing (almost always a mistake).
-select = ["E4", "E7", "E9", "F", "I", "S", "PLC0415", "B018"]
+#
+# Mandatory modernisation for Python 3.14 (FlowCheck's contextual suggestions,
+# which need review, are `flowcheck suggest`):
+# UP: pyupgrade, every rule: builtin generics, `X | None`, PEP 695 type
+#     parameters and aliases, `super()`, UTC, StrEnum, f-strings, ...
+# DTZ003/DTZ004: no naive `utcnow()` / `utcfromtimestamp()`.
+# RUF013/RUF041/RUF063: explicit Optional, flat Literal, annotation APIs.
+# B012/B904: no control flow escaping finally; chain exceptions in handlers.
+# B905/B911/B912: zip/batched/map state `strict=` explicitly.
+# Simplifications with an established form: UP028 (yield from), SIM113
+# (enumerate), RUF007 (pairwise), SIM911 (dict.items), FURB188
+# (removeprefix/suffix), C408 (literals), SIM103/SIM210 (direct booleans),
+# SIM401 (get with default), RET505-508 (no else after return/raise/...),
+# SIM117 (one with), PLW0108 (no needless lambda).
+select = [
+    "E4", "E7", "E9", "F", "I", "S", "PLC0415", "B018",
+    "UP", "DTZ003", "DTZ004", "RUF013", "RUF041", "RUF063", "B012", "B904", "B905", "B911", "B912",
+    "SIM113", "RUF007", "SIM911", "FURB188", "C408", "SIM103", "SIM210", "SIM401",
+    "RET505", "RET506", "RET507", "RET508", "SIM117", "PLW0108",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, and use fixed fake secrets.

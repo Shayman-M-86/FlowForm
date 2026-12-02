@@ -11,7 +11,7 @@ from collections import defaultdict
 import networkx as nx
 from astroid import nodes
 
-from flowcheck import locality
+from flowcheck import codemetrics, locality
 from flowcheck.flows import Point
 
 SHOWN = 5  # names listed before "and N more"
@@ -27,6 +27,13 @@ FUNCTION_ADVICE = {
     "fan_in": "keep a widely used function small and stable: it is a contract",
     "inputs": "build the result in steps that each depend on fewer of these values (one per query part, say), so each step can be read on its own",
     "lines": "extract the longest statement or block into a function named for what it builds",
+    "maintainability": "shorten the function and reduce its branches and distinct operations: the index falls with length, cyclomatic complexity and Halstead volume",
+}
+CLASS_ADVICE = {
+    "depth": "flatten the hierarchy: inherit from the class that provides the behaviour, or compose instead of inheriting",
+    "coupling": "split the class by the groups of types each part uses",
+    "methods": "split the class along the groups of methods that share state",
+    "lines": "split the class by responsibility",
 }
 FILE_ADVICE = {
     "complexity": "split the most complex functions listed",
@@ -137,9 +144,29 @@ def function(project, graphs, name: str, metric: str, value, runs: nx.DiGraph, e
         return f"called by {listed(sorted(map(label, runs.predecessors(name))))}"
     if metric == "inputs":
         return f"its result depends on {describe_inputs(flows.inputs(name))}"
+    if metric == "maintainability":
+        found = codemetrics.maintainability(project, node)
+        return (
+            f"{found.lines} source lines, cyclomatic complexity {found.cyclomatic}, Halstead volume {found.volume} "
+            f"(difficulty {found.difficulty}); Visual Studio rates 20+ maintainable, 10-19 moderate, below 10 poor"
+        )
     if metric == "lines":
         span, start, end = longest_statement(node)
         return f"lines {node.fromlineno}-{node.tolineno}; the longest statement spans lines {start}-{end} ({span} lines)"
+    return ""
+
+
+def cls(project, name: str, metric: str) -> str:
+    node = project.classes[name]
+    if metric == "depth":
+        _, chain = codemetrics.depth(project, name)
+        return f"{short(name)} -> " + " -> ".join(short(item) for item in chain)
+    if metric == "coupling":
+        return f"it refers to {listed(map(short, codemetrics.coupled(project, node)), 10)}"
+    if metric == "methods":
+        return f"methods: {listed((item.name for item in node.body if isinstance(item, (nodes.FunctionDef, nodes.AsyncFunctionDef))), 10)}"
+    if metric == "lines":
+        return f"lines {node.lineno}-{node.tolineno}"
     return ""
 
 

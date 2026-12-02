@@ -27,8 +27,8 @@ class Value:
     symbol: str = ""
     constant: str | int | bool | None = None
     known: bool = False
-    receiver: "Value | None" = None
-    captures: tuple[tuple[str, "Value"], ...] = ()
+    receiver: Value | None = None
+    captures: tuple[tuple[str, Value], ...] = ()
 
 
 UNKNOWN = Value()
@@ -103,7 +103,7 @@ class State:
     reads: dict[tuple, Read] = field(default_factory=dict)
     providers: dict[str, Value] = field(default_factory=dict)
 
-    def copy(self) -> "State":
+    def copy(self) -> State:
         return State(
             {key: replace(obj, fields=obj.fields.copy()) for key, obj in self.heap.items()},
             self.reads.copy(),

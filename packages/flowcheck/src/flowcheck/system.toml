@@ -1,0 +1,76 @@
+# FlowForm as a system: what the code cannot say about its data and operations.
+# FlowCheck extracts endpoints, tables, columns, parameters, responses and
+# effects from the code (system.py); this file adds their meaning, and the
+# rules in checks/system_rules.py hold the code to it.
+#
+# Run `flowcheck query system` to see the extracted model next to these
+# declarations, and `flowcheck query system SurveyId` (or a table, or an
+# endpoint) for one item's lifecycle.
+
+# Stores --------------------------------------------------------------------------
+# Which declarative base maps to which database. FlowForm keeps survey
+# responses apart from the core database, so a response row must never
+# identify a person (see the stores of each identity below).
+
+[stores]
+"app.models.orm.base.CoreBase" = "core"
+"app.models.orm.base.ResponseBase" = "response"
+
+# Identities ----------------------------------------------------------------------
+# What each id type identifies (app/models/schema/types.py), which stores may
+# hold it (empty: any), and its classification: identifier, personal (about a
+# person: must stay in the core database) or secret (must never reach a client).
+
+[identities]
+ProjectId = { entity = "project" }
+ProjectRoleId = { entity = "project role", stores = ["core"] }
+MembershipId = { entity = "project membership", stores = ["core"] }
+SurveyId = { entity = "survey" }
+SurveyVersionId = { entity = "survey version" }
+SurveyRoleId = { entity = "survey role", stores = ["core"] }
+SurveyLinkId = { entity = "survey link" }
+ResponseStoreId = { entity = "response store" }
+UserId = { entity = "user", stores = ["core"], classification = "personal" }
+Auth0UserId = { entity = "user", stores = ["core"], classification = "personal" }
+PublicId = { entity = "user", stores = ["core"], classification = "personal" }
+Email = { entity = "user", stores = ["core"], classification = "personal" }
+PermissionId = { entity = "permission", stores = ["core"] }
+SurveyLinkToken = { entity = "survey link", stores = ["core"], classification = "secret" }
+
+# Field names that must never reach a client, whatever their type.
+[sensitive]
+fields = ["token", "secret", "password", "private_key", "key_hash", "token_hash"]
+
+# Guarantees ----------------------------------------------------------------------
+# A guarantee is established by running one of its functions (or anything that
+# runs one) before an operation's work. Lifetime: request, transaction,
+# persistent (survives the request: a row exists) or time-limited.
+
+[guarantees.authenticated]
+established_by = ["app.api.middleware.authentication.Auth0AuthenticationMiddleware.authenticate_request"]
+lifetime = "request"
+
+[guarantees.authorized]
+# The permission the route declares (opt["permission"]) on the resource it
+# names, for the authenticated subject.
+established_by = ["app.api.guards.permissions.guard.require_permission"]
+lifetime = "request"
+
+# Operations ----------------------------------------------------------------------
+# One contract per endpoint ("METHOD /path", path parameters without their
+# converter): the guarantees it requires, those it establishes, its effects
+# ("read:<table>", "write:<table>", or ":database" when no model is named) and
+# the identities its response produces. Every endpoint needs one (FF-R3-013).
+
+[operations."GET /health/live"]
+requires = []
+effects = []
+
+[operations."GET /health/ready"]
+requires = []
+effects = ["read:database"]  # a ping of each database
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}"]
+requires = ["authenticated", "authorized"]
+effects = []  # the survey service is still a stub
+produces = ["SurveyId", "ProjectId"]

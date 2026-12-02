@@ -84,7 +84,7 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
         message=hit.message or rule.message,
         evidence=hit.evidence,
         severity=severity,
-        confidence=rule.confidence_for(severity),
+        confidence=hit.confidence or rule.confidence_for(severity),
         suggestion=hit.suggestion or rule.suggestion,
         anchor=node.as_string() if hit.anchor is None else hit.anchor,
     )

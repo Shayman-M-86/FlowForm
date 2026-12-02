@@ -1,0 +1,55 @@
+"""The system model (system.py) and its declarations (system.toml)."""
+
+import pytest
+
+pytest.importorskip("flowcheck")
+
+from flowcheck.project import Project  # noqa: E402
+from flowcheck.system import System, load, route_key  # noqa: E402
+from test_flowcheck import REPOSITORY  # noqa: E402
+
+SURVEY = "GET /projects/{project_id}/surveys/{survey_id}"
+
+
+@pytest.fixture(scope="module")
+def model():
+    project = Project(REPOSITORY)
+    yield System(project)
+    project.close()
+
+
+def test_route_keys_drop_converters():
+    assert route_key("get", "/projects/{project_id:int}/surveys/{survey_id:int}") == SURVEY
+
+
+def test_endpoints_carry_entries_identities_and_responses(model):
+    endpoint = model.endpoints[SURVEY]
+    assert endpoint.handler == "app.features.surveys.routes.get_survey"
+    assert any(entry.endswith("require_permission") for entry in endpoint.entries)
+    assert [(item.name, item.identity) for item in endpoint.parameters] == [("project_id", "ProjectId"), ("survey_id", "SurveyId")]
+    assert [(path, item.identity) for path, item, _ in model.exposure(endpoint)] == [("id", "SurveyId"), ("project_id", "ProjectId")]
+
+
+def test_tables_have_stores_and_identity_columns(model):
+    surveys = next(table for table in model.tables.values() if table.name == "surveys")
+    assert surveys.store == "core"
+    columns = {column.name: column.identity for column in surveys.columns}
+    assert columns["id"] == "SurveyId" and columns["created_by_user_id"] == "UserId"
+
+
+def test_guarantees_are_established_by_entry_points(model):
+    established = model.established(model.endpoints[SURVEY])
+    assert set(established) == {"authenticated", "authorized"}
+
+
+def test_effects_and_lifecycle(model):
+    assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
+    uses = model.uses_of("SurveyId")
+    assert SURVEY in uses["consumed by"] and "core.surveys.id" in uses["stored in"]
+
+
+def test_declarations_reject_unknown_names():
+    with pytest.raises(ValueError, match="unknown guarantee"):
+        load('[operations."GET /x"]\nrequires = ["nobody"]\n')
+    with pytest.raises(ValueError, match="lifetime"):
+        load('[guarantees.g]\nlifetime = "forever"\n')

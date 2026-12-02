@@ -64,9 +64,7 @@ def test_readiness_failure_preserves_liveness(tmp_path, health_settings):
         assert client.get("/health/live").status_code == 200
 
 
-def test_request_sessions_are_distinct_and_require_explicit_commit(
-    tmp_path, health_settings
-):
+def test_request_sessions_are_distinct_and_require_explicit_commit(tmp_path, health_settings):
     core_db = tmp_path / "core.db"
     response_db = tmp_path / "response.db"
     for database in (core_db, response_db):

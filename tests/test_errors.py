@@ -65,9 +65,7 @@ def client(tmp_path, health_settings):
         ("ValueError", 500, "Internal Server Error", "An unexpected error occurred."),
     ],
 )
-def test_every_error_is_problem_details_by_category(
-    client, name, status, title, detail
-):
+def test_every_error_is_problem_details_by_category(client, name, status, title, detail):
     response = client.get(f"/probe/{name}")
     assert response.status_code == status
     assert response.headers["content-type"] == "application/problem+json"
@@ -94,9 +92,7 @@ def test_only_failures_are_logged(client, caplog):
     with caplog.at_level(logging.INFO):
         client.get("/probe/UnavailableError")
     [warning] = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert (
-        warning.levelno == logging.WARNING and "Traceback" not in warning.getMessage()
-    )
+    assert warning.levelno == logging.WARNING and "Traceback" not in warning.getMessage()
 
     caplog.clear()
     with caplog.at_level(logging.INFO):

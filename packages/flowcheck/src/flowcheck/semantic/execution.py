@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
 
 class Execution:
-    def __init__(self, project: "Project"):
+    def __init__(self, project: Project):
         self.project = project
         self.graph = ExecutionGraph()
         self.serial = 0
@@ -143,7 +143,7 @@ class Execution:
         if len(value.refs) == 1:
             obj = state.heap.get(next(iter(value.refs)))
             if obj and obj.kind in {"list", "tuple"}:
-                return [obj.fields[key] for key in sorted(obj.fields, key=lambda key: int(key))]
+                return [obj.fields[key] for key in sorted(obj.fields, key=int)]
         return []
 
     def mapping(self, value, state) -> dict[str, Value]:
@@ -713,7 +713,7 @@ class Execution:
             **{argument.name: args[index] if index < len(args) else kwargs.get(argument.name, UNKNOWN) for index, argument in enumerate(parameters)},
         }
         # Defaults are evaluated only for omitted, supported named parameters.
-        for argument, default in zip(positional[-len(defaults) :], defaults):
+        for argument, default in zip(positional[len(positional) - len(defaults) :], defaults, strict=True):
             if argument.name not in kwargs and positional.index(argument) >= len(args):
                 if isinstance(default, (nodes.Const, nodes.Name)):
                     env[argument.name] = self.eval(default, state, caller)
@@ -731,7 +731,7 @@ class Execution:
                         "Mutable or effectful default expression is unresolved",
                     )
                     env[argument.name] = UNKNOWN
-        for argument, default in zip(signature.kwonlyargs, kw_defaults):
+        for argument, default in zip(signature.kwonlyargs, kw_defaults, strict=False):
             if default is not None and argument.name not in kwargs and env[argument.name] == UNKNOWN:
                 if isinstance(default, (nodes.Const, nodes.Name)):
                     env[argument.name] = self.eval(default, state, caller)
@@ -922,5 +922,5 @@ class Execution:
         return self.graph
 
 
-def build_execution(project: "Project") -> ExecutionGraph:
+def build_execution(project: Project) -> ExecutionGraph:
     return Execution(project).build()

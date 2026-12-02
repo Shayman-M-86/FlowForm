@@ -73,11 +73,11 @@ def test_generic_exception_under_request_input_guard(app_copy, exception):
         ),
         (
             "invalid = not project_id\nif invalid:\n    raise ValueError('invalid input')\nreturn {}",
-            "project_id: PathDatabaseId",
+            "project_id: PathProjectId",
         ),
         (
             "value = project_id\nif value is None:\n    raise ValueError('invalid input')\nreturn {}",
-            "project_id: PathDatabaseId",
+            "project_id: PathProjectId",
         ),
     ],
 )

@@ -98,7 +98,7 @@ class Scope:
     env: dict[str, frozenset[Point]]
     guards: tuple[Point, ...] = ()
 
-    def branch(self, guard: Point | None = None) -> "Scope":
+    def branch(self, guard: Point | None = None) -> Scope:
         guards = (*self.guards, guard) if guard else self.guards
         return Scope(self.symbol, self.kind, self.env.copy(), guards)
 
@@ -231,8 +231,10 @@ class Flows:
         signature = function.args
         positional = [*signature.posonlyargs, *(signature.args or [])]
         values = signature.defaults or []
-        defaults = {arg.name: default for arg, default in zip(positional[len(positional) - len(values) :], values)}
-        defaults.update((arg.name, default) for arg, default in zip(signature.kwonlyargs, signature.kw_defaults or []) if default is not None)
+        defaults = {arg.name: default for arg, default in zip(positional[len(positional) - len(values) :], values, strict=True)}
+        defaults.update(
+            (arg.name, default) for arg, default in zip(signature.kwonlyargs, signature.kw_defaults or [], strict=False) if default is not None
+        )
         for argument in signature.arguments:
             point = self.make("parameter", name, argument.name, argument)
             self.at[argument] = point
@@ -716,7 +718,7 @@ class Flows:
                 (arguments.kwonlyargs, arguments.kwonlyargs_annotations),
             )
             hint = next(
-                (h for names, hints in groups for n, h in zip(names, hints) if n is definition),
+                (h for names, hints in groups for n, h in zip(names, hints, strict=False) if n is definition),
                 None,
             )
         elif isinstance(definition.parent, nodes.Assign):

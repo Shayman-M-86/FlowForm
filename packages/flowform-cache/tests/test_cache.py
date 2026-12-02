@@ -34,9 +34,7 @@ def hold(file, offset):
 
 @pytest.fixture
 def directory():
-    with tempfile.TemporaryDirectory(
-        prefix="flowform-cache-test-", dir="/dev/shm"
-    ) as root:
+    with tempfile.TemporaryDirectory(prefix="flowform-cache-test-", dir="/dev/shm") as root:
         yield Path(root) / "private"
 
 
@@ -101,13 +99,9 @@ def test_eight_worker_cold_initialization(directory, round_number):
 def test_eight_process_reads_updates_and_collisions(directory):
     cache = SharedKeyCache("shared", 128, directory=directory)
     for i in range(32):
-        cache.set(
-            f"tenant/7/survey/{i}/key/3", hashlib.sha256(str(i).encode()).digest()
-        )
+        cache.set(f"tenant/7/survey/{i}/key/3", hashlib.sha256(str(i).encode()).digest())
     start = time.monotonic() + 1
-    processes = [
-        worker("stress", directory, writer=i < 4, start_at=start) for i in range(8)
-    ]
+    processes = [worker("stress", directory, writer=i < 4, start_at=start) for i in range(8)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(collect, processes))
     assert sum(r["iterations"] for r in results) == 80_000
@@ -136,13 +130,7 @@ def test_busy_slot_misses_without_blocking_other_slots(directory):
     cache = SharedKeyCache("busy", 16, directory=directory)
     target = "key/0"
     slot = int.from_bytes(hashlib.sha256(target.encode()).digest()[:8], "little") % 16
-    different = next(
-        f"key/{i}"
-        for i in range(1, 100)
-        if int.from_bytes(hashlib.sha256(f"key/{i}".encode()).digest()[:8], "little")
-        % 16
-        != slot
-    )
+    different = next(f"key/{i}" for i in range(1, 100) if int.from_bytes(hashlib.sha256(f"key/{i}".encode()).digest()[:8], "little") % 16 != slot)
     assert cache.set(target, b"t" * 32)
     assert cache.set(different, b"d" * 32)
     with (directory / "busy.lock").open("r+b") as lock:

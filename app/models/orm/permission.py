@@ -1,9 +1,9 @@
-from sqlalchemy import String
+from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.orm.base import CoreBase
 from app.models.schema.enums import PermissionName
-from app.models.schema.types import DatabaseId
+from app.models.schema.types import PermissionId
 
 
 class Permission(CoreBase, kw_only=True):
@@ -11,5 +11,5 @@ class Permission(CoreBase, kw_only=True):
 
     __tablename__ = "permissions"
 
-    id: Mapped[DatabaseId] = mapped_column(primary_key=True, init=False)
+    id: Mapped[PermissionId] = mapped_column(Integer, primary_key=True, init=False)
     name: Mapped[PermissionName] = mapped_column(String, unique=True, nullable=False)

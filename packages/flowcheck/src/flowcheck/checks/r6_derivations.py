@@ -152,3 +152,67 @@ def duplicated_logic(_site, ctx):
                 f"{first.function} ({first.anchor.path}:{first.anchor.line}) has the same graph",
                 symbol=item.function,
             )
+
+
+REPEATED_CONDITION = rule(
+    "FF-R6-005",
+    root_cause="R6",
+    severity="warning",
+    detection="A condition tested again where every path to it has already tested the same condition, and nothing on any path in between assigns or mutates what it reads (control-flow graph)",
+    message="This condition was already decided on every path that reaches it.",
+    suggestion="Use the outcome of the earlier test: on this path its value is already known.",
+)
+
+# Calls a re-tested condition may contain without its value changing.
+STABLE_CALLS = frozenset({"isinstance", "issubclass", "len", "callable", "hasattr"})
+
+
+def tested(statement):
+    if isinstance(statement, (nodes.If, nodes.While, nodes.Assert)):
+        return statement.test
+    return None
+
+
+def stable(test) -> bool:
+    for call in test.nodes_of_class(nodes.Call):
+        if not (isinstance(call.func, nodes.Name) and call.func.name in STABLE_CALLS):
+            return False
+    return not any(True for _ in test.nodes_of_class((nodes.Await, nodes.NamedExpr, nodes.Yield)))
+
+
+def changes(statement, names: set[str], attributes: bool) -> bool:
+    for node in statement.nodes_of_class((nodes.AssignName, nodes.DelName)):
+        if node.name in names:
+            return True
+    if isinstance(statement, (nodes.For, nodes.AsyncFor)) and any(t.name in names for t in statement.target.nodes_of_class(nodes.AssignName)):
+        return True
+    for call in statement.nodes_of_class(nodes.Call):
+        receiver = call.func.expr if isinstance(call.func, nodes.Attribute) else None
+        if attributes or (isinstance(receiver, nodes.Name) and receiver.name in names):
+            return True  # a call may change an attribute the test reads
+    return any(isinstance(node, nodes.AssignAttr) for node in statement.nodes_of_class(nodes.AssignAttr)) and attributes
+
+
+@REPEATED_CONDITION.check(FunctionSite)
+def repeated_condition(site, ctx):
+    graph = ctx.cfg(site.node)
+    seen: dict[str, list] = {}
+    for statement in sorted(graph.statements(), key=lambda node: node.lineno or 0):
+        test = tested(statement)
+        if test is not None and stable(test):
+            seen.setdefault(test.as_string(), []).append(statement)
+    for text, statements in seen.items():
+        for later in statements[1:]:
+            earlier = next((first for first in statements if first is not later and graph.dominates(first, later)), None)
+            if earlier is None:
+                continue
+            test = later.test
+            names = {node.name for node in test.nodes_of_class(nodes.Name)}
+            attributes = any(True for _ in test.nodes_of_class(nodes.Attribute))
+            if any(changes(node, names, attributes) for node in graph.between(earlier, later) if not isinstance(node, str)):
+                continue
+            yield hit(
+                test,
+                f"`{text}` is tested at line {earlier.lineno}, on every path that reaches line {later.lineno}",
+                f"Nothing in between assigns or mutates {', '.join(sorted(names)) or 'what it reads'}",
+            )

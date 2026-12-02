@@ -44,6 +44,7 @@ def analyse_all(
     roots: list[Path],
     selected: list[str],
     labels: list[str] | None = None,
+    suggestions: bool = False,
 ) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
     """Start providers immediately; construct and analyse snapshots sequentially.
 
@@ -84,6 +85,8 @@ def analyse_all(
                         findings.extend(providers.PROVIDERS[name][1](project, raw))
                 with timing.measure("policy.apply"):
                     findings, suppressed = policy.apply(project, findings, configured, selected)
+                # Suggestions are a separate channel: never findings, never a failure.
+                findings = [f for f in findings if (f.severity == "suggestion") == suggestions]
                 results.append((project, ordered(findings), suppressed))
         return results
 
@@ -102,12 +105,45 @@ def report(
     sort: str = "complexity",
     location: str | None = None,
     timings: bool = False,
+    category: str = "",
+    confidence: str = "",
+    suggestions: bool = False,
 ) -> tuple[dict, int]:
     with timing.collect(timings) as measured:
-        result, code = _report(root, command, base, selected, output, sort, location)
+        if command == "suggest":
+            result, code = suggest(root, selected, category, confidence)
+        else:
+            result, code = _report(root, command, base, selected, output, sort, location, suggestions)
     if measured is not None:
         result["timings"] = measured.to_dict()
     return result, code
+
+
+CONFIDENCE = ("high", "medium", "low")
+
+
+def category_of(rule_id: str) -> str:
+    """A finding's category when it has no root cause (complexity, modernisation, ...)."""
+    known = registry.rules().get(rule_id)
+    return known.category if known else "conventional"
+
+
+def suggest(root: Path, selected: list[str], category: str, confidence: str) -> tuple[dict, int]:
+    """Improvements worth considering, never failures: rules with severity
+    "suggestion", filtered by category and by the least confidence wanted."""
+    [(project, found, suppressed)] = analyse_all([root], selected, suggestions=True)
+    known = registry.rules()
+    if category:
+        found = [f for f in found if f.rule in known and known[f.rule].category == category]
+    if confidence:
+        allowed = CONFIDENCE[: CONFIDENCE.index(confidence) + 1]
+        found = [f for f in found if f.confidence in allowed]
+    return {
+        "schema_version": 1,
+        "command": "suggest",
+        "diagnostics": {"suggestions": [f.to_dict() for f in found]},
+        "suppressed": len(suppressed),
+    }, 0
 
 
 def _report(
@@ -118,6 +154,7 @@ def _report(
     output: Path,
     sort: str,
     location: str | None,
+    suggestions: bool = False,
 ) -> tuple[dict, int]:
     if command == "rules":
         return {
@@ -249,12 +286,14 @@ def _report(
         with timing.measure("git.compare_inputs"):
             identical = git.same_inputs(current_root, baseline_root)
         if identical:
-            [(project, findings, suppressed)] = analyse_all([current_root], selected, labels=["after"])
+            [(project, findings, suppressed)] = analyse_all([current_root], selected, labels=["after"], suggestions=suggestions)
             baseline, old_findings = project, list(findings)
             with timing.snapshot("before"), timing.measure("analysis.reused"):
                 pass
         else:
-            (project, findings, suppressed), (baseline, old_findings, _) = analyse_all([current_root, baseline_root], selected)
+            (project, findings, suppressed), (baseline, old_findings, _) = analyse_all(
+                [current_root, baseline_root], selected, suggestions=suggestions
+            )
         changes = git.changed_paths(baseline, project)
         if changes & git.CONFIGS:
             scope = set(baseline.paths.values()) | set(project.paths.values())
@@ -346,7 +385,7 @@ def display_hotspots(result: dict) -> None:
         mark = "!" if name in row["over"] else "~" if name in row["near"] else " "
         return f"{value:>{max(len(name), 3)}}{mark}"
 
-    for unit, extra in (("behaviours", ()), ("functions", ("findings",)), ("files", ("findings", "changes"))):
+    for unit, extra in (("behaviours", ()), ("functions", ("findings",)), ("classes", ()), ("files", ("findings", "changes"))):
         limits = result["limits"][unit]
         rows = [row for row in result[unit] if row["over"] or row["near"]][:15]
         if not rows:
@@ -378,10 +417,10 @@ def display_hotspots(result: dict) -> None:
             if row.get("setup_detail") and "setup" in row["over"] + row["near"]:
                 print(f"{'':{width}}   wired up by: {', '.join(item.rsplit('.', 1)[-1] for item in row['setup_detail'])}")
         print()
-    hot = [row["name"] for unit in ("behaviours", "functions", "files") for row in result[unit] if row["hotspot"]]
+    hot = [row["name"] for unit in ("behaviours", "functions", "classes", "files") for row in result[unit] if row["hotspot"]]
     print(
         f"{len(hot)} hotspots (* over the limit in {result['categories']}+ categories; "
-        "FF-C-006/FF-C-002/FF-C-003 report them). Limits: [tool.flowcheck.hotspots] in pyproject.toml. "
+        "FF-C-006/FF-C-002/FF-C-011/FF-C-003 report them). Limits: [tool.flowcheck.hotspots] in pyproject.toml. "
         "load: the sum of value/limit. findings and changes (commits in 90 days) never count. "
         "region: the lines where a function's complexity is most concentrated."
     )
@@ -577,7 +616,7 @@ def _display(result: dict) -> None:
             print(
                 f"{finding['path']}:{finding['line']}:{finding['column']}: "
                 f"{finding['severity']} {finding['rule']} "
-                f"[{status}; {finding['confidence']}; {finding['root_cause'] or 'conventional'}] "
+                f"[{status}; {finding['confidence']}; {finding['root_cause'] or category_of(finding['rule'])}] "
                 f"{finding['message']}"
             )
             for evidence in finding["evidence"]:
@@ -587,7 +626,7 @@ def _display(result: dict) -> None:
     if result.get("suppressed"):
         summary.append(f"{result['suppressed']} suppressed")
     print("; ".join(summary))
-    for name, value in result["metrics"].items():
+    for name, value in result.get("metrics", {}).items():
         if isinstance(value, dict):
             print(f"{name}: {value['before']} -> {value['after']} ({value['change']:+d})")
         else:
@@ -612,6 +651,7 @@ def main(argv=None) -> int:
         "command",
         choices=[
             "check",
+            "suggest",
             "diff",
             "graph",
             "contracts",
@@ -630,6 +670,14 @@ def main(argv=None) -> int:
     parser.add_argument("--base", default="HEAD", help="Compare against this commit (diff only)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="FlowForm repository root")
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument(
+        "--category",
+        default="",
+        choices=["", *sorted(set(registry.CATEGORIES.values()))],
+        help="suggest: only this category (modernisation, complexity, ...)",
+    )
+    parser.add_argument("--confidence", default="", choices=["", *CONFIDENCE], help="suggest: the least confidence to show (high shows only high)")
+    parser.add_argument("--suggestions", action="store_true", help="diff: compare suggestions instead of findings")
     parser.add_argument("--timings", action="store_true", help="Include wall-clock timings for stages and individual checks, slowest first")
     parser.add_argument(
         "--sort",
@@ -664,6 +712,9 @@ def main(argv=None) -> int:
             arguments.sort,
             arguments.location,
             timings=arguments.timings,
+            category=arguments.category,
+            confidence=arguments.confidence,
+            suggestions=arguments.suggestions,
         )
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
         if arguments.format == "json":

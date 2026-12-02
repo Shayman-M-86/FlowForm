@@ -5,6 +5,8 @@ Every function, file and behaviour over a limit is reported exactly once: as a
 hotspot (FF-C-002, FF-C-003, FF-C-006) when it is over in ``categories`` or
 more measurements, otherwise as over its limits (FF-C-004, FF-C-005, FF-C-007)."""
 
+from astroid import nodes
+
 from flowcheck import explain, structure
 from flowcheck.registry import hit, rule
 from flowcheck.sites import FunctionSite, ModuleSite, ProjectSite
@@ -90,6 +92,24 @@ BEHAVIOUR_OVER_LIMIT = rule(
     suggestion="Reduce the pieces it needs, raise the limit under [tool.flowcheck.hotspots.behaviours], or suppress with the reason.",
 )
 
+CLASS_HOTSPOT = rule(
+    "FF-C-011",
+    root_cause=None,
+    severity="warning",
+    detection="A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, length (3 by default)",
+    message="This class is a hotspot: it is high in several measurements at once.",
+    suggestion="Split it along the categories it is over. `flowcheck query metrics <class>` shows every measurement.",
+)
+
+CLASS_OVER_LIMIT = rule(
+    "FF-C-012",
+    root_cause=None,
+    severity="warning",
+    detection="A class at or over its limit in one or more of inheritance depth, class coupling (distinct classes it refers to), methods and length, but fewer than make it a hotspot (FF-C-011 reports those)",
+    message="This class is over its limit in some measurements.",
+    suggestion="Bring the measurement back under its limit, raise it under [tool.flowcheck.hotspots.classes], or suppress with the reason.",
+)
+
 
 def graded(ctx) -> dict:
     return ctx.hotspots
@@ -172,3 +192,25 @@ def behaviour_over_limit(_site, ctx):
     for name, row in table["behaviours"].items():
         if 0 < len(row["over"]) < table["categories"]:
             yield hit(row["anchor"], *behaviour_evidence(name, row, table["limits"]["behaviours"]), anchor=f"{name}: {', '.join(row['over'])}")
+
+
+def classes_in(site, ctx):
+    table = graded(ctx)
+    for node in site.node.nodes_of_class(nodes.ClassDef):
+        row = table["classes"].get(node.qname())
+        if row and row["over"]:
+            yield node, row, table
+
+
+@CLASS_HOTSPOT.check(ModuleSite)
+def class_hotspot(site, ctx):
+    for node, row, table in classes_in(site, ctx):
+        if len(row["over"]) >= table["categories"]:
+            yield hit(node, *evidence(row, table["limits"]["classes"]), suggestion=advice(row, explain.CLASS_ADVICE))
+
+
+@CLASS_OVER_LIMIT.check(ModuleSite)
+def class_over_limit(site, ctx):
+    for node, row, table in classes_in(site, ctx):
+        if len(row["over"]) < table["categories"]:
+            yield hit(node, *evidence(row, table["limits"]["classes"]), suggestion=advice(row, explain.CLASS_ADVICE))

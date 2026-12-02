@@ -7,7 +7,7 @@ from astroid import nodes
 from flowcheck import architecture as a
 from flowcheck import vocabulary as v
 from flowcheck.registry import hit, rule
-from flowcheck.sites import FunctionSite
+from flowcheck.sites import FunctionSite, ModuleSite
 
 ROUTES_CONTENT = rule(
     "FF-R3-009",
@@ -33,3 +33,26 @@ def routes_content(site, ctx):
             f"{function.name} is not decorated as a route handler",
             anchor=f"def {function.name}",
         )
+
+
+UNCLASSIFIED = rule(
+    "FF-R3-012",
+    root_cause="R3",
+    severity="warning",
+    detection="A file under app/ that matches none of the role patterns in architecture.toml, so no architectural rule can say where it belongs",
+    message="This file has no architectural role: the architecture does not say what it is for.",
+    suggestion="Add a role pattern for it under [roles] in packages/flowcheck/src/flowcheck/architecture.toml, or move it to where its role is declared.",
+)
+
+
+@UNCLASSIFIED.check(ModuleSite)
+def unclassified(site, ctx):
+    if a.role(site.path):
+        return
+    roles = sorted({role for _, role in a.ROLES})
+    yield hit(
+        site.node,
+        f"{site.path} matches none of the {len(a.ROLES)} role patterns in architecture.toml",
+        f"Roles available: {', '.join(roles)}",
+        anchor=f"unclassified {site.path}",
+    )

@@ -18,12 +18,11 @@ from test_flowcheck import app_copy as app_copy  # noqa: E402
 def test_aggregates_elapsed_time_counts_and_maximum(monkeypatch):
     clock = iter([0.0, 1.0, 4.0, 5.0, 7.0, 8.0])
     monkeypatch.setattr(timing, "perf_counter", lambda: next(clock))
-    with timing.collect(True) as measured:
-        with timing.snapshot("before"):
-            with timing.measure("work"):
-                pass
-            with timing.measure("work"):
-                pass
+    with timing.collect(True) as measured, timing.snapshot("before"):
+        with timing.measure("work"):
+            pass
+        with timing.measure("work"):
+            pass
     assert measured is not None
     assert measured.to_dict() == {
         "total_seconds": 8.0,
@@ -33,9 +32,8 @@ def test_aggregates_elapsed_time_counts_and_maximum(monkeypatch):
 
 def test_records_failures_and_restores_context():
     with timing.collect(True) as measured:
-        with pytest.raises(ValueError, match="failed"):
-            with timing.snapshot("before"), timing.measure("failed"):
-                raise ValueError("failed")
+        with pytest.raises(ValueError, match="failed"), timing.snapshot("before"), timing.measure("failed"):
+            raise ValueError("failed")
         with timing.measure("succeeded"):
             pass
     assert measured is not None

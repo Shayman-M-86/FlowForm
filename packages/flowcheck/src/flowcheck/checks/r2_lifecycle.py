@@ -1,5 +1,7 @@
 """R2: shared dependency construction and execution-scoped lifetimes."""
 
+from itertools import pairwise
+
 from astroid import nodes
 
 from flowcheck import architecture as a
@@ -159,3 +161,71 @@ def fragile_cleanup(site, ctx):
             f"{len(cleanup)} releases in one finally block: {', '.join(statement.as_string() for statement in cleanup)}",
             f"If `{cleanup[0].as_string()}` raises, the {len(cleanup) - 1} after it are skipped",
         )
+
+
+RELEASE_NOT_GUARANTEED = rule(
+    "FF-R2-007",
+    root_cause="R2",
+    severity="warning",
+    detection="A resource acquired into a local name (an HTTP client, a session, a connection, an opened file) and released in the same function, where some path out of the function, normal or exceptional, skips every release (control-flow graph)",
+    message="This resource is not released on every path: an exception or an early return skips the release.",
+    suggestion="Acquire it with `with`/`async with`, or release it in a `finally` block (or on an ExitStack), so every path gives it back.",
+)
+
+
+def acquired_name(operation) -> str:
+    """The local name an acquire call's result is assigned to."""
+    node = operation.node.parent
+    if isinstance(node, nodes.Await):
+        node = node.parent
+    if isinstance(node, nodes.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], nodes.AssignName):
+        return node.targets[0].name
+    return ""
+
+
+def handed_on(function, name: str) -> bool:
+    """The resource leaves the function (returned, yielded or stored), so its
+    release is someone else's."""
+    for node in function.nodes_of_class((nodes.Return, nodes.Yield, nodes.Assign)):
+        value = node.value
+        if isinstance(node, nodes.Assign) and not any(isinstance(t, (nodes.AssignAttr, nodes.Subscript)) for t in node.targets):
+            continue
+        if value is not None and any(item.name == name for item in value.nodes_of_class(nodes.Name)):
+            return True
+    return False
+
+
+def describe_escape(graph, path) -> str:
+    for source, target in pairwise(path):
+        kinds = graph.graph.edges[source, target]["kinds"]
+        if kinds & {"exception", "raise", "reraise"}:
+            return f"If `{graph.label(source)}` raises, the exception leaves the function without a release"
+        if "return" in kinds:
+            return f"`{graph.label(source)}` returns without a release"
+    return f"The path ends at {path[-1]} without a release"
+
+
+@RELEASE_NOT_GUARANTEED.check(FunctionSite)
+def release_not_guaranteed(site, ctx):
+    found = ctx.operations.of(site.name)
+    graph = None
+    for acquire in found:
+        if acquire.kind != "acquire" or not isinstance(acquire.node, nodes.Call):
+            continue
+        name = acquired_name(acquire)
+        releases = [item for item in found if item.kind == "release" and item.receiver == name]
+        if not name or not releases or handed_on(site.node, name):
+            continue
+        graph = graph or ctx.cfg(site.node)
+        statement = acquire.node.statement()
+        stops = [item.node.statement() for item in releases]
+        for start in graph.after(statement):
+            path = graph.escape(start, stops)
+            if path is None:
+                continue
+            yield hit(
+                statement,
+                f"{name} is acquired here and released at line{'s' if len(stops) > 1 else ''} {', '.join(str(stop.lineno) for stop in stops)}",
+                describe_escape(graph, [statement, *path]),
+            )
+            break
