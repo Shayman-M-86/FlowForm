@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, exists, insert, literal, select, update
+from sqlalchemy import BigInteger, delete, exists, insert, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,7 +59,7 @@ async def update_project(session: AsyncSession, project_id: ProjectId, data: Upd
     """The slug is the only unique value an update can change, so an integrity
     violation here is a slug conflict."""
     try:
-        return await session.scalar(update(Project).where(Project.id == project_id).values(data.model_dump(exclude_none=True)).returning(Project))
+        return await session.scalar(update(Project).where(Project.id == project_id).values(data.model_dump(exclude_unset=True)).returning(Project))
     except IntegrityError as error:
         raise ProjectSlugConflictError from error
 
@@ -91,7 +91,7 @@ async def assign_owner_permissions(session: AsyncSession, role_id: ProjectRoleId
         insert(project_role_permissions)
         .from_select(
             ["role_id", "permission_id"],
-            select(literal(role_id), Permission.id).where(Permission.name.in_(names)),
+            select(literal(role_id, BigInteger), Permission.id).where(Permission.name.in_(names)),
         )
         .returning(project_role_permissions.c.permission_id)
     )

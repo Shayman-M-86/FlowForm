@@ -6,28 +6,17 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from litestar.testing import TestClient
 
-from app.api.guards.permissions.tokens import Grant
-from app.core.app import create_app
-from app.core.settings import Settings
 from app.features.projects import service
 from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotFoundError, ProjectSlugConflictError
 from app.features.projects.schemas import ProjectPermissions, ProjectRead, UpdateProjectRequest
-from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, UserId
 
 ACTOR = UserId(UUID(int=101))
 
 
 @pytest.fixture
-def project_client(monkeypatch, mock_user_auth, health_settings):
-    values: dict[str, Any] = {
-        **health_settings,
-        "_env_file": None,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-    }
+def project_service(monkeypatch, granted):
     calls: list[tuple[Any, ...]] = []
     project = ProjectRead(id=ProjectId(1), name="Research", slug="research", created_by_user_id=ACTOR, created_at=datetime.now(UTC))
 
@@ -48,27 +37,27 @@ def project_client(monkeypatch, mock_user_auth, health_settings):
         return ProjectPermissions(permissions=["project:delete", "project:edit"])
 
     async def update(session, project_id, data):
-        changes = data.model_dump(exclude_none=True)
+        changes = data.model_dump(exclude_unset=True)
         calls.append(("update", project_id, changes))
         return project.model_copy(update=changes)
 
     async def delete(session, project_id):
         calls.append(("delete", project_id))
 
-    granted: set[PermissionName] = {"project:edit", "project:delete"}
-
-    async def get_grant(session, user_id, project_id, survey_id):
-        return Grant(user_id=user_id, project_id=project_id, survey_id=survey_id, permissions=frozenset(granted))
-
-    monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
+    granted.update({"project:edit", "project:delete"})
     monkeypatch.setattr("app.features.projects.service.update_project", update)
     monkeypatch.setattr("app.features.projects.service.delete_project", delete)
     monkeypatch.setattr("app.features.projects.service.create_project", create)
     monkeypatch.setattr("app.features.projects.service.list_projects", list_projects)
     monkeypatch.setattr("app.features.projects.service.get_project", get_project)
     monkeypatch.setattr("app.features.projects.service.get_my_permissions", get_permissions)
-    with TestClient(create_app(Settings(**values))) as client:
-        yield client, calls, granted
+    return calls, granted
+
+
+@pytest.fixture
+def project_client(feature_client, project_service):
+    calls, granted = project_service
+    return feature_client, calls, granted
 
 
 def test_project_routes_receive_typed_identity_and_inputs(project_client):
@@ -135,7 +124,7 @@ def test_project_openapi_has_no_dependency_query_parameters(project_client):
 def test_project_updates_and_deletion_reach_the_service_once_permitted(project_client):
     client, calls, _ = project_client
     headers = {"Authorization": f"Bearer {ACTOR}"}
-    updated = client.patch("/projects/1", headers=headers, json={"name": None, "slug": "renamed"})
+    updated = client.patch("/projects/1", headers=headers, json={"slug": "renamed"})
     assert updated.status_code == 200
     assert updated.json()["slug"] == "renamed"
     assert updated.headers["flowform-permission-token"]
@@ -155,7 +144,18 @@ def test_project_updates_and_deletion_require_their_permission(project_client, m
     assert calls == []
 
 
-@pytest.mark.parametrize("body", [{}, {"name": None}, {"slug": None}, {"slug": "Invalid Slug"}, {"name": ""}, {"created_by_user_id": str(ACTOR)}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"name": None},
+        {"slug": None},
+        {"name": None, "slug": "renamed"},
+        {"slug": "Invalid Slug"},
+        {"name": ""},
+        {"created_by_user_id": str(ACTOR)},
+    ],
+)
 def test_project_update_validates_the_boundary(project_client, body):
     client, calls, _ = project_client
     assert client.patch("/projects/1", headers={"Authorization": f"Bearer {ACTOR}"}, json=body).status_code == 400
@@ -183,22 +183,6 @@ def test_project_mutation_failures_map_to_problem_responses(project_client, monk
     )
     assert response.status_code == status
     assert response.json()["detail"] == error.detail
-
-
-class Transaction:
-    """A session whose transaction records whether it committed."""
-
-    def __init__(self) -> None:
-        self.outcome: str | None = None
-
-    def begin(self):
-        return self
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, error_type, error, traceback):
-        self.outcome = "rolled back" if error else "committed"
 
 
 @pytest.fixture
@@ -233,33 +217,33 @@ def project_repository(monkeypatch):
     return state
 
 
-def test_project_deletion_locks_checks_submissions_then_deletes(project_repository):
-    session = Transaction()
+def test_project_deletion_locks_checks_submissions_then_deletes(project_repository, transaction):
+    session = transaction
     asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
     assert project_repository["calls"] == ["lock", "submissions", "delete"]
     assert session.outcome == "committed"
 
 
-def test_project_with_submissions_is_not_deleted(project_repository):
+def test_project_with_submissions_is_not_deleted(project_repository, transaction):
     project_repository["submissions"] = True
-    session = Transaction()
+    session = transaction
     with pytest.raises(ProjectHasSubmissionsError):
         asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
     assert project_repository["calls"] == ["lock", "submissions"]
     assert session.outcome == "rolled back"
 
 
-def test_missing_project_is_neither_deleted_nor_updated(project_repository):
+def test_missing_project_is_neither_deleted_nor_updated(project_repository, transaction):
     project_repository["exists"] = False
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.delete_project(Transaction(), ProjectId(1)))  # type: ignore[arg-type]
+        asyncio.run(service.delete_project(transaction, ProjectId(1)))  # type: ignore[arg-type]
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.update_project(Transaction(), ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
+        asyncio.run(service.update_project(transaction, ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
     assert project_repository["calls"] == ["lock", "update"]
 
 
-def test_project_update_changes_only_the_supplied_fields(project_repository):
-    session = Transaction()
+def test_project_update_changes_only_the_supplied_fields(project_repository, transaction):
+    session = transaction
     updated = asyncio.run(service.update_project(session, ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
     assert (updated.name, updated.slug) == ("Renamed", "research")
     assert session.outcome == "committed"

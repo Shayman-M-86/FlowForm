@@ -136,3 +136,24 @@ produces = ["ProjectId", "UserId"]
 # locators to its responses in the response database.
 requires = ["authenticated", "user_authenticated", "authorized"]
 effects = ["read:projects", "read:submission_sessions", "write:projects"]
+
+[operations."GET /projects/{project_id}/roles"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "read:permissions", "read:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."POST /projects/{project_id}/roles"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_roles", "read:permissions", "write:project_role_permissions", "read:project_roles", "read:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."PATCH /projects/{project_id}/roles/{role_id}"]
+# System roles (the Owner role) are refused.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "write:project_roles", "write:project_role_permissions", "read:permissions", "read:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."DELETE /projects/{project_id}/roles/{role_id}"]
+# System roles (the Owner role) are refused; members holding the role keep no role.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "write:project_roles"]

@@ -300,13 +300,59 @@ class System:
         return found
 
     def named(self, node) -> list[Table]:
+        """Tables a statement names: models and tables directly, and the tables
+        behind each relationship it navigates (``selectinload(Role.permissions)``
+        reads ``permissions`` through its ``secondary`` table)."""
         tables = []
-        for item in [node, *node.nodes_of_class(nodes.Name)]:
+
+        def add(table):
+            if table is not None and table not in tables:
+                tables.append(table)
+
+        for item in [node, *node.nodes_of_class((nodes.Name, nodes.Attribute))]:
             if isinstance(item, nodes.Name):
-                table = self.tables.get(self.project.resolve(item))
-                if table is not None and table not in tables:
-                    tables.append(table)
+                add(self.tables.get(self.project.resolve(item)))
+            elif isinstance(item, nodes.Attribute) and isinstance(item.expr, nodes.Name):
+                for table in self.relationship_tables(self.project.resolve(item.expr), item.attrname):
+                    add(table)
         return tables
+
+    @cached_property
+    def relationships(self) -> dict[tuple[str, str], list[Table]]:
+        """(model, attribute) -> the tables a ``relationship()`` reaches: its
+        target model's table and its ``secondary`` association table."""
+        by_class_name = {qualified.rsplit(".", 1)[-1]: table for qualified, table in self.tables.items()}
+        found: dict[tuple[str, str], list[Table]] = {}
+        for qualified in self.tables:
+            cls = self.project.classes.get(qualified)
+            if cls is None:
+                continue
+            for item in cls.body:
+                if not (isinstance(item, nodes.AnnAssign) and isinstance(item.target, nodes.AssignName) and isinstance(item.value, nodes.Call)):
+                    continue
+                if self.project.resolve(item.value.func).rsplit(".", 1)[-1] != "relationship":
+                    continue
+                reached: list[Table | None] = []
+                target = item.value.args[0] if item.value.args else None
+                if isinstance(target, nodes.Const) and isinstance(target.value, str):
+                    reached.append(by_class_name.get(target.value.rsplit(".", 1)[-1]))
+                elif target is not None:
+                    reached.append(self.tables.get(self.project.resolve(target)))
+                for keyword in item.value.keywords or []:
+                    if keyword.arg == "secondary":
+                        value = keyword.value
+                        if isinstance(value, nodes.Const) and isinstance(value.value, str):
+                            reached.append(next((t for t in self.tables.values() if t.name == value.value), None))
+                        else:
+                            # A module-level Table in the model's own module: resolve()
+                            # follows imports, not plain assignments.
+                            local = f"{value.root().name}.{value.name}" if isinstance(value, nodes.Name) else ""
+                            reached.append(self.tables.get(self.project.resolve(value)) or self.tables.get(local))
+                found[(qualified, item.target.name)] = [table for table in reached if table is not None]
+        return found
+
+    def relationship_tables(self, model: str, attribute: str) -> list[Table]:
+        return self.relationships.get((model, attribute), [])
 
     def statement_tables(self, operation) -> tuple[list[Table], list[Table]]:
         """(tables read, tables written) by one database operation's statement."""

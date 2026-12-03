@@ -1,3 +1,13 @@
+## Before reading code: ask a question, then query
+
+Every lookup should answer a question the task raises ("what does `create_project` write?", "who calls `get_grant`?"), not survey a directory. FlowCheck answers most of them without reading whole files; the full list is under "Finding your way around" below, and `flowcheck query -h` shows every question.
+
+- Where something is and what it looks like: `flowcheck query locate NAME`, `outline FILE`, `source NAME` (just that function or class, with line numbers).
+- How it connects: `callers` / `callees NAME`, `path A B`, `tests NAME`.
+- What it does: `effects NAME` (reads, writes, transactions, resources), `schema TABLE`, `constraints FILE` (the rules for a file).
+- Reuse what you already know: do not re-read a file or rediscover a location already found.
+- Do not enumerate directories or dump several files with wildcards or shell loops; read a whole file when you are about to edit it, or when it is small enough that reading it is the cheapest answer.
+
 FlowForm uses a feature-based modular monolith built with Litestar.
 
 The application is organized around API features, independent worker workflows, and reusable components. Each component owns its functionality, with shared abstractions introduced only when justified.
@@ -231,11 +241,15 @@ Before reading files to work out how code connects, ask FlowCheck. Every answer 
 ```bash
 flowcheck query locate log_failure            # where it is: file, lines, signature
 flowcheck query outline app/api/errors.py     # a file's functions and classes with lines
-flowcheck query callers response_for          # who calls it, with call-site lines
+flowcheck query callers get_grant             # who calls it, with call-site lines
 flowcheck query path create_app log_failure   # how one thing reaches another
 flowcheck query graph app/api/errors.py --direction both
 flowcheck query inputs get_grant              # what a result depends on
 flowcheck query behaviour failure             # what a route or failure runs
 flowcheck query metrics get_grant             # measurements against limits, explained
 flowcheck query constraints app/features/surveys/routes.py  # import rules for a file
+flowcheck query source PermissionGuard.__call__   # one symbol's source, with line numbers
+flowcheck query tests get_grant                   # the tests that exercise it
+flowcheck query effects app/features/projects/service.py  # reads, writes, transactions, resources
+flowcheck query schema projects                   # a table's columns, identities and users
 ```

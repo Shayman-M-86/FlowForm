@@ -70,7 +70,7 @@ RELEASES = frozenset(
 ACQUIRE_METHODS = frozenset({"begin", "connect", "acquire", "start_session"})
 ACQUIRE_CALLS = frozenset({"builtins.open", "open"}) | v.HTTP_CLIENTS | v.ENGINE_FACTORIES
 DATABASE_WRITES = frozenset({"add", "add_all", "delete", "merge", "flush", "commit", "rollback", "refresh", "bulk_save_objects"})
-WRITE_PREFIXES = ("create", "add", "update", "delete", "remove", "save", "insert", "set", "upsert", "store", "revoke", "grant")
+WRITE_PREFIXES = ("create", "add", "update", "delete", "remove", "save", "insert", "set", "upsert", "store", "revoke", "grant", "assign")
 STATEMENT_WRITES = frozenset({"insert", "update", "delete"})
 HTTP_WRITES = frozenset({"post", "put", "patch", "delete", "send"})
 VALIDATORS = frozenset({"model_validate", "model_validate_json", "model_validate_strings", "validate_python", "validate_json", "validate"})
@@ -198,6 +198,9 @@ class Operations:
         if method_name(call) in RELEASES:
             return Operation("release", call, function, target, self.resource_of(call))
         if target in ACQUIRE_CALLS or method_name(call) in ACQUIRE_METHODS:
+            if isinstance(call.parent, (nodes.With, nodes.AsyncWith)):
+                # A `with` item: the statement's own acquire operation covers it.
+                return Operation("call", call, function, target, self.resource_of(call))
             return Operation("acquire", call, function, target, self.resource_of(call))
         resource = self.resource_of(call)
         if resource:

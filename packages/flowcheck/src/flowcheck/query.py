@@ -28,6 +28,7 @@ never silently picks one.
 import argparse
 import difflib
 import json
+import re
 import sys
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -727,6 +728,71 @@ def system_model(index: Index, args) -> tuple[dict, list[str]]:
     return data, text
 
 
+def source(index: Index, args) -> tuple[dict, list[str]]:
+    """The exact source of one function, class or method, decorators
+    included, with line numbers: the read without a whole-file dump."""
+    entity = index.resolve(args.target)
+    if entity.kind == "module":
+        raise QueryError(f"{args.target!r} is a file; name a function, class or method in it (`flowcheck query outline {entity.file}` lists them)")
+    node = index.node(entity)
+    start = node.decorators.fromlineno if getattr(node, "decorators", None) else entity.line
+    lines = index.project.sources[index.project.module_of[entity.file]].splitlines()[start - 1 : entity.end_line]
+    width = len(str(entity.end_line))
+    text = [f"{entity.kind} {entity.id}  {entity.file}:{start}-{entity.end_line}", ""]
+    text += [f"{number:>{width}}  {line}" for number, line in enumerate(lines, start)]
+    return {"target": entity.to_dict(), "start": start, "source": "\n".join(lines)}, text
+
+
+TEST_DIRECTORIES = ("tests", "packages")
+
+
+def tests(index: Index, args) -> tuple[dict, list[str]]:
+    """Test files that exercise a symbol or file: they import its module (or
+    name it by dotted path, as monkeypatch does) and mention it, with the lines."""
+    entity = index.resolve(args.target)
+    module = index.project.module_of[entity.file]
+    short = entity.id.rsplit(".", 1)[-1] if entity.kind != "module" else ""
+    word = re.compile(rf"\b{re.escape(short)}\b") if short else None
+    root = index.project.root
+    found = []
+    for directory in TEST_DIRECTORIES:
+        for path in sorted((root / directory).rglob("test_*.py")) if (root / directory).is_dir() else ():
+            if any(part in {".venv", "node_modules", "__pycache__"} for part in path.parts):
+                continue
+            text = path.read_text(errors="ignore")
+            refers = module in text or f"from {module.rpartition('.')[0]} import {module.rpartition('.')[2]}" in text
+            if not refers:
+                continue
+            lines = [number for number, line in enumerate(text.splitlines(), 1) if (word.search(line) if word else module in line)]
+            if lines:
+                found.append({"file": str(path.relative_to(root)), "lines": lines})
+    text = [f"Tests mentioning {entity.id} ({entity.at}): {plural(len(found), 'file')}"]
+    for item in found[: args.limit]:
+        shown = ", ".join(map(str, item["lines"][:12])) + (" ..." if len(item["lines"]) > 12 else "")
+        text.append(f"  {item['file']}  lines {shown}")
+    return {"target": entity.to_dict(), "tests": found}, text + more(len(found), args.limit)
+
+
+EFFECT_KINDS = "read,write,acquire,release,global_state,hidden_input"
+
+
+def effects(index: Index, args) -> tuple[dict, list[str]]:
+    """``operations`` narrowed to what changes or reaches beyond the code:
+    database and external reads and writes, resources, global and hidden state."""
+    args.kind = args.kind or EFFECT_KINDS
+    return operations_of(index, args)
+
+
+def schema(index: Index, args) -> tuple[dict, list[str]]:
+    """A table's store and columns with their identities, and the endpoints
+    that read or write it (``system`` for one table or model)."""
+    model = index.project.facts.system
+    if not any(table.name == args.name or table.model.endswith(f".{args.name}") for table in model.tables.values()):
+        names = sorted(table.name for table in model.tables.values())
+        raise QueryError(f"{args.name!r} is no table or model; tables: {', '.join(names)}")
+    return system_model(index, args)
+
+
 def more(total: int, limit: int, indent: str = "") -> list[str]:
     return [f"{indent}... {total - limit} more (raise --limit)"] if total > limit else []
 
@@ -804,6 +870,26 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "help": "the system model: endpoints, contracts, stores, identities; or one identity's, table's or endpoint's lifecycle",
         "examples": ["system", "system SurveyId", "system surveys", 'system "GET /projects"'],
     },
+    "source": {
+        "run": source,
+        "help": "the exact source of one function, class or method, with line numbers",
+        "examples": ["source create_project", "source PermissionGuard.__call__", "source app/features/projects/service.py:15"],
+    },
+    "tests": {
+        "run": tests,
+        "help": "the test files that exercise a symbol or file, with the lines that mention it",
+        "examples": ["tests get_grant", "tests app/features/projects/service.py"],
+    },
+    "effects": {
+        "run": effects,
+        "help": "what a function, class or file does beyond computing: database and external reads and writes, resources, global and hidden state",
+        "examples": ["effects app/features/projects/service.py", "effects create_project --kind write"],
+    },
+    "schema": {
+        "run": schema,
+        "help": "a table's store and columns with their identities, and the endpoints that read or write it",
+        "examples": ["schema projects", "schema ProjectMembership"],
+    },
     "behaviour": {
         "run": behaviours,
         "help": "the behaviours (routes, lifespans, failure handling), or what one runs",
@@ -856,6 +942,8 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("location", metavar="FILE:LINE")
         elif name == "behaviour":
             sub.add_argument("name", nargs="?", metavar="NAME", help="part of a behaviour's name (omit to list them)")
+        elif name == "schema":
+            sub.add_argument("name", metavar="TABLE", help="a table name (projects) or ORM model (ProjectMembership)")
         elif name == "system":
             sub.add_argument(
                 "name",
@@ -876,6 +964,8 @@ def parser() -> argparse.ArgumentParser:
             )
             sub.add_argument("--mermaid", action="store_true", help="print a Mermaid flowchart")
             sub.add_argument("--include-inner", action="store_true", help="also start from everything defined inside the target")
+        if name == "effects":
+            sub.add_argument("--kind", default="", help=f"only these kinds, comma-separated (default: {EFFECT_KINDS})")
         if name == "operations":
             sub.add_argument(
                 "--kind",

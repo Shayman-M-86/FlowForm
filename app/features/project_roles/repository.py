@@ -1,0 +1,92 @@
+"""Project role queries, each scoped to the role's project."""
+
+from collections.abc import Sequence, Set
+
+from sqlalchemy import BigInteger, delete, literal, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.features.project_roles.errors import PermissionCatalogueIncompleteError, ProjectRoleNameConflictError
+from app.features.project_roles.schemas import CreateRoleRequest, UpdateRoleRequest
+from app.models.orm import Permission, ProjectRole, project_role_permissions
+from app.models.schema.enums import ProjectPermission
+from app.models.schema.types import ProjectId, ProjectRoleId
+
+
+async def list_roles(session: AsyncSession, project_id: ProjectId) -> Sequence[ProjectRole]:
+    return (
+        await session.scalars(
+            select(ProjectRole)
+            .options(selectinload(ProjectRole.permissions))
+            .where(ProjectRole.project_id == project_id)
+            .order_by(ProjectRole.created_at, ProjectRole.id)
+        )
+    ).all()
+
+
+async def read_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId) -> ProjectRole:
+    """The role as it now is in this transaction, replacing any copy loaded earlier."""
+    return (
+        await session.scalars(
+            select(ProjectRole)
+            .options(selectinload(ProjectRole.permissions))
+            .where(ProjectRole.project_id == project_id, ProjectRole.id == role_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one()
+
+
+async def lock_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId) -> bool | None:
+    """Lock the role until the transaction ends. Whether it is a system role,
+    or None when the project has no such role."""
+    return await session.scalar(
+        select(ProjectRole.is_system_role).where(ProjectRole.project_id == project_id, ProjectRole.id == role_id).with_for_update()
+    )
+
+
+async def create_role(session: AsyncSession, project_id: ProjectId, data: CreateRoleRequest) -> ProjectRoleId:
+    role_id = await session.scalar(
+        insert(ProjectRole)
+        .values(project_id=project_id, name=data.name, description=data.description)
+        .on_conflict_do_nothing(index_elements=[ProjectRole.project_id, ProjectRole.name])
+        .returning(ProjectRole.id)
+    )
+    if role_id is None:
+        raise ProjectRoleNameConflictError
+    return role_id
+
+
+async def update_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId, data: UpdateRoleRequest) -> None:
+    """Change the role's own columns. The name is the only unique value they
+    hold, so an integrity violation here is a name conflict."""
+    columns = data.model_dump(exclude_unset=True, exclude={"permissions"})
+    if not columns:
+        return
+    try:
+        await session.execute(update(ProjectRole).where(ProjectRole.project_id == project_id, ProjectRole.id == role_id).values(columns))
+    except IntegrityError as error:
+        raise ProjectRoleNameConflictError from error
+
+
+async def clear_permissions(session: AsyncSession, role_id: ProjectRoleId) -> None:
+    await session.execute(delete(project_role_permissions).where(project_role_permissions.c.role_id == role_id))
+
+
+async def assign_permissions(session: AsyncSession, role_id: ProjectRoleId, names: Set[ProjectPermission]) -> None:
+    assigned = await session.scalars(
+        insert(project_role_permissions)
+        .from_select(
+            ["role_id", "permission_id"],
+            select(literal(role_id, BigInteger), Permission.id).where(Permission.name.in_(names)),
+        )
+        .returning(project_role_permissions.c.permission_id)
+    )
+    if len(assigned.all()) != len(names):
+        raise PermissionCatalogueIncompleteError
+
+
+async def delete_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId) -> None:
+    """Members holding the role keep their membership without a role."""
+    await session.execute(delete(ProjectRole).where(ProjectRole.project_id == project_id, ProjectRole.id == role_id))

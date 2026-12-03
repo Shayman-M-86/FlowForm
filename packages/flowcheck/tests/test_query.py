@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("flowcheck")
 
 from flowcheck import query  # noqa: E402
-from support import frozen_repository  # noqa: E402
+from support import REPOSITORY, frozen_repository  # noqa: E402
 
 
 def ask(capsys, *words):
@@ -86,3 +86,34 @@ def test_inputs_metrics_behaviour_and_findings(capsys):
     assert len(data["decisions"]) == 4 and "app.api.errors.RESPONSES" in data["setup"]
     _, data = ask(capsys, "findings", "log_exception", "--rule", "FF-R8")
     assert data["findings"] and all(f["rule"].startswith("FF-R8") for f in data["findings"])
+
+
+def ask_live(capsys, *words):
+    code = query.main(["--root", str(REPOSITORY), "--json", *words])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_source_returns_one_symbol_with_its_lines(capsys):
+    code, data = ask_live(capsys, "source", "app.api.guards.permissions.repository.get_grant")
+    assert code == 0
+    assert data["source"].lstrip().startswith("async def get_grant(")
+    assert data["start"] == data["target"]["line"]
+    code, data = ask_live(capsys, "source", "app/api/guards/permissions/repository.py")
+    assert code == 2 and "outline" in data["error"]  # a file is not a symbol
+
+
+def test_tests_find_the_tests_that_exercise_a_symbol(capsys):
+    _, data = ask_live(capsys, "tests", "app.api.guards.permissions.repository.get_grant")
+    files = {item["file"] for item in data["tests"]}
+    assert "tests/test_permission_repository.py" in files
+    assert all(item["lines"] for item in data["tests"])
+
+
+def test_effects_and_schema_narrow_operations_and_system(capsys):
+    _, data = ask_live(capsys, "effects", "app/features/projects/service.py")
+    kinds = {row["kind"] for row in data["operations"]}
+    assert kinds <= {"read", "write", "acquire", "release", "global_state", "hidden_input"} and "write" in kinds
+    _, data = ask_live(capsys, "schema", "projects")
+    assert data["table"]["store"] == "core" and any(column["name"] == "id" for column in data["table"]["columns"])
+    code, data = ask_live(capsys, "schema", "nonexistent")
+    assert code == 2 and "tables:" in data["error"]

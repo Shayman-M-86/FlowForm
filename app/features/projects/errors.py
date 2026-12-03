@@ -9,9 +9,9 @@ class ProjectSlugConflictError(ConflictError):
     detail = "A project with this slug already exists."
 
 
-class PermissionCatalogueIncompleteError(ApplicationError):
-    detail = "The permission catalogue has not been initialized."
-
-
 class ProjectHasSubmissionsError(ConflictError):
     detail = "The project has survey submissions; their responses must be deleted before the project."
+
+
+class PermissionCatalogueIncompleteError(ApplicationError):
+    detail = "The permission catalogue has not been initialized."

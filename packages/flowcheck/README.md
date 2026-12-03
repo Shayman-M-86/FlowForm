@@ -455,7 +455,9 @@ may raise), its `indirection` (the longest chain of calls in which every hop
 does work, a decision or an effect, so one-line hand-offs, dependency providers
 and pure vocabulary are not hops), the tables it `writes`, the architectural
 `domains` it reaches (a feature laid out as routes, service and repository is
-one) and its framework `mechanisms` (the handler and its own guards). Failure
+one; the layers designed for sharing, repositories, capabilities, models,
+integrations and database, are listed but not counted, so reusing a shared
+query is free while reaching into another feature is not) and its framework `mechanisms` (the handler and its own guards). Failure
 handling adds the failure model's `decisions` (most times one exception's class
 is decided on) and `setup` (registering and building functions, class-keyed
 tables). Functions run and conditions are shown, not graded. A route is
@@ -517,7 +519,8 @@ between components. From the code it extracts every mounted endpoint (handler,
 the middleware and guards that run first, parameters, response schema), every
 ORM table and the store it belongs to (by declarative base), each endpoint's
 database reads and writes (through the operation model, attributed to the
-tables the reading or writing function names) and the fields each response
+tables each statement names, including those behind a relationship it
+navigates, such as `selectinload(Role.permissions)` and its secondary table) and the fields each response
 sends, nested schemas included. Identities are resolved through annotations and
 aliases: `PathSurveyId` and `Mapped[SurveyId | None]` are both the survey
 identity.
@@ -617,6 +620,10 @@ gives the same answer as data.
 | `flow FILE:LINE` | value provenance at a line |
 | `inputs FUNCTION` | the values from outside a function its result depends on |
 | `behaviour [NAME]` | routes, lifespans and failure handling, or everything one runs (with the failure model's decisions and wiring) |
+| `source SYMBOL` | the exact source of one function, class or method, decorators included, with line numbers |
+| `tests TARGET` | test files that import or name the symbol's module and mention it, with the lines |
+| `effects TARGET` | `operations` narrowed to reads, writes, resources, global and hidden state |
+| `schema TABLE` | a table's store, columns and identities, and the endpoints that read or write it |
 | `operations TARGET` | what each call and meaningful statement does, with lines (`--kind`) |
 | `cfg FUNCTION` | the control-flow graph, exceptional paths included (`--mermaid`) |
 | `system [NAME]` | the system model, or one identity's, table's or endpoint's lifecycle |

@@ -14,7 +14,7 @@ from flowcheck.cfg import build  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
-from flowcheck.hotspots import LIMITS, exempt, grade, settings, unlimited  # noqa: E402
+from flowcheck.hotspots import LIMITS, SHARED_LAYERS, exempt, grade, settings, unlimited  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
@@ -266,3 +266,11 @@ def test_unlimited_measurements_are_measured_but_not_graded(tmp_path):
     (tmp_path / "pyproject.toml").write_text('[tool.flowcheck.hotspots.unlimited]\n"app/x.py" = ["consumer"]\n')
     with pytest.raises(ValueError, match="unlimited"):
         settings(SimpleNamespace(root=tmp_path))
+
+
+def test_shared_layers_are_listed_but_not_counted_as_domains():
+    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    for row in result["behaviours"]:
+        owned = [domain for domain in row.get("domains_detail", []) if domain not in SHARED_LAYERS]
+        assert row["metrics"]["domains"] == len(owned), row["name"]
+    assert "app/repositories" in SHARED_LAYERS and "app/features" not in SHARED_LAYERS

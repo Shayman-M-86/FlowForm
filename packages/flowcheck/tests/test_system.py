@@ -64,3 +64,8 @@ def test_declarations_reject_unknown_names():
         load('[operations."GET /x"]\nrequires = ["nobody"]\n')
     with pytest.raises(ValueError, match="lifetime"):
         load('[guarantees.g]\nlifetime = "forever"\n')
+
+
+def test_relationship_loads_read_their_tables(model):
+    reached = {table.name for table in model.relationship_tables("app.models.orm.project.ProjectRole", "permissions")}
+    assert reached == {"permissions", "project_role_permissions"}  # the target and its secondary table

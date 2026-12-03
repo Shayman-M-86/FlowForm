@@ -180,7 +180,7 @@ def behaviour_evidence(name: str, row: dict, limits: dict) -> list[str]:
     if row.get("writes_detail") and "writes" in row["over"]:
         found.append("Writes " + ", ".join(row["writes_detail"]))
     if row.get("domains_detail") and "domains" in row["over"]:
-        found.append("Reaches " + ", ".join(row["domains_detail"]))
+        found.append("Reaches " + ", ".join(row["domains_detail"]) + " (shared layers listed, not counted)")
     if row.get("shared"):
         found.append("Shared middleware and guards, measured in their own rows: " + ", ".join(explain.label(name) for name in row["shared"]))
     if row.get("setup_detail") and "setup" in row["over"]:

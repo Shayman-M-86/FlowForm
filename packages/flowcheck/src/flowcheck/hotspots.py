@@ -52,9 +52,11 @@ startup is the composition root and is left to create_app's own row)
                   decision or an effect); one-line hand-offs, dependency
                   providers and pure vocabulary are not hops
     writes        tables it writes
-    domains       architectural domains that code lives in: a feature package
-                  or layer (app/features/x, app/models, app/api, ...), so a
-                  feature laid out as routes, service and repository is one
+    domains       architectural domains that code lives in, other than the
+                  layers designed for sharing (repositories, capabilities,
+                  models, integrations, database): its own feature, other
+                  features, app/api, app/core. A feature laid out as routes,
+                  service and repository is one; reusing a shared query is free
     mechanisms    callbacks the framework runs for it: its handler and its own
                   guards (dependency providers are how a handler receives its
                   services, not a separate hand-off)
@@ -267,6 +269,12 @@ def is_route(item) -> bool:
     return item.name.split(" ", 1)[0] in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 
 
+# Layers Claude.md designates for sharing: shared queries (repositories),
+# reusable functionality (capabilities), shared data structures (models),
+# external providers (integrations) and database infrastructure (database).
+SHARED_LAYERS = frozenset({"app/repositories", "app/capabilities", "app/models", "app/integrations", "app/database"})
+
+
 def domains(project, parts: dict) -> list[str]:
     """The architectural domains (a feature package or layer: app/features/x,
     app/models, app/api, ...) a behaviour's code lives in, reviewed units
@@ -313,7 +321,9 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
             "paths": 1 + sum(count - 1 for count in ways.values()),
             "indirection": depth,
             "writes": len(writes),
-            "domains": len(domains(project, parts)),
+            # Shared layers are where the architecture puts code to be shared:
+            # reaching them is the design, not sprawl.
+            "domains": len([domain for domain in domains(project, parts) if domain not in SHARED_LAYERS]),
             "mechanisms": mechanisms,
             "decisions": 0,
             "setup": 0,
@@ -402,7 +412,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     effects = effects or project.facts.effects
     runs = behaviour.runs(graphs)
 
-    def graded(values, unit, describe, ungraded: set[str] = frozenset()):  # noqa: B006 - read-only
+    def graded(values, unit, describe, ungraded: frozenset[str] | set[str] = frozenset()):
         row = {"metrics": values, **grade(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded})}
         row["explanations"] = {metric: describe(metric) for metric in [*row["over"], *row["near"]]}
         return row

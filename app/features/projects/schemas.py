@@ -1,11 +1,12 @@
 """Contracts owned by the projects feature."""
 
-from typing import Annotated, Self
+from typing import Annotated
 
 from annotated_types import Gt
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict
 
 from app.models.schema.enums import PermissionName
+from app.models.schema.patch import PatchRequest
 from app.models.schema.types import ProjectId, ProjectName, Slug, Timestamp, UserId
 
 
@@ -16,20 +17,9 @@ class CreateProjectRequest(BaseModel):
     slug: Slug
 
 
-class UpdateProjectRequest(BaseModel):
-    """A partial update: an omitted or null field is unchanged, and at least one
-    field must have a value."""
-
-    model_config = ConfigDict(extra="forbid")
-
+class UpdateProjectRequest(PatchRequest):
     name: ProjectName | None = None
     slug: Slug | None = None
-
-    @model_validator(mode="after")
-    def changes_something(self) -> Self:
-        if self.name is None and self.slug is None:
-            raise ValueError("at least one field is required")
-        return self
 
 
 class ProjectRead(BaseModel):

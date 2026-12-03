@@ -5,6 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 from auth0_api_python.errors import MissingAuthorizationError
+from litestar.testing import TestClient
+
+from app.api.guards.permissions.tokens import Grant
+from app.core.app import create_app
+from app.core.settings import Settings
+from app.models.schema.enums import PermissionName
 
 
 @pytest.fixture(autouse=True)
@@ -52,3 +58,53 @@ def mock_user_auth(monkeypatch):
         "app.api.middleware.authentication.create_auth0_client",
         lambda settings, client: SimpleNamespace(verify_request=verify_request),
     )
+
+
+@pytest.fixture
+def feature_client(mock_user_auth, health_settings):
+    """A client for feature routes whose services are stubbed: the real
+    application, middleware and guards on unused in-memory databases."""
+    # _env_file is a pydantic-settings init option outside the field signature.
+    values: dict = {
+        **health_settings,
+        "_env_file": None,
+        "core_database_url": "sqlite+aiosqlite:///:memory:",
+        "response_database_url": "sqlite+aiosqlite:///:memory:",
+    }
+    with TestClient(create_app(Settings(**values))) as client:
+        yield client
+
+
+@pytest.fixture
+def granted(monkeypatch):
+    """The permissions the guard's database lookup grants every user. Tests
+    remove from the set to deny one."""
+    permissions: set[PermissionName] = set()
+
+    async def get_grant(session, user_id, project_id, survey_id):
+        return Grant(user_id=user_id, project_id=project_id, survey_id=survey_id, permissions=frozenset(permissions))
+
+    monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
+    return permissions
+
+
+class Transaction:
+    """Stands in for a session in service tests: records whether its
+    transaction committed or rolled back."""
+
+    def __init__(self) -> None:
+        self.outcome: str | None = None
+
+    def begin(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, error_type, error, traceback):
+        self.outcome = "rolled back" if error else "committed"
+
+
+@pytest.fixture
+def transaction():
+    return Transaction()
