@@ -44,11 +44,20 @@ Files
 
 Behaviours (each route, lifespan and the handling of a raised exception;
 startup is the composition root and is left to create_app's own row)
-    functions     app functions it runs (behaviour.py)
-    files         files they live in
-    cognitive     their summed cognitive complexity
-    conditions    conditions in them
-    mechanisms    separate callbacks the framework runs for it
+    cognitive     decisions in its own code, weighted by nesting
+    paths         ways a request can go through it: one, plus each extra way
+                  through each function it runs (branches and explicit
+                  raises; not every exception a call may raise)
+    indirection   the longest chain of calls in which every hop does work (a
+                  decision or an effect); one-line hand-offs, dependency
+                  providers and pure vocabulary are not hops
+    writes        tables it writes
+    domains       architectural domains that code lives in: a feature package
+                  or layer (app/features/x, app/models, app/api, ...), so a
+                  feature laid out as routes, service and repository is one
+    mechanisms    callbacks the framework runs for it: its handler and its own
+                  guards (dependency providers are how a handler receives its
+                  services, not a separate hand-off)
     decisions     most times one exception's class is decided on while it is
                   handled: Litestar's handler lookup plus every isinstance,
                   MRO walk or class-keyed table in the callbacks
@@ -58,7 +67,15 @@ startup is the composition root and is left to create_app's own row)
 
 A behaviour's complexity is spread over small pieces, so no function or file
 measurement sees it: three tidy callbacks can still decide one exception's
-class four times.
+class four times. Functions run and conditions are shown but not graded:
+counting functions penalises decomposition (five named steps read like a
+checklist, and inlining them would lower the count while making the code
+worse).
+
+A route is measured by what is its own. Middleware and guards that two or
+more routes run (authentication, ``require_user``) are left out of each
+route's row and measured once, in a "shared: ... (N routes)" row: adding a
+guard every route uses then shows up once, not as a rise in every route.
 
 Every category has a limit (``LIMITS``, overridable under
 ``[tool.flowcheck.hotspots]``). A value at or over its limit is *over*; at 75%
@@ -84,7 +101,7 @@ from typing import Any
 
 import networkx as nx
 
-from flowcheck import behaviour, codemetrics, explain, failure_model, files, structure
+from flowcheck import architecture, behaviour, codemetrics, explain, failure_model, files, structure
 from flowcheck.failure_model import Model
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
@@ -123,16 +140,17 @@ LIMITS: dict[str, dict[str, float]] = {
         "lines": 300,
     },
     "behaviours": {
-        # Every guarded route runs the authentication middleware, the
-        # permission guard and its handler (3 mechanisms) across routes,
-        # service and the two reviewed contracts, each counted as one file
-        # (4 files; behaviour.py): files and mechanisms sit one above that
-        # baseline, so only routes that add to it are flagged.
-        "functions": 8,
-        "files": 5,
+        # What a reader must hold to follow a behaviour (behaviour.py): its
+        # decisions, its ways through, the longest chain of calls that each do
+        # work, the tables it writes, the domains it reaches and the framework
+        # hand-offs it adds. A route is measured without the middleware and
+        # guards other routes share. Functions run are reported, not graded.
         "cognitive": 15,
-        "conditions": 8,
-        "mechanisms": 4,
+        "paths": 10,
+        "indirection": 4,
+        "writes": 6,
+        "domains": 3,
+        "mechanisms": 3,
         "decisions": 3,
         "setup": 4,
     },
@@ -146,13 +164,29 @@ NEAR = 0.75
 def settings(project) -> tuple[dict[str, dict[str, float]], int]:
     configured = tool_settings(project.root, "flowcheck").get("hotspots", {})
     where = "[tool.flowcheck.hotspots]"
-    if unexpected := configured.keys() - {"categories", *LIMITS}:
-        raise ValueError(f"{where}: unknown keys {sorted(unexpected)}; expected categories, {', '.join(LIMITS)}")
+    if unexpected := configured.keys() - {"categories", "unlimited", *LIMITS}:
+        raise ValueError(f"{where}: unknown keys {sorted(unexpected)}; expected categories, unlimited, {', '.join(LIMITS)}")
+    for pattern, names in configured.get("unlimited", {}).items():
+        if not isinstance(names, list) or (unknown := set(names) - LIMITS["files"].keys()):
+            raise ValueError(f"{where}.unlimited: {pattern!r} must list file measurements; expected {', '.join(LIMITS['files'])}")
     for unit, defaults in LIMITS.items():
         if unknown := configured.get(unit, {}).keys() - defaults.keys():
             raise ValueError(f"{where}.{unit}: unknown measurements {sorted(unknown)}; expected {', '.join(defaults)}")
     limits = {unit: {**defaults, **configured.get(unit, {})} for unit, defaults in LIMITS.items()}
     return limits, int(configured.get("categories", CATEGORIES))
+
+
+def unlimited(project) -> dict[str, tuple[str, ...]]:
+    """File pattern -> file measurements not graded for matching files
+    (``[tool.flowcheck.hotspots.unlimited]``): still measured and shown, never
+    over or near a limit. For files whose role makes the measurement
+    meaningless, such as a shared vocabulary every layer imports."""
+    configured = tool_settings(project.root, "flowcheck").get("hotspots", {})
+    return {pattern: tuple(names) for pattern, names in configured.get("unlimited", {}).items()}
+
+
+def exempt(path: str, patterns: dict[str, tuple[str, ...]]) -> set[str]:
+    return {name for pattern, names in patterns.items() if architecture.matches(path, [pattern]) for name in names}
 
 
 def grade(values: dict[str, float], limits: dict[str, float]) -> dict[str, Any]:
@@ -216,24 +250,114 @@ def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str
     }
 
 
+# Request phases whose entry points routes share: the authentication
+# middleware and guards. One run by two or more routes is measured once, as its
+# own row, instead of being charged to every route that runs it.
+SHARED_PHASES = frozenset({"authentication", "authorization"})
+
+
+def shared_entries(graphs: Graphs, behaviours) -> dict[str, int]:
+    """Middleware and guards run by two or more routes, with how many."""
+    phases = {entry.symbol: entry.phase for entry in graphs.execution.entries if entry.context.startswith("request:")}
+    counts: Counter[str] = Counter(root for item in behaviours if is_route(item) for root in set(item.roots) if phases.get(root) in SHARED_PHASES)
+    return {root: count for root, count in counts.items() if count >= 2}
+
+
+def is_route(item) -> bool:
+    return item.name.split(" ", 1)[0] in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+
+
+def domains(project, parts: dict) -> list[str]:
+    """The architectural domains (a feature package or layer: app/features/x,
+    app/models, app/api, ...) a behaviour's code lives in, reviewed units
+    included."""
+    paths = [project.paths[project.functions[name].root().name] for name in parts["runs"]]
+    for unit in parts["contracts"]:
+        symbol = next(iter(contracts.UNITS[unit]))
+        if symbol in project.functions:
+            paths.append(project.paths[project.functions[symbol].root().name])
+    return sorted({architecture.domain(path) for path in paths})
+
+
 def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str, Any]]:
-    """Every behaviour but startup, with its failure-model measurements."""
+    """Every behaviour but startup, with its failure-model measurements.
+
+    A route is measured by what is its own: middleware and guards that other
+    routes run too are left out of its row and measured once, as a "shared:"
+    row. Dependency providers count as its functions but not as mechanisms:
+    injection is how every handler receives its services, not an extra hand-off.
+    Spread is counted in architectural domains, not files, so a feature laid
+    out as routes, service, repository and dependencies is one domain."""
     pipeline = project.facts.pipeline
     graph = behaviour.runs(graphs)
     complexity = {name: values["cognitive"] for name, values in functions.items()}
     conditions = {name: values["conditions"] for name, values in functions.items()}
     units = contracts.reviewed_units(project)
+    phases = {entry.symbol: entry.phase for entry in graphs.execution.entries if entry.context.startswith("request:")}
+    items = [item for item in behaviour.behaviours(project, graphs, pipeline) if not item.name.startswith("startup:")]
+    shared = shared_entries(graphs, items)
     found = {}
-    for item in behaviour.behaviours(project, graphs, pipeline):
-        if item.name.startswith("startup:"):
-            continue
-        parts = behaviour.extent(project, graph, complexity, conditions, item.roots, units)
-        values: dict[str, Any] = {name: parts[name] for name in ("functions", "files", "cognitive", "conditions", "mechanisms")}
-        values["decisions"] = values["setup"] = 0
-        detail: dict[str, Any] = {"entry_points": list(item.roots), "contracts": parts["contracts"], "anchor": project.functions[item.main]}
+
+    def measured(roots, mechanisms: int) -> tuple[dict, dict]:
+        parts = behaviour.extent(project, graph, complexity, conditions, roots, units)
+        own = set(parts["runs"])
+        ways = {name: behaviour.paths(project.facts.cfg(project.functions[name])) for name in own if name in project.functions}
+        working = {name for name in own if behaviour.does_work(project, name, complexity)}
+        depth, chain = behaviour.indirection(graph, [root for root in roots if root in own], own, working)
+        writes = behaviour.written(project, own)
+        values: dict[str, Any] = {
+            "cognitive": parts["cognitive"],
+            # Ways through the behaviour: one, plus every extra way through
+            # each of its functions (branches add up across calls, as in
+            # cyclomatic complexity, rather than multiply).
+            "paths": 1 + sum(count - 1 for count in ways.values()),
+            "indirection": depth,
+            "writes": len(writes),
+            "domains": len(domains(project, parts)),
+            "mechanisms": mechanisms,
+            "decisions": 0,
+            "setup": 0,
+            # Shown, not graded: counting functions penalises decomposition.
+            "functions": parts["functions"],
+            "conditions": parts["conditions"],
+        }
+        parts["detail"] = {
+            "paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
+            "indirection_detail": [explain.label(name) for name in chain],
+            "writes_detail": sorted(writes),
+        }
+        return values, parts
+
+    for item in items:
+        roots = list(item.roots)
+        mechanisms = len({units.get(root, root) for root in roots})
+        if is_route(item):
+            roots = [root for root in roots if root not in shared]
+            mechanisms = len({units.get(root, root) for root in roots if phases.get(root) != "dependency"})
+        values, parts = measured(roots, mechanisms)
+        detail: dict[str, Any] = {
+            "entry_points": roots,
+            "shared": sorted(set(item.roots) - set(roots)),
+            "contracts": parts["contracts"],
+            "domains_detail": domains(project, parts),
+            "anchor": project.functions[item.main],
+            **parts["detail"],
+        }
         if item.name.startswith("failure:"):
             detail |= failure_detail(project, pipeline, values)
         found[item.name] = {"metrics": values, **detail}
+    for root, count in sorted(shared.items()):
+        values, parts = measured([root], 1)
+        name = f"shared: {explain.label(root)} ({count} routes)"
+        found[name] = {
+            "metrics": values,
+            "entry_points": [root],
+            "shared": [],
+            "contracts": parts["contracts"],
+            "domains_detail": domains(project, parts),
+            "anchor": project.functions[root],
+            **parts["detail"],
+        }
     return found
 
 
@@ -270,6 +394,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     """Graded measurements for every function and file (no findings, no
     history): what the guard rules use."""
     limits, categories = settings(project)
+    free = unlimited(project)
     found = regions(project)
     functions = function_metrics(project, graphs, found, effects)
     file_values = file_metrics(project, graphs, functions)
@@ -277,8 +402,8 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     effects = effects or project.facts.effects
     runs = behaviour.runs(graphs)
 
-    def graded(values, unit, describe):
-        row = {"metrics": values, **grade(values, limits[unit])}
+    def graded(values, unit, describe, ungraded: set[str] = frozenset()):  # noqa: B006 - read-only
+        row = {"metrics": values, **grade(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded})}
         row["explanations"] = {metric: describe(metric) for metric in [*row["over"], *row["near"]]}
         return row
 
@@ -297,7 +422,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
             for name, values in functions.items()
         },
         "files": {
-            path: graded(values, "files", lambda metric, path=path: explain.file(project, graphs, path, metric, functions))
+            path: graded(values, "files", lambda metric, path=path: explain.file(project, graphs, path, metric, functions), exempt(path, free))
             for path, values in file_values.items()
         },
         "classes": {

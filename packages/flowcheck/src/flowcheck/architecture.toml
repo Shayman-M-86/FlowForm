@@ -57,6 +57,13 @@
 #   require_roles           every group has a file with each of these roles
 #   acyclic                 no import cycles among targets (or among groups)
 #   type_checking           count `if TYPE_CHECKING:` imports too (default no)
+#   allowed_calls           the target's functions may only call app functions
+#                           (or methods of an injected app class) in these files
+#   allowed_constructions   the target's functions may only construct app classes
+#                           defined in these files
+#   forbidden_operations    operation kinds the target's functions may not perform
+#                           themselves (read, write, acquire, release, ...;
+#                           operations.py): calls into app code are allowed_calls'
 #   message, suggestion     override the rule's wording for this constraint
 #
 # Importers in the same group as the target (or the target file itself) are
@@ -147,3 +154,19 @@ suggestion = "Keep the schema inside its feature. If other code needs the shape,
   [[rule.constraint]]
   target = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**"]
   allowed_consumers = ["app/features/{feature}/**"]
+
+# Call contracts: what each role's code may call, not only what it may import.
+
+[[rule]]
+id = "FF-R3-017"
+severity = "error"
+detection = "A route handler calls app code other than its own feature's service (module functions, or methods on an injected service instance) or a capability, constructs app classes other than schemas and errors, or performs a database operation or transaction itself"
+message = "This route handler bypasses its feature's service."
+suggestion = "Call the feature's service, which owns the operation (module functions, or methods on the injected service instance). A query that serves this feature belongs in its repository, behind the service; one several features share belongs in a capability."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/routes.py"]
+  allowed_calls = ["app/features/{feature}/service.py", "app/features/{feature}/services/**", "app/capabilities/**"]
+  allowed_constructions = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**", "app/features/{feature}/errors.py", "app/models/schema/**"]
+  forbidden_operations = ["read", "write", "acquire", "release"]
+

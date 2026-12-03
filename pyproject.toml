@@ -125,16 +125,15 @@ ignore_names = [
 # (FF-C-002, FF-C-003). Limits default to hotspots.LIMITS; override any here,
 # e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
 categories = 3
+# A repository or service legitimately imports the ORM models, schema types and
+# enums, the permission vocabulary and the database config: five layers before
+# anything unusual. 8 flags files reaching well beyond that.
+files = { cross_domain = 8 }
 
-[tool.flowcheck.hotspots.behaviours]
-# Limits are reached at their value. Every guarded route runs the
-# authentication middleware, the permission guard and its handler (3
-# mechanisms) across routes, service and the two reviewed security contracts,
-# each counted as one file and function, not what it runs (4 files): the
-# limits sit one above that baseline so only routes that add to it are flagged.
-# A changed (unreviewed) contract counts as the route's own code until reviewed.
-mechanisms = 4
-files = 5
+[tool.flowcheck.hotspots.unlimited]
+# Measurements not graded for these files (still shown by `flowcheck hotspots`).
+# The shared enums are vocabulary every layer imports: many consumers is their purpose.
+"app/models/schema/enums.py" = ["consumers"]
 
 [tool.pytest.ini_options]
 # The application's tests only. FlowCheck's suite (packages/flowcheck/tests)

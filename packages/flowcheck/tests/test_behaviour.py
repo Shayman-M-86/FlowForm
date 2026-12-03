@@ -9,13 +9,16 @@ pytest.importorskip("flowcheck")
 
 from flowcheck import architecture as a  # noqa: E402
 from flowcheck import codemetrics  # noqa: E402
+from flowcheck.behaviour import paths  # noqa: E402
+from flowcheck.cfg import build  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
-from flowcheck.hotspots import LIMITS, grade, settings  # noqa: E402
+from flowcheck.hotspots import LIMITS, exempt, grade, settings, unlimited  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
+from support import frozen_repository  # noqa: E402
 from test_flowcheck import REPOSITORY  # noqa: E402
 
 ERRORS = "app.api.errors"
@@ -23,7 +26,7 @@ ERRORS = "app.api.errors"
 
 @pytest.fixture(scope="module")
 def pipeline():
-    project = Project(REPOSITORY)
+    project = Project(frozen_repository())
     yield Pipeline(project, Flows(project))
     project.close()
 
@@ -51,7 +54,7 @@ def test_dispatched_types_include_registered_keys(pipeline):
 
 
 def test_complexity_scores_behaviours_and_functions():
-    result, code = report(REPOSITORY, "complexity", "HEAD", [])
+    result, code = report(frozen_repository(), "complexity", "HEAD", [])
     assert code == 0
     behaviours = {row["behaviour"]: row for row in result["behaviours"]}
     failure = behaviours["failure: a raised exception"]
@@ -95,7 +98,7 @@ def test_a_changed_contract_counts_in_full(monkeypatch):
 
 
 def test_structural_profile_of_the_database_probe():
-    project = Project(REPOSITORY)
+    project = Project(frozen_repository())
     try:
         shape = profile(project.functions["app.features.health.service.check_databases"])
     finally:
@@ -170,14 +173,15 @@ def test_hotspot_limits_can_be_configured(tmp_path):
 
 
 def test_hotspots_command_combines_every_measurement():
-    result, code = report(REPOSITORY, "hotspots", "HEAD", [])
+    result, code = report(frozen_repository(), "hotspots", "HEAD", [])
     assert code == 0
     functions = {row["name"]: row for row in result["functions"]}
     root = functions["app.core.app.create_app"]
     assert {"reach", "fan_out"} <= set(root["over"])
     probe = functions["app.features.health.service.check_databases"]
     assert "shape" in probe["over"]
-    assert (probe["region"]["start"], probe["region"]["end"]) == (15, 24)
+    # The probe's stacked loop in fixtures/frozen/health_service.py.
+    assert (probe["region"]["start"], probe["region"]["end"]) == (15, 23)
     assert set(probe["metrics"]) == set(result["limits"]["functions"])
     files = {row["name"]: row for row in result["files"]}
     assert files["app/models/schema/types.py"]["metrics"]["consumers"] >= 10
@@ -221,3 +225,44 @@ def test_visual_studio_metrics():
         assert not any(name.startswith("typing.") for name in coupled)
     finally:
         project.close()
+
+
+def test_paths_count_branches_and_raises_not_every_exception():
+    straight = extract_node("""
+    async def probe(session, items):
+        await session.flush()
+        for item in items:
+            await session.add(item)
+        return items
+    """)
+    deciding = extract_node("""
+    def probe(project):
+        if project is None:
+            raise LookupError()
+        if project.archived:
+            return "archived"
+        return "open"
+    """)
+    assert paths(build(straight)) == 1  # calls may raise, the loop repeats: still one way through
+    assert paths(build(deciding)) == 3
+
+
+def test_route_reading_measures_ignore_hand_offs():
+    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    rows = {row["name"]: row for row in result["behaviours"]}
+    create = rows["POST /projects"]
+    # route -> service -> repository: the route only hands off, so 2 working hops.
+    assert create["metrics"]["indirection"] == 2
+    assert create["metrics"]["writes"] == 5 and "projects" in create["writes_detail"]
+    assert "functions" not in result["limits"]["behaviours"]  # shown, not graded
+    assert not create["over"]
+
+
+def test_unlimited_measurements_are_measured_but_not_graded(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[tool.flowcheck.hotspots.unlimited]\n"app/models/schema/*.py" = ["consumers"]\n')
+    patterns = unlimited(SimpleNamespace(root=tmp_path))
+    assert exempt("app/models/schema/enums.py", patterns) == {"consumers"}
+    assert exempt("app/features/projects/repository.py", patterns) == set()
+    (tmp_path / "pyproject.toml").write_text('[tool.flowcheck.hotspots.unlimited]\n"app/x.py" = ["consumer"]\n')
+    with pytest.raises(ValueError, match="unlimited"):
+        settings(SimpleNamespace(root=tmp_path))

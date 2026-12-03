@@ -50,6 +50,41 @@ import which. Changing the structure is an edit there.
 
 Use `core_session` and `response_session` as named Litestar dependencies. Advanced Alchemy manages request session cleanup. Features and worker workflows own their transactions, typically with `async with session.begin():`. Pass that session to repositories and use a separate session for each concurrent database task. Workers can open their own sessions with `config.get_session()` and own the engine lifecycle of their process.
 
+## Projects
+
+The projects feature currently exposes four user-only operations:
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /projects` | Creates a project, default response-store record, system Owner role, permission assignments, and creator membership in one core transaction; returns 201 |
+| `GET /projects` | Lists projects where the user has active membership, newest first |
+| `GET /projects/{project_id}` | Reads a project through active membership; returns 404 when it is not visible |
+| `GET /projects/{project_id}/my-permissions` | Reads current project permissions, sorted by name; returns an empty list without an active grant |
+
+Machine tokens are refused by `require_user`. An active membership can read its
+project even without an assigned role. Permission inspection always reads the
+database and returns `Cache-Control: no-store`; it does not use permission-token
+caching. Project slugs are unique, and an existing slug returns 409.
+
+Create the core schema separately, then seed the shared permission catalogue
+explicitly before creating projects:
+
+```sh
+uv run --env-file .env python -m app.database.seed_permissions
+```
+
+The seeder is PostgreSQL-only and preserves existing permission rows. Project
+creation rolls back if the catalogue is incomplete. No database setup or
+seeding runs during application startup.
+
+Each new project gets a default response-store record pointing at this
+deployment's response database by its binding (`{"bind_key": "response"}`,
+`PLATFORM_RESPONSE_STORE` in `app/database/config.py`), never by credentials.
+Creating a project does not provision a physical database.
+
+Project updates, deletion, roles, membership administration, invitations,
+subjects, and participants are subsequent implementation slices.
+
 ## Errors
 
 Application code raises an error that says what went wrong, and one table

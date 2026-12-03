@@ -16,6 +16,7 @@ from support import (
     ROUTES,
     SERVICE,
     append,
+    install_frozen,
     path_route,
     replace,
     semantic_route,
@@ -220,7 +221,11 @@ SILENCE = "    if status < HTTP_500_INTERNAL_SERVER_ERROR:\n"
 
 
 def edit_errors(old, new):
+    """An edit to the frozen failure pipeline (fixtures/frozen/errors.py),
+    installed in the copy first."""
+
     def apply(root):
+        install_frozen(root)
         replace(root, ERRORS, old, new)
 
     return apply
@@ -346,6 +351,34 @@ RESPONSE_MODEL = """
             id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
             subject_id: Mapped[IDENTITY] = mapped_column(BigInteger)
 """
+
+
+def transaction_route(*, service_begins: bool, route_begins: bool):
+    """A route writing through a service function, with the transaction opened
+    in the service, in the route, or nowhere."""
+    write = "session.add(object())"
+    body = f"async with session.begin():\n        {write}" if service_begins else write
+
+    def apply(root):
+        append(root, SERVICE, f"from sqlalchemy.ext.asyncio import AsyncSession\nasync def save_probe(session: AsyncSession) -> None:\n    {body}\n")
+        call = "await service.save_probe(core_session)"
+        semantic_route(
+            root,
+            f"async with core_session.begin():\n                {call}" if route_begins else call,
+            "core_session: NamedDependency[AsyncSession]",
+        )
+
+    return apply
+
+
+def read_through_service(root):
+    """A route reading through its feature's service, which uses the repository."""
+    append(
+        root,
+        SERVICE,
+        "async def get_through_service(session):\n    from app.features.surveys import repository\n    return await repository.get(session, 1)\n",
+    )
+    semantic_route(root, "return await service.get_through_service(core_session)", "core_session: NamedDependency[AsyncSession]")
 
 
 CASES = [
@@ -762,10 +795,10 @@ CASES = [
     Case(
         "FF-R5-002",
         SERVICE,
-        bad=grant_lookup("return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)"),
+        bad=grant_lookup("return await repository.get_grant(session, grant.user_id, grant.project_id, grant.survey_id)"),
         clean=(
             grant_lookup("return grant"),
-            grant_lookup("return await repository.get_grant(session, grant.sub, 999, grant.survey_id)"),
+            grant_lookup("return await repository.get_grant(session, grant.user_id, 999, grant.survey_id)"),
         ),
     ),
     Case(
@@ -1306,7 +1339,7 @@ CASES = [
         # The hook treats every application error as a 500; the response uses the table.
         bad=edit_errors(CLASSIFY, CLASSIFY.replace("response_for(error)[0]", "HTTP_500_INTERNAL_SERVER_ERROR")),
         clean=(
-            unchanged,
+            install_frozen,
             # The same statuses, written as a separate branch.
             edit_errors(
                 CLASSIFY,
@@ -1320,7 +1353,7 @@ CASES = [
         # 500 and 503 responses are no longer logged.
         bad=edit_errors(SILENCE, SILENCE.replace("<", "<=").replace("HTTP_500_INTERNAL_SERVER_ERROR", "HTTP_503_SERVICE_UNAVAILABLE")),
         clean=(
-            unchanged,
+            install_frozen,
             # Expected outcomes recorded at debug level are not failures.
             edit_errors(
                 "        return  # an expected outcome, not a failure\n",
@@ -1337,7 +1370,7 @@ CASES = [
             "    if isinstance(error, HTTPException) and error.status_code < 400:\n        return\n    if isinstance(error, HTTPException):\n",
         ),
         clean=(
-            unchanged,
+            install_frozen,
             # A status some HTTP exception can carry.
             edit_errors(
                 "    if isinstance(error, HTTPException):\n",
@@ -1410,22 +1443,25 @@ CASES = [
     Case(
         "FF-C-006",
         ROUTES,
-        # Nine functions, eight decisions, sixteen points of cognitive complexity.
-        bad=chained_route(8, decisions=True),
+        # Ten nested deciding steps: 20 points of cognitive complexity, 11 ways
+        # through, a working chain 10 calls deep.
+        bad=chained_route(10, decisions=True),
         clean=(
             chained_route(2, decisions=True),
-            # Long but undecided: over in functions only (FF-C-007).
-            chained_route(8, decisions=False),
+            # Deep but not branching much: over in indirection only (FF-C-007).
+            chained_route(5, decisions=True),
         ),
     ),
     Case(
         "FF-C-007",
         ROUTES,
-        bad=chained_route(8, decisions=False),
+        # Five deciding steps, each calling the next: indirection 5.
+        bad=chained_route(5, decisions=True),
         clean=(
-            chained_route(2, decisions=False),
+            # Many functions, but each only hands off: nothing to follow.
+            chained_route(10, decisions=False),
             # Over in many: reported once, as a hotspot (FF-C-006).
-            chained_route(8, decisions=True),
+            chained_route(10, decisions=True),
         ),
     ),
     Case(
@@ -1833,5 +1869,60 @@ CASES = [
         # The declared establisher of `authorized` no longer exists.
         bad=renamed([(GUARD_MODULE, "def require_permission(", "def require_access("), (ROUTES, "require_permission", "require_access")]),
         clean=(unchanged, renamed([(SERVICE, "def get_survey(", "def fetch_survey("), (ROUTES, "service.get_survey(", "service.fetch_survey(")])),
+    ),
+    Case(
+        "FF-R2-008",
+        SERVICE,
+        # The route's write is never committed: nothing opens a transaction.
+        bad=transaction_route(service_begins=False, route_begins=False),
+        clean=(
+            transaction_route(service_begins=True, route_begins=False),
+            # The transaction opened by the caller covers the service's write.
+            transaction_route(service_begins=False, route_begins=True),
+        ),
+    ),
+    Case(
+        "FF-R3-017",
+        ROUTES,
+        # The handler reads through the repository itself, bypassing the service.
+        bad=lambda root: semantic_route(
+            root,
+            "return await repository.get(core_session, 1)",
+            "core_session: NamedDependency[AsyncSession]",
+            extra="from app.features.surveys import repository",
+        ),
+        clean=(
+            unchanged,
+            # The same read, through the feature's service.
+            read_through_service,
+        ),
+    ),
+    Case(
+        "FF-N-001",
+        SERVICE,
+        # Data before the resource id.
+        bad="""
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.features.surveys.schemas import SurveyRead
+        from app.models.schema.types import ProjectId
+        async def probe(session: AsyncSession, data: SurveyRead, project_id: ProjectId) -> None:
+            return None
+    """,
+        clean=(
+            """
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.features.surveys.schemas import SurveyRead
+        from app.models.schema.types import ProjectId
+        async def probe(session: AsyncSession, project_id: ProjectId, data: SurveyRead) -> None:
+            return None
+    """,
+            # The actor before the resources it acts on.
+            """
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.schema.types import ProjectId, UserId
+        async def probe(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> None:
+            return None
+    """,
+        ),
     ),
 ]

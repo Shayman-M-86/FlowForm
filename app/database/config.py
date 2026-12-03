@@ -24,9 +24,17 @@ class DatabaseConfig(SQLAlchemyAsyncConfig):
                 await self.engine_instance.dispose()
 
 
+CORE_BIND_KEY = "core"
+RESPONSE_BIND_KEY = "response"
+# What a project's default response-store record points at: this deployment's
+# own response database, by its binding (never credentials). Creating a project
+# records it; it does not provision a database.
+PLATFORM_RESPONSE_STORE = {"bind_key": RESPONSE_BIND_KEY}
+
+
 def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig]:
     core = DatabaseConfig(
-        bind_key="core",
+        bind_key=CORE_BIND_KEY,
         connection_string=str(settings.core_database_url.get_secret_value()),
         engine_dependency_key="core_engine",
         session_dependency_key="core_session",
@@ -36,7 +44,7 @@ def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig
         set_default_exception_handler=False,
     )
     response = DatabaseConfig(
-        bind_key="response",
+        bind_key=RESPONSE_BIND_KEY,
         connection_string=str(settings.response_database_url.get_secret_value()),
         engine_dependency_key="response_engine",
         session_dependency_key="response_session",

@@ -21,6 +21,33 @@ def findings(root, rule):
     return [finding for finding in analyse(Project(root)) if finding.rule == rule]
 
 
+@pytest.mark.parametrize(
+    "expression,kind",
+    [
+        ("[item for item in values]", "ListComp"),
+        ("{item for item in values}", "SetComp"),
+        ("{item: item for item in values}", "DictComp"),
+        ("(item for item in values)", "GeneratorExp"),
+    ],
+)
+def test_comprehension_coverage_uses_the_enclosing_function(app_copy, expression, kind):
+    append(app_copy, SERVICE, f"def project_values(values):\n    return {expression}\n")
+    route(app_copy, "return service.project_values([1, 2])", parameters="")
+    project = Project(app_copy)
+    try:
+        graph = project.execution()
+        assert any(item.target == kind and item.source.symbol == "project_values" for item in graph.coverage)
+    finally:
+        project.close()
+
+
+def test_changed_user_guard_loses_its_reviewed_guarantee(app_copy):
+    guard = app_copy / "app/api/guards/user.py"
+    guard.write_text(guard.read_text().replace("if connection.user is None:", "if False:"))
+    found = findings(app_copy, "FF-R5-009")
+    assert any("user_authenticated" in " ".join(finding.evidence) for finding in found)
+
+
 def test_real_execution_contexts_and_exact_call_targets(app_copy):
     graph = Project(app_copy).execution()
     phases = {(entry.symbol, entry.phase) for entry in graph.entries}
@@ -255,7 +282,7 @@ def test_guard_grant_propagates_and_plain_grant_annotation_proves_nothing(app_co
         """
         from app.api.guards.permissions import repository
         async def submit(grant, session):
-            return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)
+            return await repository.get_grant(session, grant.user_id, grant.project_id, grant.survey_id)
     """,
     )
     route(
@@ -287,8 +314,8 @@ def test_permission_delegate_requires_reviewed_code_and_configured_state(app_cop
         source = app_copy / "app/core/app.py"
         source.write_text(
             source.read_text().replace(
-                'state=State({"permission_guard": coordinator.build_guards()}),',
-                "state=State(),",
+                "state=coordinator.build_state(),",
+                "state={},",
             )
         )
     graph = Project(app_copy).execution()
@@ -473,7 +500,7 @@ def test_plain_grant_and_dto_annotations_establish_no_boundary_guarantee(app_cop
         from app.api.guards.permissions import repository
         from app.api.guards.permissions.tokens import Grant
         async def unbound(grant: Grant, session):
-            return await repository.get_grant(session, grant.sub, grant.project_id, grant.survey_id)
+            return await repository.get_grant(session, grant.user_id, grant.project_id, grant.survey_id)
         def unbound_data(data: SurveyRead):
             return SurveyRead.model_validate(data)
     """,

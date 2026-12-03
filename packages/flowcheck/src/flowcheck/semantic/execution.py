@@ -53,7 +53,9 @@ class Execution:
 
     def source(self, node) -> Source:
         module = node.root().name
-        scope = node.scope()
+        # Comprehensions have their own lexical scope, but no named frame.
+        # Attribute coverage to the enclosing function/module instead.
+        scope = node.frame()
         symbol = scope.qname() if hasattr(scope, "qname") else module
         return Source(
             self.project.paths[module],

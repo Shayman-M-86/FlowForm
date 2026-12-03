@@ -173,6 +173,16 @@ def behaviour_evidence(name: str, row: dict, limits: dict) -> list[str]:
         found.append(
             f"{row['decided'].rsplit('.', 1)[-1]}'s class is decided {len(row['decisions_detail'])} times: " + "; ".join(row["decisions_detail"])
         )
+    if row.get("paths_detail") and "paths" in row["over"]:
+        found.append("Ways through each function: " + ", ".join(row["paths_detail"]))
+    if row.get("indirection_detail") and "indirection" in row["over"]:
+        found.append("Longest working chain: " + " -> ".join(row["indirection_detail"]))
+    if row.get("writes_detail") and "writes" in row["over"]:
+        found.append("Writes " + ", ".join(row["writes_detail"]))
+    if row.get("domains_detail") and "domains" in row["over"]:
+        found.append("Reaches " + ", ".join(row["domains_detail"]))
+    if row.get("shared"):
+        found.append("Shared middleware and guards, measured in their own rows: " + ", ".join(explain.label(name) for name in row["shared"]))
     if row.get("setup_detail") and "setup" in row["over"]:
         found.append("Wired up by " + ", ".join(row["setup_detail"]))
     return found

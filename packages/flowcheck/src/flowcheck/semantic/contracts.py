@@ -11,6 +11,7 @@ from hashlib import sha256
 from flowcheck import architecture as a
 
 SECURITY_CONTRACTS = {
+    a.USER_GUARD_ENTRY: "ddd0c718032b68ceb4e016adf48a1bed08092dcecfdbc2cf171b97e86d5ad51c",
     a.GUARD_ENTRY: "1601e715b3d4dda83a0002878e26e7be2d026196c7e6ab3fc2f6f2829a7dd9df",
     f"{a.AUTH}.__init__": "0675dadfbbaa5de39d5101618f6c83860cdf6358a2b82637c87b7281ba301acd",
     f"{a.AUTH}.authenticate_request": "3153849c5a55219c92d279aff1f735ba9a0606b1c10e10b32fb4b44ec6fdf50f",
@@ -46,6 +47,7 @@ SERVICE_GUARD = (
     f"{a.SERVICE_GUARD}.__init__",
     f"{a.SERVICE_GUARD}.__call__",
 )
+USER_GUARD = (a.USER_GUARD_ENTRY,)
 
 
 # Each reviewed guarantee as one unit a reader relies on without reading it.
@@ -55,6 +57,7 @@ UNITS = {
     "authentication": AUTHENTICATION,
     "permission guard": GUARD_DELEGATE + GUARD,
     "service guard": SERVICE_GUARD_DELEGATE + SERVICE_GUARD,
+    "user guard": USER_GUARD,
 }
 
 

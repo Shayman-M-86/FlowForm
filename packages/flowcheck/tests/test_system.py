@@ -42,6 +42,17 @@ def test_guarantees_are_established_by_entry_points(model):
     assert set(established) == {"authenticated", "authorized"}
 
 
+@pytest.mark.parametrize("operation", ["POST /projects", "GET /projects", "GET /projects/{project_id}", "GET /projects/{project_id}/my-permissions"])
+def test_project_routes_require_user_identity(model, operation):
+    established = model.established(model.endpoints[operation])
+    assert set(established) == {"authenticated", "user_authenticated"}
+
+
+def test_listing_projects_is_a_read(model):
+    effects = model.effects(model.endpoints["GET /projects"])
+    assert set(effects) == {"read:projects", "read:project_memberships"}
+
+
 def test_effects_and_lifecycle(model):
     assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
     uses = model.uses_of("SurveyId")

@@ -43,15 +43,15 @@ ROUTE_MODULE_MARKER = ".routes"
 REPOSITORY_PARTS = frozenset({"repository", "repositories"})
 # Functions with these prefixes promise a pure transformation (FF-R4-001).
 TRANSFORMATION_PREFIXES = ("normalize_", "format_", "serialize_", "parse_")
-READ_PREFIXES = ("get_", "fetch_", "find_", "load_")
+READ_PREFIXES = ("get_", "fetch_", "find_", "load_", "list_")
 # Repository functions treated as reads by the semantic model.
-REPOSITORY_READ_VERBS = frozenset({"get", "find", "fetch", "load"})
+REPOSITORY_READ_VERBS = frozenset({"get", "find", "fetch", "load", "list"})
 # Call names treated as reads by the straight-line structural fallback.
 STRUCTURAL_READ_NAMES = frozenset({"get", "get_grant", "fetch", "find", "load", "select", "scalar", "scalars"})
 # Free functions in these packages are analysed as context-free roots.
 UNBOUND_ROOT_PACKAGES = (f"{FEATURES}.", f"{CAPABILITIES}.", f"{WORKERS}.")
 # Modules a tool executes directly, outside the application (FF-R8-001 roots).
-ENTRY_MODULES = ("app.database.migrations.env",)  # Alembic
+ENTRY_MODULES = ("app.database.migrations.env", "app.database.seed_permissions")
 
 # FlowForm-owned symbols ---------------------------------------------------------
 
@@ -73,6 +73,7 @@ PERMISSION_GUARD_STATE = "permission_guard"
 SERVICE_GUARD = "app.api.guards.service.ServiceGuard"
 SERVICE_GUARD_ENTRY = "app.api.guards.service.require_service_scope"
 SERVICE_GUARD_STATE = "service_guard"
+USER_GUARD_ENTRY = "app.api.guards.user.require_user"
 # Path parameters the reviewed guard reads to scope a grant.
 GUARD_RESOURCE_PARAMETERS = ("project_id", "survey_id")
 # Authentication middleware exclusion the reviewed model supports.
@@ -83,7 +84,7 @@ PERMISSION_MODULES = (
     "app.api.guards.permissions.",
     "app.api.extensions.authorization.",
 )
-PERMISSION_OPERATIONS = frozenset({"get_grant", "read", "verify_permissions", "__call__"})
+PERMISSION_OPERATIONS = frozenset({"get_grant", "get_project_permissions", "read", "verify_permissions", "__call__"})
 
 # Classification -------------------------------------------------------------------
 

@@ -71,6 +71,7 @@ ACQUIRE_METHODS = frozenset({"begin", "connect", "acquire", "start_session"})
 ACQUIRE_CALLS = frozenset({"builtins.open", "open"}) | v.HTTP_CLIENTS | v.ENGINE_FACTORIES
 DATABASE_WRITES = frozenset({"add", "add_all", "delete", "merge", "flush", "commit", "rollback", "refresh", "bulk_save_objects"})
 WRITE_PREFIXES = ("create", "add", "update", "delete", "remove", "save", "insert", "set", "upsert", "store", "revoke", "grant")
+STATEMENT_WRITES = frozenset({"insert", "update", "delete"})
 HTTP_WRITES = frozenset({"post", "put", "patch", "delete", "send"})
 VALIDATORS = frozenset({"model_validate", "model_validate_json", "model_validate_strings", "validate_python", "validate_json", "validate"})
 CONVERSION_METHODS = frozenset({"model_dump", "model_dump_json", "dict", "json", "to_dict", "as_dict", "isoformat", "decode", "encode"})
@@ -225,16 +226,26 @@ class Operations:
             return "database"
         return self.project.operation(call) or ""
 
-    @staticmethod
-    def io_kind(call, name: str, resource: str) -> str:
+    def io_kind(self, call, name: str, resource: str) -> str:
         if resource == "database":
             if name in DATABASE_WRITES or name.startswith(WRITE_PREFIXES):
                 return "write"
-            if name == "execute" and call.args and isinstance(call.args[0], nodes.Call):
-                statement = call.args[0].func.as_string().rsplit(".", 1)[-1]
-                return "write" if statement in {"insert", "update", "delete"} else "read"
+            # session.execute / scalar / scalars(<statement>): the statement
+            # decides, wherever its insert/update/delete sits in the builder
+            # chain (``insert(T).values(...).returning(...)``, ``pg_insert``).
+            if any(self.modifies(argument) for argument in call.args):
+                return "write"
             return "read"
         return "write" if name in HTTP_WRITES or name.startswith(WRITE_PREFIXES) else "read"
+
+    def modifies(self, statement) -> bool:
+        for node in [statement, *statement.nodes_of_class(nodes.Call)]:
+            if not isinstance(node, nodes.Call) or not isinstance(node.func, (nodes.Name, nodes.Attribute)):
+                continue
+            resolved = self.project.resolve(node.func) or node.func.as_string()
+            if resolved.rsplit(".", 1)[-1] in STATEMENT_WRITES:
+                return True
+        return False
 
     def global_write(self, call) -> bool:
         func = call.func

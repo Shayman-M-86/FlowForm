@@ -54,11 +54,11 @@ def test_rule_ids_are_unique_well_formed_and_documented():
             assert not item.checks and policy.known(item.id)
             continue
         # R: a root cause; S: suppression policy; C: complexity and M:
-        # modernisation, no root cause.
-        assert re.fullmatch(r"FF-(R\d|S|C|M)-\d{3}", item.id), item.id
+        # modernisation and N: conventions, no root cause.
+        assert re.fullmatch(r"FF-(R\d|S|C|M|N)-\d{3}", item.id), item.id
         if item.kind == "analysis":
             category = item.id.split("-")[1]
-            assert item.root_cause == (None if category in {"C", "M"} else category)
+            assert item.root_cause == (None if category in {"C", "M", "N"} else category)
     with pytest.raises(ValueError):
         registry.rule(
             "FF-R1-001",

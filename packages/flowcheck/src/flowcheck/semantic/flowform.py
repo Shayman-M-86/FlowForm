@@ -322,6 +322,10 @@ class FlowFormApplication:
         authorized = False
         for guard in guards:
             guard_type = self.symbol(guard, state)
+            if guard_type == a.USER_GUARD_ENTRY:
+                if authenticated and self.contract(contracts.USER_GUARD, function):
+                    self.entry(a.USER_GUARD_ENTRY, frame.context.name, "request", "authorization", function, path, ("user identity",))
+                continue
             if guard_type == a.SERVICE_GUARD_ENTRY:
                 authorized = self.authorize_service(function, path, opt, app, authenticated, state, frame) or authorized
                 continue

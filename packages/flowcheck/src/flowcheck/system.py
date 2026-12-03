@@ -203,6 +203,26 @@ class System:
                 if isinstance(item, nodes.AnnAssign) and isinstance(item.target, nodes.AssignName) and "Mapped" in item.annotation.as_string()
             ]
             found[name] = Table(table, name, store, columns)
+        found |= self.core_tables()
+        return found
+
+    def core_tables(self) -> dict[str, Table]:
+        """Module-level ``Table("name", Base.metadata, ...)`` objects (association
+        tables), by qualified variable name; their columns name no identity."""
+        found = {}
+        for module, tree in self.project.modules.items():
+            for node in tree.body:
+                if not (isinstance(node, nodes.Assign) and isinstance(node.value, nodes.Call) and len(node.targets) == 1):
+                    continue
+                target, call = node.targets[0], node.value
+                if not isinstance(target, nodes.AssignName) or self.project.resolve(call.func) not in {"sqlalchemy.Table", "sqlalchemy.schema.Table"}:
+                    continue
+                if len(call.args) < 2 or not isinstance(call.args[0], nodes.Const) or not isinstance(call.args[1], nodes.Attribute):
+                    continue
+                store = self.declared.stores.get(self.project.resolve(call.args[1].expr), "")
+                if store:
+                    qualified = f"{module}.{target.name}"
+                    found[qualified] = Table(call.args[0].value, qualified, store)
         return found
 
     def tables_named_in(self, function) -> list[Table]:
@@ -252,25 +272,60 @@ class System:
     def effects(self, endpoint: Endpoint) -> dict[str, list]:
         """``"read:<table>"`` / ``"write:<table>"`` (or ``:database`` when no
         model is named) -> the operations performing it, for the handler and
-        everything it runs."""
+        everything it runs.
+
+        Each operation is attributed by its own statement: the table inside an
+        ``insert``/``update``/``delete`` (or passed to ``session.add``) is
+        written, every other table the statement names is read. A call into
+        another app function is not attributed: that function's own operations
+        are counted where they happen."""
         model = self.project.facts.operations
         found: dict[str, list] = {}
         for name in sorted(self.reached(endpoint.handler)):
-            database = [item for item in model.of(name) if item.resource == "database" and item.kind in {"read", "write"}]
-            if not database:
-                continue
             function = self.project.functions.get(name)
-            for item in database:
-                # The tables the reading or writing function names: the callee
-                # (a repository function), else the function calling the session.
-                callee = self.project.functions.get(item.target)
-                tables = (self.tables_named_in(callee) if callee is not None else []) or (
-                    self.tables_named_in(function) if function is not None else []
-                )
-                for table in tables or [None]:
-                    key = f"{item.kind}:{table.name if table else 'database'}"
-                    found.setdefault(key, []).append(item)
+            for item in model.of(name):
+                if item.resource != "database" or item.kind not in {"read", "write"} or item.target in self.project.functions:
+                    continue
+                reads, writes = self.statement_tables(item)
+                if not reads and not writes and function is not None:
+                    # The statement names no model (a variable holding one, a
+                    # raw SQL ping): fall back to what the function names.
+                    named = self.tables_named_in(function)
+                    reads, writes = (named, []) if item.kind == "read" else ([], named)
+                for kind, tables in (("read", reads), ("write", writes)):
+                    for table in tables:
+                        found.setdefault(f"{kind}:{table.name}", []).append(item)
+                if not reads and not writes:
+                    found.setdefault(f"{item.kind}:database", []).append(item)
         return found
+
+    def named(self, node) -> list[Table]:
+        tables = []
+        for item in [node, *node.nodes_of_class(nodes.Name)]:
+            if isinstance(item, nodes.Name):
+                table = self.tables.get(self.project.resolve(item))
+                if table is not None and table not in tables:
+                    tables.append(table)
+        return tables
+
+    def statement_tables(self, operation) -> tuple[list[Table], list[Table]]:
+        """(tables read, tables written) by one database operation's statement."""
+        call = operation.node
+        if not isinstance(call, nodes.Call):
+            return [], []
+        everything = [table for argument in call.args for table in self.named(argument)]
+        if operation.kind != "write":
+            return everything, []
+        written: list[Table] = []
+        for argument in call.args:
+            for node in [argument, *argument.nodes_of_class(nodes.Call)]:
+                if isinstance(node, nodes.Call) and isinstance(node.func, (nodes.Name, nodes.Attribute)):
+                    resolved = self.project.resolve(node.func) or node.func.as_string()
+                    if resolved.rsplit(".", 1)[-1] in {"insert", "update", "delete"} and node.args:
+                        written += [table for table in self.named(node.args[0]) if table not in written]
+        if not written:
+            written = everything  # session.add(Model(...)), session.delete(row)
+        return [table for table in everything if table not in written], written
 
     def exposure(self, endpoint: Endpoint) -> list[tuple[str, Field, str]]:
         """(path, field, schema) for every field the response sends, nested

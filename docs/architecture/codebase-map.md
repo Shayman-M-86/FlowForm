@@ -21,7 +21,7 @@ app/
 │   │   ├── permissions/  permission guard, grant tokens, permission query
 │   │   └── service.py    service guard for machine-to-machine routes
 │   └── extensions/  (empty)
-├── features/        business operations (health, bare-bones surveys, user provisioning)
+├── features/        business operations (health, projects, bare-bones surveys, user provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
 ├── database/        engine/session config, migrations
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
@@ -79,11 +79,17 @@ app/
 - `guard.py`: `PermissionGuard(secret, sessions)`, the whole decision. Reads `opt["permission"]`, `opt["resource"]` and optional `opt["fresh"]`, the path IDs, the user, and the token header. Reuses a token that applies, otherwise opens a session and calls the repository. Raises `PermissionDeniedException` (403). Stores `request.state.permission` and `request.state.permission_token`.
 - `tokens.py`: `Grant` (the single permission model, with `applies_to`), `issue(grant, secret)` and `read(token, secret)` (HS256; issuer, audience, purpose, 300 s lifetime, maximum length), and the header name `HEADER`.
 - `repository.py`: `get_grant(session, user_id, project_id, survey_id)`. One query on `project_memberships` (no `users` join) selecting only permission names, built straight into a `Grant`. Project: the active membership's role permissions. Survey: those plus the survey role's permissions on that survey, which must belong to the project. Covered against real tables in `tests/test_permission_repository.py`.
+- `repository.py`: `get_project_permissions(session, user_id, project_id)` reads sorted names for current permission inspection. It uses active membership and the project role directly, without constructing a grant or using cached tokens.
 - `permission_set.py`: `PERMISSIONS`, every permission name grouped for routes. The `PermissionName` `Literal` itself lives in `app/models/schema/enums.py`, grouped by project, survey and submission. Routes use `PERMISSIONS.survey.view` and the like, never raw strings.
 
 **Consumers:** Feature-owned routers (currently surveys) register `require_permission`, which delegates to the shared guard in `connection.app.state.permission_guard`. `core/container.py` constructs that guard, and `core/app.py` stores it in application state. `api/before_send/permission_token.py` uses `tokens.HEADER`.
 **Contract:** The guard trusts `get_grant`, so it must return permissions for exactly the requested user, project, and survey, and check that the survey belongs to the project.
 **Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the session factory and open a second pool. A session is opened only on a token miss. A guarded route without `permission`/`resource` fails with 500.
+
+### `app/api/guards/user.py`: user-only routes
+**Responsibility:** Rejects machine tokens on operations that require a user but no existing resource permission, such as project creation.
+**Owns:** `require_user`, a Litestar guard that requires the verified user identity on the connection. Authentication still runs first.
+**Consumers:** The projects router. FlowCheck pins the reviewed guard contract and records its user-identity guarantee.
 
 ### `app/api/guards/service.py`: machine-to-machine routes
 **Responsibility:** Admits only another service, never a user.
@@ -99,6 +105,14 @@ app/
 **Exposes:** A `router` that is public (`exclude_from_auth`).
 **Does not own:** Session creation (database config) and the 503 mapping (`api/errors.py`).
 **Structure:** `routes.py` → `service.py`, with `schemas.py` and `errors.py`. Features without queries have no repository.
+
+### `app/features/projects/`: creation and membership-scoped reads
+**Responsibility:** Project creation, listing, retrieval, and current permission inspection.
+**Owns:** Four routes under `/projects`, feature-local request/response schemas, and project not-found, slug-conflict, and incomplete-catalogue errors. `ProjectService` owns the creation transaction: project, response-store record, Owner role, all catalogue permissions, and creator membership succeed together.
+**Queries:** The repository uses explicit core queries. List/get require active membership; a role is optional. Slug conflicts are handled by a targeted PostgreSQL `ON CONFLICT` clause. Creation verifies that the full catalogue was assigned before committing.
+**Wiring:** Core constructs one `ProjectService` from the response-store reference setting and places it in application state. `dependencies.py` exposes that instance through a provider scoped to this feature's router. Request sessions and user IDs are passed to methods.
+**Permission inspection:** The route calls the API-owned permission query, returns sorted names (or an empty list), bypasses permission tokens, and disables response caching.
+**Validation:** Mocked HTTP tests cover the boundary and user guard. Database execution for this implementation slice is deferred.
 
 ### `app/features/surveys/`: surveys (bare-bones)
 **Responsibility:** Survey operations within a project.
@@ -152,10 +166,16 @@ app/
 **Owns:**
 - `types.py`: PEP 695 `type` aliases built with `Annotated` and Pydantic constraints (`DatabaseId`, `Email`, `Slug`, `ProjectName`, `SurveyTitle`, `Timestamp`, and so on). Fields that mean the same thing share one type.
 - `limits.py`: `SHORT_TEXT` (100), `MEDIUM_TEXT` (255), `LONG_TEXT` (2,000). String types take their lengths from here.
+- `permissions.py`: The shared `PERMISSIONS` catalogue used by API guards, permission seeding, and project ownership setup. The existing API `permission_set.py` re-exports it.
 - `enums.py`: `Literal` value sets: those mirroring database CHECK constraints (statuses, visibilities, link types, presentation styles) and the permission names (`PermissionName`, `ProjectPermission`, `SurveyPermission`).
 
 **Contract:** Pydantic enforces the constraints when request models validate. SQLAlchemy ignores them: every ORM column declares its SQL type explicitly, and there is no `type_annotation_map`. Limits that must hold for every writer also need a database CHECK constraint.
 **Consumers:** Every ORM column. `api/guards/permissions/permission_set.py` re-exports the permission `Literal`s.
+### `app/database/seed_permissions.py`: explicit catalogue setup
+**Responsibility:** Seeds every shared permission name into an existing core schema, preserving existing rows.
+**Execution:** `uv run --env-file .env python -m app.database.seed_permissions`. Owns its session, transaction, and engine cleanup. Never called by application startup or feature requests.
+**Status:** Written but not executed against a database in the projects slice.
+
 ### `app/database/migrations/`: schema history
 **Responsibility:** Alembic environment with independent `core` and `response` histories.
 **Owns:** `env.py`, `script.py.mako`, and the `core/` and `response/` version directories (both empty).
@@ -186,7 +206,7 @@ app/
 
 | Area | Placeholder | Intended role |
 | --- | --- | --- |
-| Survey persistence, project features | `app/features/` | Repositories and real queries per `Claude.md` |
+| Survey persistence and remaining project administration | `app/features/` | Updates/deletion, roles, members, invitations, subjects, and participants |
 | Shared capabilities | `app/capabilities/` | Encryption, token signing, email |
 | Shared queries | `app/repositories/` | Queries reused across features |
 | Shared models | `app/models/` | Transport-independent data structures beyond `orm` and `schema` |

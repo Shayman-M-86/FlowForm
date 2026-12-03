@@ -56,10 +56,8 @@ def test_consumer_counts_per_group(app_copy):
         group_by="feature",
         min_consumers=10,
     )
-    assert files(lonely) == [
-        "app/features/health/routes.py",
-        "app/features/surveys/routes.py",
-    ]
+    # Every feature's routes, each one group with too few consumers.
+    assert files(lonely) == sorted(str(path.relative_to(app_copy)) for path in (app_copy / "app/features").glob("*/routes.py"))
 
 
 def test_forbidden_consumers_and_allowed_dependencies(app_copy):

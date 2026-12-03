@@ -78,7 +78,10 @@ class PermissionGuard:
         survey_id = connection.path_params["survey_id"] if resource == "survey" else None
 
         span = trace.get_current_span()
-        # No user or resource IDs in trace attributes.
+        # The kind of resource and the permission name only: no user or
+        # resource IDs in trace attributes.
+        span.set_attribute(f"{AUTHZ}.resource", resource)
+        span.set_attribute(f"{AUTHZ}.permission", permission)
 
         # 1. Reuse the token if it is valid for this user and resource.
         grant: tokens.Grant | None = None if handler.opt.get("fresh", False) else tokens.read(connection.headers.get(tokens.HEADER), self.secret)

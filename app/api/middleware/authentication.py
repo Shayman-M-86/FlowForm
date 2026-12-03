@@ -1,4 +1,4 @@
-"""Authentication: Auth0 access token -> FlowForm user ID on ``request.user``."""  # flowcheck: ignore[FF-C-005] the identity boundary: settings, the Auth0 client and its errors in, the user id type out
+"""Authentication: Auth0 access token -> FlowForm user ID on ``request.user``."""
 
 # Zero-bootstrap authentication (docs/architecture/authentication.md): an Auth0
 # Post-Login Action puts the FlowForm user UUID into every user access token, so

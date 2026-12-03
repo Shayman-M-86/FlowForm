@@ -194,7 +194,9 @@ def identity_mismatch(site, ctx):
 def identity_outside_store(_site, ctx):
     model = system(ctx)
     for table in model.tables.values():
-        cls = ctx.project.classes[table.model]
+        cls = ctx.project.classes.get(table.model)
+        if cls is None:
+            continue  # an association table: its columns name no identity
         for column in table.columns:
             identity = model.declared.identities.get(column.identity)
             if identity is None or not identity.stores or table.store in identity.stores:

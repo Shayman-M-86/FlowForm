@@ -207,3 +207,86 @@ def measure(project, findings) -> dict:
             for name in sorted(project.functions)
         ],
     }
+
+
+# Reading measures -------------------------------------------------------------------
+#
+# What it takes to follow a behaviour is not how many functions it runs: five
+# named steps in a row read like a checklist, and inlining them would lower a
+# function count while making the code worse. These measure what a reader has
+# to hold instead.
+
+# Operations that make a function do work of its own (operations.py).
+WORK = frozenset({"read", "write", "acquire", "release", "global_state", "validation", "hidden_input"})
+# CFG edges that do not open a new way through a function: exceptions any call
+# may raise, and the repetition of a loop.
+NOT_A_PATH = frozenset({"exception", "reraise", "back", "continue"})
+PATH_CAP = 10**6
+
+
+def paths(cfg) -> int:
+    """Distinct ways through one function: each branch an ``if``, ``match`` or
+    loop takes, and each explicit ``raise``, but not every exception a call may
+    raise. A loop counts its body once."""
+    graph = cfg.graph
+    usable = [(a, b) for a, b in graph.edges if graph.edges[a, b]["kinds"] - NOT_A_PATH]
+    dag = nx.DiGraph(usable)
+    if "ENTRY" not in dag or not nx.is_directed_acyclic_graph(dag):
+        return 1
+    counts = {"ENTRY": 1}
+    for node in nx.topological_sort(dag):
+        if node == "ENTRY":
+            continue
+        counts[node] = min(PATH_CAP, sum(counts.get(source, 0) for source in dag.predecessors(node)))
+    return max(1, sum(counts.get(end, 0) for end in ("EXIT", "RAISE")))
+
+
+def does_work(project, name: str, complexity: dict) -> bool:
+    """Whether reading a function adds something: a decision, or an operation
+    with an effect (I/O, a resource, validation, global state). One-line
+    hand-offs, dependency providers and pure vocabulary (``PERMISSIONS.all()``)
+    do not."""
+    if complexity.get(name, 0):
+        return True
+    return any(item.kind in WORK for item in project.facts.operations.of(name))
+
+
+def indirection(graph: nx.DiGraph, roots, functions: set[str], working: set[str]) -> tuple[int, list[str]]:
+    """The longest chain of calls from an entry point in which every counted
+    hop does work: route -> service -> repository is 2 when the route only
+    hands off."""
+    memo: dict[str, tuple[int, list[str]]] = {}
+
+    def longest(name: str, stack: frozenset[str]) -> tuple[int, list[str]]:
+        if name in memo:
+            return memo[name]
+        best: tuple[int, list[str]] = (0, [])
+        for target in graph.successors(name) if name in graph else ():
+            if target in functions and target not in stack:
+                found = longest(target, stack | {target})
+                if found[0] > best[0]:
+                    best = found
+        own = name in working
+        result = (best[0] + own, ([name] if own else []) + best[1])
+        memo[name] = result
+        return result
+
+    return max((longest(root, frozenset({root})) for root in roots), default=(0, []), key=lambda item: item[0])
+
+
+def written(project, functions: set[str]) -> dict[str, list]:
+    """Table -> the write operations a behaviour performs on it (database
+    writes attributed by their own statement, system.py)."""
+    system = project.facts.system
+    found: dict[str, list] = {}
+    for name in sorted(functions):
+        function = project.functions.get(name)
+        for item in project.facts.operations.of(name):
+            if item.kind != "write" or item.resource != "database" or item.target in project.functions:
+                continue
+            _, tables = system.statement_tables(item)
+            if not tables and function is not None:
+                tables = system.tables_named_in(function)
+            for table in tables or [None]:
+                found.setdefault(table.name if table else "database", []).append(item)
+    return found

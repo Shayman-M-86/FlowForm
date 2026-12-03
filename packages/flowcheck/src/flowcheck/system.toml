@@ -76,6 +76,12 @@ lifetime = "request"
 established_by = ["app.api.guards.service.require_service_scope"]
 lifetime = "request"
 
+[guarantees.user_authenticated]
+# Authentication distinguishes user and machine tokens. User-only routes also
+# reject machine tokens before any feature or permission inspection runs.
+established_by = ["app.api.guards.user.require_user"]
+lifetime = "request"
+
 # Operations ----------------------------------------------------------------------
 # One contract per endpoint ("METHOD /path", path parameters without their
 # converter): the guarantees it requires, those it establishes, its effects
@@ -100,3 +106,33 @@ produces = ["SurveyId", "ProjectId"]
 requires = ["authenticated", "service_authorized"]
 effects = ["write:users", "read:users"]
 produces = ["UserId"]
+
+[operations."POST /projects"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["write:projects", "write:response_stores", "write:project_roles", "read:permissions", "write:project_role_permissions", "write:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:projects", "read:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects/{project_id}"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:projects", "read:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects/{project_id}/my-permissions"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:permissions", "read:project_memberships", "read:project_role_permissions"]
+
+[operations."PATCH /projects/{project_id}"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:projects"]
+produces = ["ProjectId", "UserId"]
+
+[operations."DELETE /projects/{project_id}"]
+# Refused while the project has submission sessions: they hold the only
+# locators to its responses in the response database.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:projects", "read:submission_sessions", "write:projects"]

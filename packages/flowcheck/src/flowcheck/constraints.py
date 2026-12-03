@@ -17,6 +17,7 @@ from astroid import nodes
 
 from flowcheck import architecture as a
 from flowcheck.graphs import type_checking_only
+from flowcheck.operations import KINDS
 from flowcheck.registry import Hit, Location, hit
 from flowcheck.sites import import_sites
 
@@ -27,8 +28,12 @@ PATTERN_KEYS = (
     "forbidden_consumers",
     "allowed_dependencies",
     "forbidden_dependencies",
+    "allowed_calls",
+    "allowed_constructions",
 )
 ROLE_KEYS = ("allowed_roles", "require_roles")
+# Operation kinds (operations.py) a constraint can forbid its targets to perform.
+OPERATION_KEYS = ("forbidden_operations",)
 FLAG_KEYS = ("transitive", "acyclic", "type_checking")
 COUNT_KEYS = ("min_consumers", "max_consumers")
 TEXT_KEYS = ("group_by", "message", "suggestion")
@@ -59,6 +64,9 @@ class Constraint:
     require_roles: tuple[str, ...] = ()
     acyclic: bool = False
     type_checking: bool = False
+    allowed_calls: tuple[str, ...] | None = None
+    allowed_constructions: tuple[str, ...] | None = None
+    forbidden_operations: tuple[str, ...] = ()
     message: str = ""
     suggestion: str = ""
 
@@ -109,7 +117,7 @@ def load(declared: dict[str, Any]) -> list[DeclaredRule]:
 
 
 def constraint(entry: dict[str, Any], where: str, roles: set[str]) -> Constraint:
-    known = {*PATTERN_KEYS, *ROLE_KEYS, *FLAG_KEYS, *COUNT_KEYS, *TEXT_KEYS}
+    known = {*PATTERN_KEYS, *ROLE_KEYS, *FLAG_KEYS, *COUNT_KEYS, *TEXT_KEYS, *OPERATION_KEYS}
     if unknown := entry.keys() - known:
         raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
     if not entry.get("target"):
@@ -120,6 +128,14 @@ def constraint(entry: dict[str, Any], where: str, roles: set[str]) -> Constraint
             value = entry[key]
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{where}: {key} must be a list of strings")
+            values[key] = tuple(value)
+    for key in OPERATION_KEYS:
+        if key in entry:
+            value = entry[key]
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise ValueError(f"{where}: {key} must be a list of strings")
+            if unknown_kinds := set(value) - set(KINDS):
+                raise ValueError(f"{where}: {key} names unknown operation kinds {sorted(unknown_kinds)}; expected {', '.join(KINDS)}")
             values[key] = tuple(value)
     for key in ROLE_KEYS:
         if unknown_roles := set(values.get(key, ())) - roles:
@@ -217,6 +233,66 @@ def evaluate(rule: Constraint, project, all_edges: list[Edge]) -> list[Hit]:
     found += dependency_hits(rule, selection, live, project)
     found += role_hits(rule, selection, project)
     found += cycle_hits(rule, selection, live)
+    found += call_hits(rule, selection, project)
+    return found
+
+
+# Call contracts ---------------------------------------------------------------------
+
+
+def callee(project, function, call) -> str:
+    """The app function or class a call runs: resolved by name, or a method on a
+    parameter whose annotation names an app class (an injected service:
+    ``projects.create_project(...)`` with ``projects: NamedDependency[ProjectService]``)."""
+    target = project.resolve(call.func) if isinstance(call.func, (nodes.Name, nodes.Attribute)) else ""
+    if target in project.functions or target in project.classes:
+        return target
+    if isinstance(call.func, nodes.Attribute) and isinstance(call.func.expr, nodes.Name):
+        for argument, annotation in zip(function.args.args or [], function.args.annotations or [], strict=False):
+            if argument.name != call.func.expr.name or annotation is None:
+                continue
+            for name in annotation.nodes_of_class((nodes.Name, nodes.Attribute)):
+                cls = project.resolve(name)
+                if cls in project.classes and f"{cls}.{call.func.attrname}" in project.functions:
+                    return f"{cls}.{call.func.attrname}"
+    return ""
+
+
+def call_hits(rule: Constraint, selection: Selection, project) -> list[Hit]:
+    """Calls by the target files' functions to app code outside
+    ``allowed_calls``, constructions of app classes outside
+    ``allowed_constructions``, and operations of ``forbidden_operations`` kinds
+    performed directly."""
+    if rule.allowed_calls is None and rule.allowed_constructions is None and not rule.forbidden_operations:
+        return []
+    found = []
+    operations = project.facts.operations
+    for name, function in sorted(project.functions.items()):
+        path = project.paths[function.root().name]
+        if path not in selection.captures:
+            continue
+        values = selection.captures[path]
+        for call in project.calls.get(name, ()):
+            target = callee(project, function, call)
+            if target:
+                where = project.paths[(project.functions.get(target) or project.classes[target]).root().name]
+                if target in project.classes:
+                    allowed = rule.allowed_constructions
+                    if allowed is not None and not a.matches(where, allowed, values):
+                        found.append(
+                            hit(call, f"{name} constructs {target} ({where})", f"Allowed constructions: {', '.join(bound(allowed, values))}")
+                        )
+                    continue
+                allowed = rule.allowed_calls
+                if allowed is not None and not a.matches(where, allowed, values) and where != path:
+                    found.append(hit(call, f"{name} calls {target} ({where})", f"Allowed calls: {', '.join(bound(allowed, values))}"))
+        # Operations it performs itself (a session query, a `with session.begin()`);
+        # calls into app code are governed by allowed_calls above.
+        for operation in operations.of(name):
+            if operation.kind in rule.forbidden_operations and operation.target not in project.functions:
+                found.append(
+                    hit(operation.node, f"{name} performs {operation.describe()} itself", f"Forbidden here: {', '.join(rule.forbidden_operations)}")
+                )
     return found
 
 

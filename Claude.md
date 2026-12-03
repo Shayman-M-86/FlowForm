@@ -187,6 +187,11 @@ Dependency construction and configuration	core/
 Application instrumentation	observability/
 Final convention: Organize code by responsibility and ownership. Keep implementation local by default, share functionality when justified, and avoid abstractions that do not provide practical value.
 
+## Equivalent components, equivalent contracts
+
+- A route handler calls its own feature's service: module functions, or methods on an injected service instance when the service holds shared dependencies. It does not call repositories, run session operations or open transactions, or reach into guards or other features (FlowCheck FF-R3-017).
+- Service and repository functions take their parameters in one order: session, acting user, resource ids, data (FlowCheck FF-N-001).
+
 ## Implementation principles
 
 FlowForm prioritizes simple, direct implementations with predictable contracts and minimal defensive code.

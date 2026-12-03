@@ -5,13 +5,13 @@ from itertools import pairwise
 from astroid import nodes
 
 from flowcheck import architecture as a
-from flowcheck import dimensions
+from flowcheck import behaviour, dimensions
 from flowcheck import vocabulary as v
 from flowcheck.checks.support import event_hit
 from flowcheck.registry import hit, rule
 from flowcheck.semantic.model import EventKind
-from flowcheck.sites import CallSite, FunctionSite
-from flowcheck.syntax import parameters
+from flowcheck.sites import CallSite, FunctionSite, ProjectSite
+from flowcheck.syntax import FUNCTION, parameters
 
 EXECUTION_LIFETIMES = {"request", "job"}
 RESOURCE_KINDS = {"session", "connection"}
@@ -229,3 +229,91 @@ def release_not_guaranteed(site, ctx):
                 describe_escape(graph, [statement, *path]),
             )
             break
+
+
+WRITE_OUTSIDE_TRANSACTION = rule(
+    "FF-R2-008",
+    root_cause="R2",
+    severity="error",
+    detection="An endpoint reaches a database write that no transaction covers on its path: no `with session.begin()` (or `begin_nested()`) around it in its own function or around any call leading to it, and no `commit()` after it. The application commits nothing per request (no SQLAlchemy autocommit handler), so such a write is discarded",
+    message="This database write is not inside a transaction on this path, so it is never committed.",
+    suggestion="Run the workflow inside `async with session.begin():` in the service that owns it (as the projects service's create_project does), so all its writes commit together or not at all.",
+)
+
+TRANSACTION_METHODS = frozenset({"begin", "begin_nested"})
+
+
+def in_transaction(node) -> bool:
+    """Inside a ``with ...begin()`` block of its own function."""
+    for ancestor in node.node_ancestors():
+        if isinstance(ancestor, (*FUNCTION, nodes.ClassDef)):
+            return False
+        if isinstance(ancestor, (nodes.With, nodes.AsyncWith)):
+            for item, _ in ancestor.items:
+                if isinstance(item, nodes.Call) and isinstance(item.func, nodes.Attribute) and item.func.attrname in TRANSACTION_METHODS:
+                    return True
+    return False
+
+
+def commits_after(function, node) -> bool:
+    return any(
+        isinstance(call.func, nodes.Attribute) and call.func.attrname == "commit" and (call.lineno or 0) > (node.lineno or 0)
+        for call in function.nodes_of_class(nodes.Call)
+    )
+
+
+def calls_to(project, name: str, target: str) -> list:
+    """Calls in ``name`` that run ``target``: resolved by name, or a method
+    call on an injected service (``projects.create_project(...)``)."""
+    short = target.rsplit(".", 1)[-1]
+    return [
+        call
+        for call in project.calls.get(name, ())
+        if project.resolve(call.func) == target or (isinstance(call.func, nodes.Attribute) and call.func.attrname == short)
+    ]
+
+
+def autocommits(project) -> bool:
+    """A SQLAlchemy plugin configured to commit per request covers every write."""
+    return any(
+        keyword.arg == "before_send_handler"
+        for tree in project.modules.values()
+        for call in tree.nodes_of_class(nodes.Call)
+        for keyword in call.keywords or []
+    )
+
+
+@WRITE_OUTSIDE_TRANSACTION.check(ProjectSite)
+def write_outside_transaction(_site, ctx):
+    project = ctx.project
+    if autocommits(project):
+        return
+    operations = ctx.operations
+    runs = behaviour.runs(ctx.graph)
+    reported: set[int] = set()
+    for endpoint in ctx.system.endpoints.values():
+        pending: list[tuple[str, bool, tuple[str, ...]]] = [(endpoint.handler, False, (endpoint.handler,))]
+        seen: set[tuple[str, bool]] = set()
+        while pending:
+            name, covered, chain = pending.pop()
+            if (name, covered) in seen or name not in project.functions:
+                continue
+            seen.add((name, covered))
+            function = project.functions[name]
+            for item in operations.of(name):
+                if item.kind != "write" or item.resource != "database" or item.target in project.functions:
+                    continue
+                if covered or in_transaction(item.node) or commits_after(function, item.node) or id(item.node) in reported:
+                    continue
+                reported.add(id(item.node))
+                yield hit(
+                    item.node,
+                    f"{endpoint.key}: {' -> '.join(chain)} writes `{item.node.as_string()[:80]}`",
+                    "No session.begin() encloses it here or around any call leading to it, and nothing commits after it",
+                )
+            for target in runs.successors(name) if name in runs else ():
+                sites = calls_to(project, name, target)
+                # Covered on the way in when every call leading there is inside
+                # a transaction (a framework edge with no call site keeps it).
+                inside = covered or (bool(sites) and all(in_transaction(call) for call in sites))
+                pending.append((target, inside, (*chain, target)))

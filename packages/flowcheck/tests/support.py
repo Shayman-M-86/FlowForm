@@ -3,7 +3,14 @@
 Each builder edits a copy of the real application in place.
 """
 
+import atexit
+import shutil
+import tempfile
+from functools import cache
+from pathlib import Path
 from textwrap import dedent, indent
+
+REPOSITORY = Path(__file__).resolve().parents[3]
 
 SERVICE = "app/features/surveys/service.py"
 ROUTES = "app/features/surveys/routes.py"
@@ -112,3 +119,48 @@ def path_route(root, project="PathProjectId", survey="PathSurveyId", extra="", o
         router = Router("/projects/{{project_id:int}}", route_handlers=[example])
         """)
     )
+
+
+# The frozen application ------------------------------------------------------------
+
+FROZEN = Path(__file__).parent / "fixtures" / "frozen"
+
+
+def install_frozen(root: Path) -> None:
+    """Install the frozen failure pipeline and readiness probe into an
+    application copy, wired in as the application used to (fixtures/frozen)."""
+    (root / "app/api/errors.py").write_text((FROZEN / "errors.py").read_text())
+    (root / "app/features/health/service.py").write_text((FROZEN / "health_service.py").read_text())
+    replace(root, "app/core/app.py", "from app.api.errors import EXCEPTION_HANDLERS", "from app.api.errors import exception_handlers")
+    replace(root, "app/core/app.py", "exception_handlers=EXCEPTION_HANDLERS,", "exception_handlers=exception_handlers(),")
+    container = "app/core/container.py"
+    replace(
+        root,
+        container,
+        "            SQLAlchemyPlugin(config=[self.core_db, self.response_db]),\n",
+        "            SQLAlchemyPlugin(config=[self.core_db, self.response_db]),\n            problem_details_plugin(),\n",
+    )
+    replace(
+        root,
+        container,
+        '            # The exception handlers log failures themselves (see app/api/errors.py).\n            log_exceptions="never",\n',
+        '            log_exceptions="always",\n            exception_logging_handler=log_exception,\n',
+    )
+    replace(
+        root,
+        container,
+        "from app.core.settings import Settings\n",
+        "from app.api.errors import log_exception, problem_details_plugin\nfrom app.core.settings import Settings\n",
+    )
+
+
+@cache
+def frozen_repository() -> Path:
+    """A copy of the repository's application and configuration with the
+    frozen parts installed, built once per test run."""
+    root = Path(tempfile.mkdtemp(prefix="flowcheck-frozen-"))
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    shutil.copytree(REPOSITORY / "app", root / "app", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(REPOSITORY / "pyproject.toml", root / "pyproject.toml")
+    install_frozen(root)
+    return root

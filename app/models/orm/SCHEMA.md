@@ -89,6 +89,7 @@ project_roles
   is_system_role  bool         = false
   created_at      timestamptz  = now()
   unique (project_id, id)
+  unique (project_id, name)
 
 project_role_permissions                    -- join table
   role_id        bigint  pk  -> project_roles.id                on delete cascade
@@ -103,6 +104,8 @@ project_memberships
   created_at  timestamptz  = now()
   (project_id, role_id) -> project_roles.(project_id, id)       on delete set null (role_id)
   unique (project_id, id)
+  unique (user_id, project_id)
+  check status in ('active', 'suspended')
 
 project_invitations
   id                   bigint       pk

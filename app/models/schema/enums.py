@@ -56,7 +56,7 @@ type SubmissionAccessMethod = Literal[
 type TokenAction = Literal["issue", "rotate", "keep", "mark_used", "none"]
 
 # Permission names. Routes reference them through PERMISSIONS in
-# app/api/guards/permissions/permission_set.py.
+# app/models/schema/permissions.py (also re-exported by the permission guard package).
 type ProjectPermission = Literal[
     "project:edit",
     "project:delete",

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -64,7 +65,7 @@ class Project(CoreBase, kw_only=True):
 
     id: Mapped[ProjectId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
     name: Mapped[ProjectName] = mapped_column(Text, nullable=False)
-    slug: Mapped[Slug] = mapped_column(Text, unique=True, nullable=False)
+    slug: Mapped[Slug] = mapped_column(Text, nullable=False)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
         Uuid,
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -72,6 +73,8 @@ class Project(CoreBase, kw_only=True):
         default=None,
     )
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
+
+    __table_args__ = (UniqueConstraint("slug", name="uq_projects_slug"),)
 
     created_by: Mapped[User | None] = relationship(
         "User",
@@ -96,7 +99,10 @@ class ProjectRole(CoreBase, kw_only=True):
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (UniqueConstraint("project_id", "id", name="uq_project_roles_project_id_id"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "id", name="uq_project_roles_project_id_id"),
+        UniqueConstraint("project_id", "name", name="uq_project_roles_project_name"),
+    )
 
     permissions: Mapped[list[Permission]] = relationship("Permission", secondary=project_role_permissions, init=False)
 
@@ -116,6 +122,8 @@ class ProjectMembership(CoreBase, kw_only=True):
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_project_memberships_project_id_id"),
+        UniqueConstraint("user_id", "project_id", name="uq_project_memberships_user_project"),
+        CheckConstraint("status IN ('active', 'suspended')", name="ck_project_memberships_status_valid"),
         # One FK checks both that the role exists and that it is in this project;
         # deleting the role clears only role_id.
         ForeignKeyConstraint(

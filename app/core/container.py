@@ -1,4 +1,4 @@
-"""Instantiation: settings and the categories of products the app consumes."""  # flowcheck: ignore[FF-C-005] the construction point reaches every layer it builds products from
+"""Instantiation: settings and the categories of products the app consumes."""
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager

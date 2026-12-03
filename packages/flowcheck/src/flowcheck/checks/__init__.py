@@ -6,6 +6,7 @@ Importing this package registers all rules. To add a rule, declare it with
 """
 
 from flowcheck.checks import (  # noqa: F401
+    conventions,
     declared,
     modernisation,
     r1_abstraction,

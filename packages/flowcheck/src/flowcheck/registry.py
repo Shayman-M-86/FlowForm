@@ -29,8 +29,8 @@ from astroid import nodes
 # `diff` leave it out (see analyse_all in cli.py).
 Severity = Literal["error", "warning", "suggestion"]
 # Categories by rule-id letter: R (root causes), S (suppressions), C
-# (complexity), M (modernisation).
-CATEGORIES = {"R": "root-cause", "S": "suppression", "C": "complexity", "M": "modernisation"}
+# (complexity), M (modernisation), N (convention).
+CATEGORIES = {"R": "root-cause", "S": "suppression", "C": "complexity", "M": "modernisation", "N": "convention"}
 Kind = Literal["analysis", "policy", "provider"]
 
 # Supplementary counts in check/diff output, keyed by the root causes they sum.

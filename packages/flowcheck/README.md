@@ -139,6 +139,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-M-103` | — | `asyncio.gather` (consider `asyncio.TaskGroup`) or `asyncio.wait_for` (consider `async with asyncio.timeout(...)`) | all of `app/` | Suggestion |
 | `FF-M-104` | — | A loop over `range(0, len(items), size)` slicing `items[start:start + size]` | all of `app/` | Suggestion |
 | `FF-M-105` | — | A method (not a staticmethod) annotated as returning its own class by name | all of `app/` | Suggestion |
+| `FF-N-001` | — | A service or repository function whose parameters are not in the order session, acting user, resource ids, data (classified by annotation and the identities in system.toml) | all of `app/` | Warning |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
 | `FF-R1-002` | R1 | A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
@@ -148,6 +149,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R2-005` | R2 | A worker-local `SharedKeyCache` is constructed outside a lifespan | all of `app/` | Error |
 | `FF-R2-006` | R2 | A `finally` block releases two or more resources in sequence (shutdown, close, uninstrument, dispose, ...): if one release raises, the rest never run | all of `app/` | Warning |
 | `FF-R2-007` | R2 | A resource acquired into a local name (an HTTP client, a session, a connection, an opened file) and released in the same function, where some path out of the function, normal or exceptional, skips every release (control-flow graph) | all of `app/` | Warning |
+| `FF-R2-008` | R2 | An endpoint reaches a database write that no transaction covers on its path: no `with session.begin()` (or `begin_nested()`) around it in its own function or around any call leading to it, and no `commit()` after it. The application commits nothing per request (no SQLAlchemy autocommit handler), so such a write is discarded | all of `app/` | Error |
 | `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms | all of `app/` | Error |
 | `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not `app/features/*/routes.py` | Error |
 | `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | all of `app/` | Error |
@@ -164,6 +166,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R3-014` | R3 | An endpoint whose handler (and everything it runs) reads or writes tables its contract does not declare, or does not perform an effect its contract declares | all of `app/` | Warning |
 | `FF-R3-015` | R3 | A call passes a value with one declared identity (from its parameter or field annotation) to a parameter or field declared with another: a survey id where a project id is expected | all of `app/` | Error |
 | `FF-R3-016` | R3 | An ORM column holds an identity that system.toml does not allow in that model's store (a person's id in the response database) | all of `app/` | Error |
+| `FF-R3-017` | R3 | A route handler calls app code other than its own feature's service (module functions, or methods on an injected service instance) or a capability, constructs app classes other than schemas and errors, or performs a database operation or transaction itself | all of `app/` | Error |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | all of `app/` | Warning |
 | `FF-R4-002` | R4 | A function reads an input from interpreter or thread state (the active exception, the current frame, thread-locals, a copied context) instead of receiving it | all of `app/` | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |
@@ -441,13 +444,29 @@ excluded), its methods and its length. Classes over their limits are reported
 by FF-C-011 (in three or more categories) and FF-C-012.
 
 Behaviours are graded too (each route, lifespan and the handling of a raised
-exception; startup is the composition root, covered by `create_app`'s row):
-functions run, files, cognitive complexity, conditions, framework mechanisms,
-and for failure handling the failure model's `decisions` (most times one
-exception's class is decided on: Litestar's handler lookup plus every
-`isinstance`, MRO walk or class-keyed table in the callbacks) and `setup`
-(registering and building functions, class-keyed tables). A behaviour's
-complexity is spread over small pieces, so no function or file limit sees it.
+exception; startup is the composition root, covered by `create_app`'s row), by
+what a reader must hold to follow one rather than by how many functions it
+runs: five named steps in a row read like a checklist, and inlining them would
+lower a function count while making the code worse. The measures are its
+decisions (cognitive complexity), its `paths` (ways a request can go through
+it: one plus each extra way through each function, from the control-flow
+graph, counting branches and explicit raises but not every exception a call
+may raise), its `indirection` (the longest chain of calls in which every hop
+does work, a decision or an effect, so one-line hand-offs, dependency providers
+and pure vocabulary are not hops), the tables it `writes`, the architectural
+`domains` it reaches (a feature laid out as routes, service and repository is
+one) and its framework `mechanisms` (the handler and its own guards). Failure
+handling adds the failure model's `decisions` (most times one exception's class
+is decided on) and `setup` (registering and building functions, class-keyed
+tables). Functions run and conditions are shown, not graded. A route is
+measured by what is its own: middleware and guards that two or more routes run
+are measured once, in a `shared: ... (N routes)` row.
+
+FF-R2-008 checks the writes themselves: FlowForm commits nothing per request
+(no SQLAlchemy autocommit handler; services open `session.begin()`), so a
+database write that no transaction covers on its path from an endpoint, in its
+own function or around any call leading to it, is discarded.
+
 A spot over its limit in three or more categories is a hotspot, reported as a
 warning by FF-C-002 (functions), FF-C-003 (files) and FF-C-006 (behaviours). A spot over in fewer
 categories is still reported by `flowcheck check`, as FF-C-004 (functions),
@@ -461,6 +480,10 @@ complexity, which path stacks mechanisms, which statement makes a function
 long, which files a file imports or is imported by. `inputs` stops at the
 function's boundary (`Flows.inputs`): where callers got their arguments, or how
 a model declares its columns, is not the function's input.
+A file measurement can be left ungraded for files whose role makes it
+meaningless, such as a shared vocabulary every layer imports: list it under
+`[tool.flowcheck.hotspots.unlimited]` (`"app/models/schema/enums.py" =
+["consumers"]`). It is still measured and shown, but never over or near a limit.
 Limits and the number of categories are set in `[tool.flowcheck.hotspots]`:
 
 ```toml
@@ -469,6 +492,23 @@ categories = 3
 functions = { cognitive = 12, lines = 60 }
 files = { lines = 400 }
 ```
+
+### Call contracts and conventions
+
+Equivalent components should follow equivalent contracts. Import constraints
+say what a role may import; call contracts in `architecture.toml` say what its
+code may call: `allowed_calls` (app functions, or methods on an injected app
+class, in these files), `allowed_constructions` (app classes it may build) and
+`forbidden_operations` (operation kinds it may not perform itself). FF-R3-017
+holds route handlers to one: their own feature's service (module functions, or
+an injected service instance, so a service that needs instantiating fits too),
+capabilities, and schemas and errors; never a repository, a session operation,
+a transaction, or another feature's or a guard's internals.
+
+FF-N-001 holds service and repository signatures to one order: the session,
+the acting user (an identity whose entity is `user`), resource ids (the other
+declared identities), then data. Parameters are classified by annotation and
+`system.toml`, so the rule follows the identities as they grow.
 
 ### The system model: endpoints, data, stores and contracts
 

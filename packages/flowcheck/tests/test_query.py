@@ -2,6 +2,7 @@
 help examples are valid commands."""
 
 import json
+import re
 import shlex
 
 import pytest
@@ -9,11 +10,11 @@ import pytest
 pytest.importorskip("flowcheck")
 
 from flowcheck import query  # noqa: E402
-from test_flowcheck import REPOSITORY  # noqa: E402
+from support import frozen_repository  # noqa: E402
 
 
 def ask(capsys, *words):
-    code = query.main(["--root", str(REPOSITORY), "--json", *words])
+    code = query.main(["--root", str(frozen_repository()), "--json", *words])
     out = capsys.readouterr().out
     return code, json.loads(out)
 
@@ -36,7 +37,7 @@ def test_locate_gives_file_lines_and_signature(capsys):
 
 def test_ambiguous_and_unknown_names_are_errors(capsys):
     code, data = ask(capsys, "callers", "__init__")
-    assert code == 2 and "matches 3 entities" in data["error"]
+    assert code == 2 and re.search(r"matches \d+ entities", data["error"]) and "PermissionGuard.__init__" in data["error"]
     code, data = ask(capsys, "callers", "respons_for")
     assert code == 2 and "response_for" in data["error"]  # suggested
 
