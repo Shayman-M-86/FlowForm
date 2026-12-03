@@ -2,74 +2,71 @@
 
 [Overview](README.md) · [Next: threat model](02-threat-model.md)
 
-**Status: proposed.** This section owns goals and acceptance criteria, not the
-wire formats used to meet them.
+**Status: revised design direction, not implemented.**
 
 ## Primary objective
 
-Accept each answer using only the request's authenticated authorisations,
-configured public verification keys, local validation and encryption, and one
-response-store write transaction. The answer save endpoint must not retrieve
-session state, survey content, historical cryptographic keys, or answer values.
+Accept a complete submission snapshot using authenticated request authority,
+local validation, hybrid public-key encryption and one conditional response
+write. The save endpoint must not retrieve core session state, survey content,
+historical answers or decryption keys.
 
-The first deployment is part of the Litestar main API. The same responsibility
-can later run in a separately permissioned process without changing its token
-or ciphertext contracts. Separate deployment is an option, not a prerequisite.
+Initially this responsibility belongs to the Litestar main API. Its contract
+also permits later deployment with a separately restricted identity.
 
-## Baseline constraints
+## Agreed constraints
 
-The work is deliberately distributed across three different operations:
+- Use independent hybrid post-quantum survey and session encryption key pairs.
+  X-Wing is preferred for both snapshot encryption and session-private-key
+  protection; neither pure ML-KEM nor classical-only encryption is the target.
 
-```mermaid
-flowchart LR
-    subgraph Issue["Session creation"]
-        Prepare["Read core definition<br/>Generate and protect secrets<br/>Sign question capabilities"]
-    end
-    subgraph Ingest["Every answer save"]
-        Execute["Verify → validate<br/>Encrypt → upsert"]
-    end
-    subgraph Recover["Authorised results"]
-        Read["Unwrap keys<br/>Reconstruct locators<br/>Fetch and decrypt answers"]
-    end
-    Prepare -->|"Tokens carried by participant"| Execute
-    Execute -->|"Stored ciphertext"| Read
-```
+- Keep protected session private keys and protected random response locators
+  in core, committed before returning usable credentials.
 
-- Generate independent survey and session encryption key pairs.
-- Keep session private keys and addressing secrets protected in core.
-- Perform no response-database write when starting a session.
-- Distribute only a session public encryption key and per-question signed
-  capabilities to the participant.
-- Preserve deterministic, recoverable answer locations without explicit
-  response-side session grouping.
-- Persist one current ciphertext per answer slot.
-- Pin validation and recovery to the session's immutable survey version.
-- Require separate authorisation for historical decryption and exports.
+- Start a session without writing any response row.
+- Issue one signed JWT containing authority, public encryption key, locator,
+  destination, protocol and the survey's complete answer definitions.
 
-“Quick public-key encryption” is a performance goal. The proposed hybrid scheme
-still performs asymmetric work per save, so speed relative to the previous
-cached symmetric design must be measured.
+- Send and encrypt the complete current answer set on every save.
+- Store one current ciphertext row per submission.
+- Accept a write only when its revision is strictly greater than the stored
+  revision. Revision gaps are allowed; equal and lower revisions are errors.
+
+- Perform revision comparison atomically within the write, with no separate
+  application read.
+
+- Pin every session to an immutable survey definition and protocol.
+- Require separate authorisation for historical plaintext results and exports.
+- Provide no participant resumption or restoration. A new browser or restarted
+  attempt starts a new independent session.
+
+- Clean up abandoned sessions using background workflows that retain recovery
+  material until response deletion is complete.
 
 ## Acceptance criteria
 
-| Property | Evidence needed before implementation is considered complete |
+| Property | Evidence needed |
 | --- | --- |
-| Session-independent saves | Trace a cold save with all session caches empty; no core reads or key-recovery calls occur |
-| Correct authority | Wrong signatures, token purposes, audiences, expiry, and session bindings are rejected |
-| Recoverable records | Reconstruct locators and decrypt after restarting every process |
-| Context integrity | Swapping a stored answer to another locator fails recovery checks |
-| Current-answer semantics | Concurrent saves preserve one row per locator under the selected conflict policy |
-| Independent recovery | Old sessions remain readable through their recorded key and protocol versions |
-| Deployment isolation | A separately deployed save role has neither core access nor KMS decryption authority |
-| Bounded processing | Oversized tokens, deeply nested inputs, and excessive constraint collections are rejected |
+| Session-independent saves | A cold-save trace has no core reads, KMS calls or historical key/answer retrieval |
+| Hybrid hierarchy | Both snapshot encryption and session-private-key wrapping use the selected hybrid construction |
+| Correct authority | Reject wrong signatures, token types, purposes, audiences, expiry and unsupported profiles |
+| Complete-snapshot validation | Reject unknown/duplicate question identities and invalid values using JWT definitions |
+| Recoverability | Restore keys/locator from core and decrypt one response row after all processes restart |
+| Context integrity | Changed locator, namespace, protocol or revision causes recovery authentication failure |
+| Revision ordering | Concurrent writes preserve the highest accepted revision, including gaps and out-of-order delivery |
+| Rejected retries | Equal/lower revisions change neither payload nor revision and return an error |
+| Independent recovery | Historical formats and key versions remain readable |
+| Cleanup safety | Expired abandoned sessions can be deleted without destroying their only locator first |
+| Bounded processing | Enforce JWT, definition, snapshot, collection and numeric limits before expensive work |
 
-## Scope limits
+## Limits
 
-The baseline does not promise immediate per-session revocation, strict
-idempotency, cross-answer validation, trustworthy client-side branching,
-automatic rejection after completion, or complete unlinkability. Those limits
-belong to their owning sections and must not disappear from product claims.
+The design does not promise participant resumption, multiple-browser merging,
+exactly-once acknowledgements, immediate per-session revocation or immediate
+closure after completion. It does not conceal the fact that a response row
+contains one submission, authenticate a database writer through HPKE alone, or
+detect malicious database rollback.
 
-There is no performance target in the supplied requirements. Establish token
-size limits, survey-size limits, throughput targets, and tail-latency budgets
-using the measurements in [performance](12-performance.md).
+Set survey-size, throughput and latency limits from measurement. Replacing
+individual-answer saves with snapshots changes request, validation and database
+write costs; reduced stored encapsulations do not establish faster saves.

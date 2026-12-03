@@ -2,168 +2,150 @@
 
 [Overview](README.md) · [Previous: key hierarchy](03-key-hierarchy.md) · [Next: linkage](05-cryptographic-linkage.md)
 
-**Status: suite, key serialisation and binary payload layouts decided for
-profile 1; context values, size limits, library and test vectors still open.**
-This is not yet a complete wire specification.
+**Status: hybrid post-quantum direction agreed; X-Wing preferred. Exact suite,
+key encodings, context bytes, limits and conformance vectors remain draft.**
+The old classical profile in code is not the specification for this rework.
 
-## Encryption profile
+## Hybrid profile
 
-Use a maintained implementation of HPKE with a fresh single-shot context for
-each answer and each session-private-key wrap. Profile 1 is base mode with
-DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, and AES-256-GCM.
+Use a maintained HPKE implementation with a fresh single-shot base context for
+every complete snapshot and every session-private-key wrap. The preferred KEM
+is X-Wing: ML-KEM-768 combined with X25519 using the specified combiner.
+Pure ML-KEM or classical-only X25519 does not meet this design choice.
 
-## Profile 1 decisions
+The proposed concrete suite is X-Wing / HKDF-SHA256 / AES-256-GCM. Confirm and
+freeze its precise draft revision, identifiers and library behaviour before
+durable use. HPKE's name by itself only describes its KEM/KDF/AEAD construction;
+not every HPKE suite is post-quantum/traditional hybrid.
 
-Recorded 2 December 2026.
+Use the same hybrid protection direction for:
 
-| Decision | Choice |
+- Snapshot encryption to `PK_session`.
+- Encryption of the complete session private material to `PK_survey`.
+
+Survey secrets remain KMS-protected and locators use symmetric linkage
+protection. These are distinct from the two asymmetric encryption layers.
+
+[RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) specifies HPKE.
+The [PQ HPKE extension](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)
+and [X-Wing specification](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/)
+are active drafts as checked on 3 December 2026.
+[cryptography's HPKE API](https://cryptography.io/en/50.0.2/hazmat/primitives/hpke/)
+supports the preferred hybrid construction; select a compatible pinned version
+rather than assembling a custom KEM or nonce schedule.
+
+## Encoding and framing
+
+Retain deterministic CBOR for the snapshot plaintext and authenticated context,
+binary database payloads, no compression and no padding as proposed defaults.
+The JWT separately uses its JOSE transport encoding.
+
+| Material | Proposed payload layout |
 | --- | --- |
-| HPKE mode | Base, fresh single-shot context per encryption |
-| KEM / KDF / AEAD | DHKEM(X25519, HKDF-SHA256) / HKDF-SHA256 / AES-256-GCM |
-| Key serialisation | Raw 32-byte X25519 keys; no DER or other wrapper |
-| Authenticated context | Entire context in HPKE `info`; AAD empty |
-| Structured encodings | Deterministic CBOR ([RFC 8949 §4.2](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2)) for the context and the answer plaintext |
-| Payload framing | Fixed-length prefix followed by the ciphertext; no length fields, JSON or Base64 |
-| Version identification | The row's `protocol_version` column; payloads do not describe themselves |
-| Compression, padding | None |
-| Database representation | `BYTEA` |
+| Submission snapshot | `enc ‖ ciphertext`, including the AEAD tag |
+| Session hybrid private material | `enc ‖ ciphertext`, including both private components in the protected plaintext |
+| Response locator protected under `K_link` | `nonce (12) ‖ ciphertext (32 + 16)`, 60 bytes |
+| KMS-protected survey secrets | Unmodified KMS ciphertext blobs; secret representation must be specified |
 
-Binary layouts (`‖` is concatenation; every ciphertext includes its 16-byte
-AEAD tag):
+For X-Wing, `enc` is 1,120 bytes; AES-GCM adds a 16-byte tag. Snapshot
+overhead is therefore 1,136 bytes before plaintext framing and database costs.
+No separate snapshot nonce is stored: HPKE derives its internal nonce from the
+fresh encapsulation. Every overwrite has new encapsulation and derived key
+material, even when the answer values happen to match.
 
-| Protected material | Layout | Size |
+**Key representation (decided 3 December 2026).** Survey and session keys use
+a FlowForm-specific serialisation, not the standard X-Wing private key encoding:
+
+| Key | Layout | Size |
 | --- | --- | --- |
-| Answer (`encrypted_payload`) | `enc (32) ‖ ciphertext` | 48 + plaintext |
-| Session private key | `enc (32) ‖ ciphertext (32 + 16)` | 80 bytes |
-| Session addressing secret | `nonce (12) ‖ ciphertext (32 + 16)` | 60 bytes |
-| KMS-wrapped survey keys | Unmodified KMS ciphertext blob | KMS-defined |
+| Private | ML-KEM-768 seed `d ‖ z` (64) ‖ X25519 private scalar (32) | 96 bytes |
+| Public | ML-KEM-768 encapsulation key (1,184) ‖ X25519 public key (32), X-Wing's component order | 1,216 bytes |
 
-Parsing an answer is `enc = payload[:32]`, `ciphertext = payload[32:]`. The
-fixed overhead is 48 bytes per answer, excluding PostgreSQL row and index
-overhead. No nonce is stored for answers: HPKE derives it from the fresh
-encapsulation.
+Standard X-Wing derives both components from one 32-byte seed. The selected
+library builds the hybrid key from two separately generated component keys,
+so storing both seeds avoids custom key-expansion code at a cost of 64 bytes
+per key. A protected session private key is therefore 1,120 + 96 + 16 =
+1,232 bytes. Do not treat these bytes as interchangeable with other X-Wing
+private-key formats. Implemented in
+[keys.py](../../../app/capabilities/encryption/keys.py) with a stored
+recovery fixture.
 
-[RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) defines HPKE's KEM, KDF,
-AEAD, context handling, and encapsulation output. Use its operations directly;
-do not assemble a custom ECDH/encryption protocol. Let the library manage the
-HPKE nonce schedule. Every overwrite uses a new encapsulation.
+A row's `protocol_version` selects an immutable profile fixing the suite,
+key representations, plaintext, framing, contexts and validation rules. The
+payload does not select algorithms dynamically from untrusted metadata.
+Published durable profiles cannot be edited; a changed profile gets a new
+version. The existing draft profile number in code is not yet a durable promise.
 
-Base mode does not authenticate the sender. Write authority comes from
-[signed capabilities](06-submission-authorisation.md); proving stored-record
-provenance would require an additional mechanism. HPKE also does not provide
-application replay protection or historical secrecy after recipient-key
-compromise.
+## Snapshot plaintext
 
-## Answer plaintext and stored ciphertext
+The encrypted plaintext contains the complete current answer set: stable
+question/instance identities, answer states and validated values. This is a
+replacement snapshot, not a patch. No missing value is recovered from a prior
+ciphertext. Exact state and omission rules are owned by
+[validation](07-answer-validation.md).
 
-```mermaid
-flowchart LR
-    Public["Verified session public key"] --> Seal["Fresh single-shot HPKE encryption"]
-    Plain["Question UUID<br/>Answer state + value"] --> Seal
-    Context["Purpose + protocol version<br/>Namespace + expected locator"] -->|"info (AAD empty)"| Seal
-    Seal --> Enc["Public encapsulation output: enc"]
-    Seal --> Cipher["Ciphertext + authentication tag"]
-    Enc --> Row["Response row at signed locator"]
-    Cipher --> Row
-```
+Question UUIDs and values are not separate cleartext columns. Include any
+interpretation metadata required by the pinned definition inside ciphertext.
+Reject unsupported fields, duplicate identities and oversized payloads.
 
-This shows the HPKE profile's inputs and durable outputs. The encapsulation
-output is stored with each answer so recovery can decrypt it.
+## Authenticated context
 
-The versioned plaintext payload is deterministic CBOR containing the question
-UUID, answer state (`answered` or `cleared`), and validated answer value; the
-exact value semantics per answer type are still open. Include any recovery
-metadata needed to interpret the answer under the pinned survey definition
-inside this encrypted payload. Reject extra fields and bound payload sizes.
+Proposed fixed-order deterministic CBOR array:
 
-The response row stores a protocol version and one opaque encrypted payload.
-The protocol version names an immutable profile defined in code, which fixes the
-allowlisted suite, the payload format, and how the payload serialises the
-encapsulation output `enc` and the ciphertext with its authentication tag
-(profile 1: `enc ‖ ciphertext`, above).
-These describe an encryption instance, not a response envelope grouping answers.
-The exact row contract is owned by [data architecture](08-data-architecture.md).
+| Position | Value | Type |
+| --- | --- | --- |
+| 0 | Purpose `flowform:submission-snapshot` | Text |
+| 1 | Protocol version | Unsigned integer |
+| 2 | Logical response-store namespace | Representation and size limit to be frozen |
+| 3 | Response locator | 32-byte byte string |
+| 4 | Incoming snapshot revision | Positive integer within the storage range |
 
-Conceptual operation, not library API syntax:
+Put the complete context in HPKE `info`; AAD is empty for the single-shot API.
+Revision is a clear database column so SQL can compare it. Its inclusion in
+the authenticated context also binds the encrypted content to that revision.
+A revision stored only inside ciphertext cannot support this save contract.
 
 ```text
-answer_context = Encode(purpose, protocol_version, store_namespace, locator)
-(enc, ciphertext) = HPKE_Seal(PK_session, info=answer_context,
-                              aad="", plaintext=answer_payload)
-encrypted_payload = enc ‖ ciphertext
+context = Encode(purpose, protocol_version, namespace, locator, revision)
+encrypted_payload = HPKE_Seal(PK_session, info=context, aad="", plaintext=snapshot)
 ```
 
-The whole context goes in `info`, which RFC 9180 recommends for auxiliary
-authenticated information in single-shot use; AAD stays empty.
-
-Recovery reconstructs this context from the expected location and validated
-format metadata, then opens with `SK_session`. It verifies that the decrypted
-question UUID matches the question used to derive the locator.
-
-## Context encoding
-
-`Encode` is a fixed-order deterministic CBOR array:
-
-| Position | Value | CBOR type |
-| --- | --- | --- |
-| 0 | Purpose label `flowform:answer` | text string |
-| 1 | `protocol_version` | unsigned integer |
-| 2 | Response-store namespace | proposed text string; representation still open |
-| 3 | Answer locator | 32-byte byte string |
-
-Still open: the namespace's exact representation and length limit. Do not use
-ambiguous text concatenation or ordinary JSON object serialisation as an
-implicit cryptographic encoding.
-
-Answer context includes a fixed application purpose, the protocol version
-(which fixes the format and suite), logical store namespace, and locator. It excludes session IDs, JWT identifiers,
-and session-public-key fingerprints from persisted cleartext metadata.
+Recovery constructs the expected context using the protected core locator and
+namespace, the session's pinned protocol and the stored revision. Reject a row
+whose protocol does not match its session. Changing the locator, namespace,
+protocol or revision must fail authentication. Do not persist the core session
+ID, JWT identifier or public-key fingerprint as response metadata.
 
 ## Key-protection contexts
 
-| Protected value | Protection | Required contextual binding |
+| Protected material | Protection | Contextual binding |
 | --- | --- | --- |
-| Survey private key | KMS symmetric encryption | Environment, purpose, survey identity, immutable key version, format |
-| Survey linkage key | KMS symmetric encryption | Environment, distinct purpose, survey identity, survey key version, format |
-| Session private key | HPKE to `PK_survey` | Distinct purpose, environment, survey/session identity, survey key version, session public key, format |
-| Session addressing secret | Proposed AES-256-GCM under `K_link` | Distinct purpose, environment, survey/session identity, survey key version, format |
+| Survey hybrid private material | KMS symmetric encryption | Environment, purpose, survey, immutable key version and format |
+| Survey linkage key | KMS symmetric encryption | Environment, distinct purpose, survey, immutable key version and format |
+| Session hybrid private material | Hybrid HPKE to `PK_survey` | Distinct purpose, environment, survey/session, survey key version, session public key and format |
+| Response locator | AES-256-GCM under `K_link` | Distinct locator-protection purpose, environment, survey/session, survey key version and format |
 
-The protected addressing secret is `nonce (12) ‖ ciphertext`, with a fresh
-96-bit nonce; the protected session private key is `enc (32) ‖ ciphertext`
-(layouts above). The exact bytes of these contexts are still open. Enforce the chosen library's limits and a per-key usage
-budget before deployment; rotate protection keys before exhausting that budget.
-This nonce belongs to key protection and must not be confused with HPKE's
-internal answer-encryption nonce.
+Use fresh 96-bit nonces for locator protection and enforce the chosen
+per-key usage/rotation budget. Bind the new protected-locator purpose
+explicitly; it is not an HMAC addressing-secret payload.
+Keep secrets and personal information out of visible KMS contexts.
 
 ## Integrity and failure handling
 
-Binding to the expected locator prevents moving one valid ciphertext to
-another answer's locator:
+Accept only supported profiles and library-validated keys/encapsulations.
+Reject malformed inputs and failed authentication without partial plaintext.
+Key-service unavailability is distinguishable to authorised operators from
+invalid ciphertext without logging secrets.
 
-```mermaid
-flowchart TD
-    Cipher["Ciphertext encrypted for locator L1"]
-    Cipher --> Correct["Recover using L1 context<br/>and correct session private key"]
-    Cipher --> Moved["Copy row to L2<br/>Recover using expected L2 context"]
-    Correct --> Open["Authentication succeeds<br/>Check decrypted question identity"]
-    Moved --> Reject["Authentication fails"]
-```
+HPKE base mode does not authenticate the sender. Write authority comes from
+the JWT. An attacker with public keys and direct database write access can
+produce fresh ciphertext. AEAD does not prove that a row is the newest: rolling
+back ciphertext and revision together requires independent evidence to detect.
+See [authorisation](06-submission-authorisation.md) for honest concurrency and
+retry rules.
 
-Accept only configured suites and supported versions. Validate key encodings
-and encapsulations through the library. Reject malformed input and failed
-authentication without returning partial plaintext. Report unavailable key
-services separately from invalid ciphertext to authorised operators without
-exposing secret material in diagnostics.
+## Before implementation
 
-AEAD binds a ciphertext to a location and context; it cannot detect replacement
-with another valid historical ciphertext for that same context. Deletion and
-rollback detection require durable evidence elsewhere if the product needs it.
-
-## Open decisions
-
-Choose the HPKE library, the key-protection context bytes, the namespace
-representation, CBOR value semantics per answer type, size limits, and test
-vectors. Assess the
-classical candidate against retention and post-quantum requirements. Public-key
-encryption throughput and ciphertext overhead must be measured rather than
-described as inherently faster than symmetric encryption.
+Freeze the hybrid profile/draft identifiers, library version, context bytes, namespace encoding, CBOR value semantics,
+bounds and independent test vectors. Signing and transport policies are
+separate: hybrid encryption does not imply hybrid JWT signatures or TLS.

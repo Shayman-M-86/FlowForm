@@ -2,130 +2,126 @@
 
 [Overview](README.md)
 
-**Status: reconciliation of the supplied revised design, not implementation
-approval or a completed cryptographic review.** Each mechanism's authoritative
-details live in its linked section.
+**Status: revised architecture agreed 3 December 2026; documentation only.
+ORM mappings, SQL schema and protocol code await a separate update.**
 
-## Reading the supplied material
+## Current design decisions
 
-The user's latest explanation, the later “combined architecture” description,
-and the attached “FlowForm — Encryption, Linkage and Submission Authorisation”
-summary establish the revised direction. Earlier fragments describe exploratory
-alternatives and are not all simultaneously applicable. This document preserves
-those distinctions so future edits do not reintroduce them by accident.
-
-## Reconciled conflicts
-
-| Earlier or ambiguous wording | Revised interpretation | Owner |
+| Concern | Decision | Owner |
 | --- | --- | --- |
-| Session private key in a response envelope | Protected session material lives in core; there is no response envelope | [Data](08-data-architecture.md) |
-| Authenticated, encrypted JWT | Signed, readable session JWT and signed question segments; no token decryption | [Authorisation](06-submission-authorisation.md) |
-| One JWT per question | CBOR payload inside COSE_Sign1, signed with Ed25519 | [Authorisation](06-submission-authorisation.md) |
-| Session key generated from survey public key | Independently generated encryption pair; survey public key protects the private half | [Keys](03-key-hierarchy.md) |
-| “Derive the addressing key” at session start | Generate a random session secret; derive locators from it | [Linkage](05-cryptographic-linkage.md) |
-| “Linkage private key” | Proposed separate symmetric survey linkage key protecting symmetric session addressing secrets | [Keys](03-key-hierarchy.md) |
-| No addresses possible without survey linkage key | Survey key protects recovery of `K_address`; possession of `K_address` or issued locators bypasses that recovery step | [Linkage](05-cryptographic-linkage.md) |
-| “No decrypting” everywhere | No decryption during saves; issuance may recover the symmetric survey linkage key and recovery decrypts historical material | [Responsibilities](09-component-responsibilities.md) |
-| Public-key encryption makes submission fast | It removes historical key retrieval; actual CPU/latency benefits require benchmarks | [Performance](12-performance.md) |
-| Fixed-address overwrite is idempotent | One current row; fresh ciphertext and delayed retries require explicit ordering semantics | [Authorisation](06-submission-authorisation.md) |
-| Response database write before encryption | Validate, encrypt, then persist ciphertext | [Execution](10-execution-lifecycle.md) |
-| No linkage keys or secrets at all | No daily rotating global lookup key; survey protection and session addressing secrets remain | [Keys](03-key-hierarchy.md) |
-| No secret material in workers | No long-lived decryption/addressing/signing secret required by the save function; database credentials and transient encryption randomness still exist | [Threat model](02-threat-model.md) |
-| Independent service required | Save responsibility initially belongs to main API; enforce process isolation separately if needed | [Responsibilities](09-component-responsibilities.md) |
+| Save unit | Complete current submission snapshot on every save; no partial-answer merging | [Objectives](01-objectives.md) |
+| Asymmetric encryption | Hybrid post-quantum/traditional encryption throughout survey and session hierarchy; X-Wing preferred | [Keys](03-key-hierarchy.md), [protocol](04-encryption-protocol.md) |
+| Preferred concrete suite | X-Wing / HKDF-SHA256 / AES-256-GCM, pending exact profile/library/encoding freeze | [Protocol](04-encryption-protocol.md) |
+| Hybrid key representation | FlowForm-specific, not standard X-Wing: private = ML-KEM-768 seed (64) ‖ X25519 scalar (32), 96 bytes; public = ML-KEM-768 key (1,184) ‖ X25519 key (32), 1,216 bytes; both survey and session keys | [Protocol](04-encryption-protocol.md) |
+| Survey hierarchy | Independent hybrid survey pair protects complete independent hybrid session private material; KMS protects survey secrets | [Keys](03-key-hierarchy.md) |
+| Linkage | One independently random 32-byte response locator per session, protected under symmetric K_link in core | [Linkage](05-cryptographic-linkage.md) |
+| JWT | One asymmetrically signed readable JWT containing key, locator, namespace, protocol, expiry and all answer definitions | [Authorisation](06-submission-authorisation.md) |
+| Validation | Full-snapshot validation using authenticated JWT definitions; changing values remain outside JWT | [Validation](07-answer-validation.md) |
+| Response row | response_locator, protocol_version, clear revision, opaque encrypted_payload; one current row per submission | [Data](08-data-architecture.md) |
+| Revision order | Accept any positive revision strictly greater than stored; gaps allowed; equal/lower is an error | [Authorisation](06-submission-authorisation.md) |
+| Persistence | One conditional upsert, no separate application read; accepted revision and ciphertext commit together | [Data](08-data-architecture.md) |
+| Revision integrity | Bind the clear revision into HPKE context with purpose, protocol, namespace and locator | [Protocol](04-encryption-protocol.md) |
+| Retry | Same snapshot/revision; no equal-revision success replay or exactly-once acknowledgement promise | [Authorisation](06-submission-authorisation.md) |
+| Participant resumption | None; lost/abandoned browser state or another browser starts a new independent session | [Lifecycle](10-execution-lifecycle.md) |
+| Abandoned data | Retained until background cleanup; no synchronous core activity write on saves | [Lifecycle](10-execution-lifecycle.md) |
+| Cleanup | Settle outstanding write authority, recover locator, delete response, then remove core recovery material | [Key lifecycle](11-key-lifecycle.md) |
+| Historical results | Separately authorised recovery opens one locator and one snapshot per session; batch across sessions | [Lifecycle](10-execution-lifecycle.md) |
+| Response metadata | No identity/session/survey/question IDs, public-key fingerprints, JWT IDs or required updated_at | [Privacy](13-privacy.md) |
+| Placement | Initially main API with a dedicated save-authorisation path; actual compromise isolation needs separate deployment roles | [Responsibilities](09-component-responsibilities.md) |
 
-## Proposed defaults introduced here
+## Superseded choices
 
-Read the status labels as a progression from agreed direction to a precise,
-reviewed protocol:
+These are historical alternatives, not additional supported save contracts:
 
-```mermaid
-flowchart TD
-    Baseline["Baseline direction<br/>Core secrets + signed capabilities<br/>Independent encrypted answer rows"] --> Defaults["Proposed defaults<br/>Key protection, crypto profile<br/>Address format and overwrite policy"]
-    Defaults --> Decisions["Resolve open protocol decisions"]
-    Decisions --> Evidence["Fixtures + negative cases<br/>Recovery checks + benchmarks"]
-    Evidence --> Ready["Implementation-ready protocol"]
-    Evidence -->|"Findings require revision"| Decisions
-```
+| Earlier design | Revised replacement |
+| --- | --- |
+| One independently encrypted row per answer | One complete encrypted snapshot per submission |
+| Classical X25519-only encryption at survey/session layers | Hybrid post-quantum/traditional encryption at both layers |
+| Pure ML-KEM as the selected PQ option | Hybrid construction preferred; pure ML-KEM retained only for arithmetic comparisons |
+| Random K_address and question HMACs | One random response locator; no derivation |
+| Protected addressing-secret column | Protected response-locator column |
+| JWT plus individually signed CBOR/COSE question segments | One JWT containing all answer definitions |
+| Separate signed validation document or digest binding | Definitions directly inside the JWT |
+| Last committed write wins | Highest accepted revision wins under atomic comparison |
+| Expected-revision equality / next revision only | Incoming revision strictly greater than stored; gaps allowed |
+| Equal-revision idempotent success | Equal revision is an error with no row change |
+| Participant restoration / cross-browser continuation | New independent session; old attempt abandoned |
+| Question enumeration to locate results/deletion targets | Recover one random locator per session |
+| Independent-answer grouping privacy | Explicit whole-submission grouping in an opaque row |
 
-The documentation is at the baseline/defaults stage. The diagram does not imply
-that protocol review or implementation evidence already exists.
+## Retained architecture
 
-These complete the explanation without claiming that earlier chats settled them:
+Core owns identity, pinned definitions and protected recovery material. Session
+creation writes core atomically and returns no usable JWT before commit; it
+does not write the response store.
 
-1. An independent KMS-protected symmetric `K_link` per survey linkage version,
-   using authenticated symmetric encryption to protect session addressing
-   secrets. A separate asymmetric linkage pair remains an alternative.
-2. A candidate HPKE profile using X25519, HKDF-SHA256, and AES-256-GCM in fresh
-   single-shot base contexts. The suite is now decided (below); the library
-   remains open.
-3. Full-length HMAC-SHA256 locators with versioned domain-separated inputs.
-4. Asymmetric session-token signing so the verifier has no forging authority;
-   exact JOSE profile and signer/key separation remain open.
-5. Encrypted `cleared` answer state and last committed write wins as the baseline
-   overwrite policy.
-6. A logical response-store namespace authenticated by the session JWT and
-   resolved through preconfigured routing.
-7. Response rows omit session key fingerprints and token identifiers, and
-   session secrets remain stable through ordinary credential renewal.
+The save endpoint needs neither core reads nor historical decryption, signing
+secrets, KMS calls, per-session caches or synchronous core activity writes.
+A conditional database revision comparison is compatible with that contract.
 
-## Decisions taken
+Survey key versions remain append-only with independent encryption/linkage
+secrets and immutable KMS references. Restrictive ownership/deletion
+relationships preserve recovery material until response deletion finishes.
+Each namespace resolves through configured routing. Durable protocol versions
+remain immutable.
 
-The ORM mappings follow this proposal; these choices settle parts of the open
-"physical record layout" decision below. Recorded 2 December 2026.
+There is still no immediate per-session revocation or automatic completion
+closure. Recording lifecycle state in core does not revoke a signed JWT.
+Authorised result recovery remains separate from participant write authority.
 
-| Decision | Choice | Where |
+## Implementation gap
+
+The existing [ORM schema](../../../app/models/orm/SCHEMA.md),
+[encrypted answer mapping](../../../app/models/orm/encrypted_answer.py),
+[session mapping](../../../app/models/orm/submission_session.py),
+[survey key mapping](../../../app/models/orm/survey_key.py) and
+[protocol scaffold](../../../app/capabilities/encryption/protocol.py) have
+not been changed as part of this documentation rework.
+
+The next model/schema work must replace per-answer response records with
+snapshot records and a positive clear revision, replace protected addressing
+secrets with protected locators, and describe complete hybrid public/private
+material at both hierarchy levels. Remove classical fixed-length assumptions
+and HMAC addressing-profile fields from the corresponding protocol scaffold.
+Exact names, constraints and migrations belong to that implementation step.
+
+Do not describe the old draft profile 1 as an implemented or immutable hybrid
+format. Choose/finalise its replacement only after the wire contract is frozen.
+
+## Decisions still needed
+
+| Decision | Why it matters | Owner |
 | --- | --- | --- |
-| Survey linkage protection | Proposed default: symmetric `K_link`, KMS-wrapped | `survey_key_versions` in [survey_key.py](../../../app/models/orm/survey_key.py) |
-| Survey key versioning | One append-only `survey_key_versions` row per version, keyed `(survey_id, version)`, holding both the encryption pair and `K_link`. They rotate together; each keeps its own KMS key. Rotating one copies the other's wrapped value into the new version. `retired_at` stops new issuance, not recovery | [survey_key.py](../../../app/models/orm/survey_key.py) |
-| Session recovery material | Columns on `submission_sessions`, written in the same insert (replaced the earlier one-to-one table) | [submission_session.py](../../../app/models/orm/submission_session.py) |
-| Recovery material deletion order | Session FKs to surveys and projects are `RESTRICT`: delete response rows, then the session; a survey or project cascade cannot destroy recovery material first | [submission_session.py](../../../app/models/orm/submission_session.py) |
-| Protocol versions | One `protocol_version` per row naming an immutable profile in code (HPKE suite, answer/validation formats, key-protection formats, addressing derivation). Never edited; any change needs a new profile, and old profiles stay supported. Profile 1 stays a draft until the remaining open items below are decided | [protocol.py](../../../app/capabilities/encryption/protocol.py) (draft), [submission_session.py](../../../app/models/orm/submission_session.py), [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
-| Binary payloads | HPKE `enc` and the AES-GCM nonce are serialised inside their protected payloads, not separate columns; answer rows store one opaque `encrypted_payload` | [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
-| Profile 1 suite and layouts | Base-mode HPKE with X25519 / HKDF-SHA256 / AES-256-GCM; raw 32-byte keys; answers `enc ‖ ciphertext`, session private key `enc ‖ ciphertext` (80 B), addressing secret `nonce ‖ ciphertext` (60 B), survey keys as raw KMS blobs; whole context in `info` with empty AAD; deterministic CBOR; no compression or padding | [Encryption](04-encryption-protocol.md#profile-1-decisions) |
-| Response namespace | Each response store is its own namespace; `answer_locator` alone is the primary key | `encrypted_answers` in [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
-| Response row timestamp | No `updated_at` | [encrypted_answer.py](../../../app/models/orm/encrypted_answer.py) |
-| Core per-answer records | No answer-slot rows and no submission events; `last_activity_at` removed, because saving never writes to core | — |
-| Old FlowForm material removed | Response envelopes, session DEKs, the global Secrets Manager linkage key and the single survey branch key | — |
-| Session resumption credential | Old `browser_session_token_hash` removed; renewal credentials are still open (below) | — |
+| Exact hybrid draft/profile, library and identifiers | X-Wing is preferred, but interoperability requires a precise frozen construction | [Protocol](04-encryption-protocol.md) |
+| Key-protection context bytes | Session-key and locator protection must bind the agreed context exactly; key representation is decided | [Protocol](04-encryption-protocol.md) |
+| JOSE signing profile, verification-key distribution, TTL/skew | Encryption choices do not decide token authentication | [Authorisation](06-submission-authorisation.md) |
+| JWT/survey/snapshot bounds and revision transport encoding | Repeated full definitions, bounded work and exact integer precision | [Authorisation](06-submission-authorisation.md), [performance](12-performance.md) |
+| Answer vocabulary and omission/clear/instance semantics | Complete replacement must have unambiguous content | [Validation](07-answer-validation.md) |
+| Completion authority, final revision and closure | Core state and outstanding save credentials have separate timelines | [Lifecycle](10-execution-lifecycle.md) |
+| Optional active-browser credential refresh | If needed, preserve keys/locator/revisions and record outstanding authority expiry; no participant resumption | [Authorisation](06-submission-authorisation.md) |
+| Entry-link/session-start acknowledgement loss | Revision ordering handles snapshots, not duplicate session issuance | [Lifecycle](10-execution-lifecycle.md) |
+| Retention, cleanup selection and crash recovery | Abandoned data must remain locatable until deletion | [Key lifecycle](11-key-lifecycle.md) |
+| Physical schema, SQL privileges, routing and migrations | Conditional writes and historical recovery must preserve their boundaries | [Data](08-data-architecture.md) |
+| Process/IAM separation and plaintext-result permission | Logical modules alone do not enforce compromise isolation | [Responsibilities](09-component-responsibilities.md) |
+| Telemetry, exports, backups and any padding | Correlation and historical ciphertext copies remain observable | [Privacy](13-privacy.md) |
 
-## Decisions needed before implementation
+## Completion evidence
 
-| Decision | Why it matters | Authoritative section |
-| --- | --- | --- |
-| Symmetric or asymmetric survey linkage protection | Determines whether issuance needs survey linkage decryption | [Keys](03-key-hierarchy.md) |
-| HPKE library, key-protection context bytes, namespace representation, CBOR value semantics, size limits, test vectors | Required for interoperability and security review (suite and payload layouts are decided) | [Encryption](04-encryption-protocol.md) |
-| JOSE/COSE profiles, verification-key distribution, TTL/skew/renewal | Determines write authority and rotation compatibility | [Authorisation](06-submission-authorisation.md) |
-| Last-write-wins acceptance or revision protocol | Determines retry/concurrency behaviour | [Authorisation](06-submission-authorisation.md) |
-| Immediate revocation and completion closure | Changes the no-session-lookup baseline or needs another gating mechanism | [Authorisation](06-submission-authorisation.md) |
-| Constraint vocabulary, precision, supported answer families | Required to issue and interpret authenticated validation facts | [Validation](07-answer-validation.md) |
-| Stable question UUIDs, repeated instances, definition retention | Required to find every historical answer | [Linkage](05-cryptographic-linkage.md) |
-| Staged eligibility, cross-answer checks, completion authority | Requires information beyond one signed local answer capability | [Execution](10-execution-lifecycle.md) |
-| Physical record layout, privileges, routing, sharding | Determines persistence correctness and runtime dependencies | [Data](08-data-architecture.md) |
-| Session-start retries, deletion, backups, rotation limits | Preserves recovery across failures and lifecycle changes | [Key lifecycle](11-key-lifecycle.md) |
-| Separate IAM/process roles and result-decryption permission | Determines the actual compromise boundary | [Responsibilities](09-component-responsibilities.md) |
-| Token/answer limits, throughput/latency targets | Needed to assess the claimed scalability benefits | [Performance](12-performance.md) |
-| Timestamp, telemetry, export, and audit retention | Determines residual metadata exposure | [Privacy](13-privacy.md) |
+Before calling the protocol implementation-ready, retain exact byte fixtures,
+library/independent-vector results, negative JWT/key/context cases and restored
+hybrid-key recovery checks. Exercise concurrent revisions, gaps, equal/lower
+errors, acknowledgement loss and cleanup after credential expiry.
 
-## Protocol completion evidence
+Verify a middleware-inclusive cold-save trace has no core reads or key
+recovery, and benchmark realistic complete snapshots, repeated JWTs, hot-row
+writes and bulk recovery. The feasibility probe discussed during design does
+not substitute for protocol conformance or application tests.
 
-Before describing the proposal as implementation-ready, produce an exact byte
-profile with independent fixtures, library/test-vector results, negative token
-and context-binding cases, concurrent-overwrite results, a restart-and-restore
-recovery demonstration, a middleware-inclusive no-core-read save trace, and
-benchmarks for realistic survey and answer sizes. Keep each result with the
-mechanism it verifies rather than treating a checklist as proof of security.
+## References
 
-## Standards references
-
-These references support the primitives and verification practices. Their use
-does not establish that this application-level composition has been reviewed.
-
-- [RFC 9180: Hybrid Public Key Encryption](https://www.rfc-editor.org/rfc/rfc9180.html).
-- [RFC 2104: HMAC](https://www.rfc-editor.org/rfc/rfc2104.html).
-- [RFC 8725: JWT Best Current Practices](https://www.rfc-editor.org/rfc/rfc8725.html).
+- [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180.html).
+- [PQ and hybrid algorithms for HPKE, draft](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/).
+- [X-Wing hybrid KEM, draft](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/).
+- [RFC 8725: JWT best current practices](https://www.rfc-editor.org/rfc/rfc8725.html).
 - [RFC 8949: CBOR](https://www.rfc-editor.org/rfc/rfc8949.html).
-- [RFC 9052: COSE structures](https://www.rfc-editor.org/rfc/rfc9052.html).
-- [RFC 9864: Fully specified JOSE and COSE algorithms](https://www.rfc-editor.org/rfc/rfc9864.html).
-- [AWS KMS Encrypt](https://docs.aws.amazon.com/kms/latest/APIReference/API_Encrypt.html)
-  and [key rotation](https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html).
-- [Pydantic strict validation](https://docs.pydantic.dev/latest/concepts/strict_mode/).
+- [cryptography HPKE API](https://cryptography.io/en/50.0.2/hazmat/primitives/hpke/).

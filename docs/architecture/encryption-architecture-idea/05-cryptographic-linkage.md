@@ -2,114 +2,75 @@
 
 [Overview](README.md) · [Previous: encryption](04-encryption-protocol.md) · [Next: authorisation](06-submission-authorisation.md)
 
-**Status: random per-session addressing and precomputed locators are baseline;
-the domain-separated input below is a proposed default.**
+**Status: one random protected response locator per session is agreed.**
 
-## Addressing secret and survey protection
+## Locator creation
 
-Generate an independent random 32-byte `K_address` when creating a session.
-Encrypt it under the survey's separate `K_link` and store that protected value
-in core alongside the session. This is generation of a new secret, followed by
-derivation of addresses; `K_address` is not derived from the session ID.
+Generate an independent cryptographically random 32-byte `response_locator`
+when creating the session. It is the address of that session's one current
+encrypted snapshot. It is not derived from a session UUID, participant,
+question identity or revision.
 
-The survey linkage key enables recovery of the protected session secret. Once
-someone possesses `K_address`, they can calculate that session's locators
-without `K_link`. The accurate guarantee is that recovering the secret from
-stored core material requires the survey protection path. Workers and
-participants receive only the individual authorised locators.
-
-## Locator derivation
-
-The same question has a different address in each independently keyed session:
+Protect the locator with the survey's independent symmetric `K_link` using
+the contextual AEAD contract in [protocol](04-encryption-protocol.md). Store
+only the protected locator with the core session, and sign its plaintext
+value into the single submission JWT.
 
 ```mermaid
 flowchart LR
-    Q["Question UUID Q1"]
-    Domain["Purpose + addressing version"]
-    KA["Session A secret"] --> HA["HMAC-SHA256"]
-    KB["Session B secret"] --> HB["HMAC-SHA256"]
-    Q --> HA
-    Q --> HB
-    Domain --> HA
-    Domain --> HB
-    HA --> LA["Locator A1<br/>Session A's answer to Q1"]
-    HB --> LB["Locator B1<br/>Session B's answer to Q1"]
+    Random["CSPRNG: 32-byte locator"] --> Protect["Protect under survey K_link"]
+    Protect --> Core[("Protected locator in core session")]
+    Random --> JWT["Signed JWT: authorised locator"]
+    JWT --> Save["Save endpoint"]
+    Save --> Response[("Locator → current snapshot")]
+    Core --> Recovery["Authorised locator recovery"]
+    Recovery -->|"One lookup"| Response
 ```
 
-Proposed formula:
+The old `K_address`, per-question HMACs, addressing derivation version and
+per-question signed locators are removed from this design. There is no
+persisted list of question locations and no response-side session-start row.
 
-```text
-locator = HMAC-SHA256(
-    key = K_address,
-    message = Encode("flowform/answer-location", addressing_version,
-                     question_uuid_bytes)
-)
-```
+## Save and result lookup
 
-HMAC uses a secret key, as described in [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104.html).
-Here it is used as a deterministic pseudorandom address function. Keep its full
-32-byte output as the indexed locator. Domain separation reserves this key use
-for answer addressing and permits explicit protocol evolution.
+The save endpoint takes the locator only from the verified JWT. It neither
+decrypts the protected core locator nor checks how the issuer generated it.
+The revision changes on accepted saves; the locator remains the same for the
+lifetime of that session.
 
-Use the fixed 16-byte UUID representation inside a versioned, unambiguous
-encoding. The exact `Encode` contract is frozen with the protocol before
-implementation. Base64url is a possible transport representation; binary bytes
-are the database representation. Never hash whichever textual UUID spelling
-the client supplied.
+Authorised result recovery opens the protected locator using `K_link` and
+fetches one response record. It does not enumerate question UUIDs or derive
+answer addresses. The pinned immutable definition is still needed to interpret
+and validate the decrypted answers.
 
-Independent session secrets make the same question UUID map to different
-locators in different sessions. Within one session, the same UUID always maps
-to the same locator. Randomness makes accidental address collision negligible,
-but conflicting locators caused by implementation or key-management errors
-still require operational handling.
+A missing row means no current stored snapshot exists. An existing row can
+contain an empty or partially answered submission. Neither proves that an
+earlier attempted request succeeded or failed.
 
-## Question identity requirements
+## Authority and privacy
 
-The baseline is one answer slot per question per session. The pinned published
-survey document must retain unique question UUIDs and an addressing version.
-Ordering and display keys must not be used as identities.
+The locator is an address, not a credential. Possession of it or of a public
+encryption key does not grant write authority; the signed JWT does.
+Participants and services capturing the JWT learn the locator directly.
+Protecting it in core only conceals linkage from a core-only observer without
+access to the linkage key or captured credentials.
 
-Repeated question instances, grids with independently saved cells, and loops
-need an explicit stable slot identity, such as a typed question/instance tuple.
-They cannot share the plain question-UUID formula without overwriting each
-other. Their support is open; do not silently add a client-controlled slot
-suffix.
+All answers in a response row are intentionally grouped into one opaque
+submission. The row still contains no identity, survey ID, core session UUID
+or question UUID in cleartext. See [privacy](13-privacy.md).
 
-## Issuance and recovery
+## Routing and lifecycle
 
-```mermaid
-flowchart TD
-    Core["Core: protected session addressing secret"]
-    Link["Recovered survey linkage key"] --> Open["Open addressing secret"]
-    Core --> Open
-    Open --> Key["K_address for this session"]
-    Definition["Pinned survey version<br/>Question UUIDs Q1, Q2, Q3"] --> Derive["Recompute expected locators"]
-    Key --> Derive
-    Derive --> Fetch["Batch lookup: L1, L2, L3"]
-    Fetch --> Results["Found ciphertexts + missing rows"]
-```
+Authenticate a logical response-store namespace in the JWT and retain it in
+core. Resolve it through local configuration, never a request-provided DSN,
+URL, schema or table name. Locator uniqueness is scoped to that namespace.
 
-The survey linkage key protects access to the session secret. Locator derivation
-itself uses only the recovered session secret and the pinned question identities.
+Reprotecting the same locator under a rotated `K_link` keeps its address
+stable. Replacing the locator requires moving the response and transitioning
+write credentials, so it is not ordinary rotation.
 
-The issuer derives locators from the pinned definition and signs each into its
-question segment. The save endpoint writes to that authenticated address; it
-does not prove the HMAC calculation or know its secret.
-
-Recovery opens `K_address`, enumerates the same version's answerable questions,
-and derives the expected locator set for batch reads. Preserve the version's
-UUIDs even after the survey is republished, archived, or removed from normal
-editing. A missing response row means no current stored answer was found;
-it does not prove whether a respondent attempted a failed save.
-
-## Privacy and routing
-
-Locators grant no write authority by themselves. A retained question segment
-does reveal its locator, so privacy claims must account for token retention.
-No daily rotating cross-database linkage secret is required by this design.
-Versioned survey linkage protection and addressing formats still require a
-lifecycle.
-
-A logical response-store namespace is selected and authenticated at issuance.
-It must never be an arbitrary client-selected DSN, URL, SQL table, or schema.
-Physical routing is owned by [data architecture](08-data-architecture.md).
+There is no participant resumption. Starting again generates a new independent
+locator and keys, leaving the previous session for retention/cleanup.
+Cleanup workers must recover and retain the old locator until response
+deletion is complete, and must wait for outstanding write authority to expire
+or be invalidated before deleting a row that could otherwise be recreated.

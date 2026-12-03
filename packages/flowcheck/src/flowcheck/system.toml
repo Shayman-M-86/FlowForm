@@ -38,7 +38,7 @@ PermissionId = { entity = "permission", stores = ["core"] }
 AuditLogId = { entity = "audit log entry", stores = ["core"] }
 SurveyKeyVersionId = { entity = "survey key version", stores = ["core"] }
 # Correlation-sensitive but not secret: participants hold their own locators.
-AnswerLocator = { entity = "encrypted answer" }
+ResponseLocator = { entity = "encrypted response" }
 # Subjects, participants and sessions identify respondents: the response
 # database reaches them only through pseudonymous locators.
 SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }

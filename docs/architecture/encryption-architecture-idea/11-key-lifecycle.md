@@ -2,123 +2,109 @@
 
 [Overview](README.md) · [Previous: execution](10-execution-lifecycle.md) · [Next: performance](12-performance.md)
 
-**Status: proposed operational requirements; rotation schedules, retention
-periods, and recovery service levels remain open.**
+**Status: revised lifecycle requirements; retention periods and usage budgets
+remain open. Participant resumption is excluded.**
 
-## Independent version axes
+## Versioning
 
-Record immutable versions for survey keys, protocol profiles, and signing keys.
-A survey key version holds both the survey encryption pair and the survey
-linkage key; they rotate together but stay cryptographically independent, each
-under its own KMS key. Rotating only one creates a new version that copies the
-other's wrapped value unchanged. A protocol version names an immutable profile
-in code covering addressing derivation, key-protection formats, answer formats,
-and validation profiles. A “current key” selects material for new issuance;
+Record immutable survey key versions, protocol profiles and signing-key
+identifiers. Survey versions hold the hybrid encryption pair and independent
+linkage key with separate KMS references. New sessions use active material;
 historical recovery uses recorded versions.
 
-## Rotation behaviour
+The protocol covers the hybrid KEM/KDF/AEAD, complete private/public key
+encodings, key/locator protection, snapshot format, authenticated context and
+validation rules. It no longer needs an HMAC addressing derivation version.
+Do not modify a profile after it has produced durable data.
 
-Reprotecting a secret and replacing the secret have different storage effects:
+Both survey and session asymmetric layers must use the selected hybrid
+post-quantum construction. Updating only the leaf snapshot encryption leaves
+classical-only private-key wrapping as a route to historical decryption.
+Rewrapping later does not secure old copies already captured under a weaker
+scheme.
 
-```mermaid
-flowchart TD
-    Change{"What changes?"}
-    Change -->|"Survey linkage protection key"| Rewrap["Open and reprotect<br/>the SAME session addressing secret"]
-    Rewrap --> Stable["Locators stay the same<br/>Update core protection references"]
-    Change -->|"Session addressing secret"| Replace["Generate a DIFFERENT addressing secret"]
-    Replace --> Move["Every locator changes<br/>Move answers and reissue segments"]
-```
+## Rotation effects
 
-| Material | New work | Existing data |
-| --- | --- | --- |
-| KMS root | Use configured root/policy | Retain decryption access or rewrap protected survey material |
-| Survey encryption pair | New sessions select the new public key | Keep the old wrapped private key or explicitly rewrap session private keys to the new pair |
-| Survey linkage protection key | New sessions use the new version | Keep the old wrapped key or decrypt/reprotect session addressing secrets |
-| Session private encryption key | Preserve for that session | Replacement requires an explicit answer re-encryption and credential transition protocol |
-| Session addressing secret | Preserve for that session | Replacement changes every locator and requires moving records |
-| Signing key | New tokens use the new signer | Keep old public verification keys through the allowed validity/skew window unless intentionally revoking them |
+| Material | Existing data |
+| --- | --- |
+| KMS wrapping root | Preserve decryption access or reprotect survey secrets; automatic root rotation does not rewrite application data |
+| Survey hybrid encryption pair | Keep old protected private material, or hybrid-rewrap the same session private material with an explicit context/version transition |
+| Survey linkage key | Keep old protected key, or open and reprotect the same locator so its response address stays stable |
+| Session hybrid private material | Retain for the session; replacing either required component needs explicit snapshot re-encryption and write-authority transition |
+| Response locator | Preserve; replacing it means moving the response row and transitioning credentials |
+| JWT signing key | Distribute new trusted verification keys; retain old ones through the allowed validity/skew window unless revoking |
 
-Reprotecting the same `K_address` under a new survey linkage key preserves answer
-locations. Re-encrypting the same session private key under a new survey public
-key preserves answer decryptability and the public key already in credentials.
-These migrations must also update context/version references atomically in core.
+A survey version groups encryption and linkage material while keeping their
+secrets independent. Rotating only one may copy the unchanged protected
+material into the next version with compatible contextual references.
 
-AWS KMS material rotation does not rotate application survey/session keys or
-rewrite existing ciphertext. See [AWS KMS rotation behaviour](https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html).
+Reprotection must atomically preserve the versions and contexts needed to open
+each secret. Cross-store moves or live-session re-encryption need a defined
+write-quiescence/transition protocol, not an ordinary overwrite that bypasses
+revision ordering.
 
-## Revocation and deletion
+## Expiry and abandoned sessions
 
-```mermaid
-flowchart TD
-    Start["Begin session deletion"] --> Renewal["Stop credential renewal"]
-    Renewal --> Gate{"Outstanding write capabilities<br/>expired or invalidated?"}
-    Gate -->|"No"| Wait["Wait or apply selected write gate"]
-    Wait --> Gate
-    Gate -->|"Yes"| Derive["Retain recovery material<br/>Derive all expected locators"]
-    Derive --> Delete["Delete response rows<br/>Retry partial failures"]
-    Delete --> Confirm{"Required deletion complete?"}
-    Confirm -->|"No"| Delete
-    Confirm -->|"Yes"| Remove["Remove core recovery material<br/>Apply backup retention policy"]
-```
+No participant answer restoration or cross-browser resumption is supported.
+New attempts get new sessions, keys and locators. Abandoned data remains until
+a worker applies the retention policy.
 
-This ordering keeps addresses recoverable until response deletion completes and
-prevents valid outstanding capabilities from recreating the deleted rows.
+Select cleanup candidates from known session expiry/status and retention
+windows. The save path does not update core activity timestamps. Browser
+departure is not a reliable synchronous signal.
 
-Token revocation changes write authority; key destruction changes recoverability.
-These are different operations. Deleting a core record does not withdraw a
-previously issued capability. A valid outstanding token can recreate a deleted
-response row unless saving is separately blocked or its validity has ended.
+Credential refresh for an active browser is an optional unresolved lifetime
+policy, not a resumption mechanism. If added, retain an authority expiry bound
+that accounts for every issued token, clock skew and in-flight writes.
 
-Before permanently deleting recovery material, complete any required ciphertext
-deletion using the retained addressing secret and immutable question identities.
-Preserve enough durable workflow state to retry partial failure without copying
-plaintext locators into an unrestricted audit log.
+## Deletion sequence
 
-Cryptographic erasure claims require accounting for backups, replicas, recovered
-exports, process memory, retained private keys, and captured tokens. Deleting the
-only `K_address` copy can make enumeration impossible while ciphertext persists.
-Deleting the only session private-key copy can make answers unreadable while
-their addresses remain discoverable from retained capabilities.
+1. Prevent further credential issuance for the target session.
+2. Wait until outstanding write authority expires, including skew/in-flight
+   handling, or apply an explicit invalidation gate.
+3. Recover and retain the locator using the linkage key.
+4. Delete the response row; retry failures or an already-missing row safely.
+5. Remove core recovery material only after required response deletion.
+6. Apply the separate backup/replica/export retention policy.
+
+This permits cleanup without decrypting answer content. Removing core state
+first neither revokes a JWT nor guarantees that ciphertext can still be found.
+A valid credential could recreate a deleted row, which is why authority must be
+settled before deletion.
+
+Cryptographic erasure requires accounting for all private components, backups,
+replicas, exports and process memory. Deleting the only locator copy can
+prevent future enumeration without erasing ciphertext. Deleting private keys
+can prevent decryption while retained JWTs still expose the address.
 
 ## Backup and disaster recovery
 
-```mermaid
-flowchart TD
-    Core["Core backup<br/>Session + protected recovery material"] --> Restore["Recover historical answers"]
-    Definition["Pinned definition backup<br/>Exact question UUIDs"] --> Restore
-    Rows["Response backup<br/>Ciphertexts and encapsulations"] --> Restore
-    KMS["Available KMS keys<br/>Permissions + contexts"] --> Restore
-    Versions["Supported formats<br/>Historical store routing"] --> Restore
-```
+Full recovery needs:
 
-All five inputs are needed for full reconstruction; restoring ciphertexts alone
-does not restore the relationships or decryption authority.
+- Core session ownership, protected locators and complete protected hybrid
+  private material with immutable version/context references.
 
-Recovery needs all of the following:
+- Retained survey definitions for interpretation.
+- Response snapshots including their clear revision and protocol columns.
+- Historical namespace routing, available KMS keys/permissions and compatible
+  protocol/library decoders.
 
-- Core session and ownership records, including protected secrets and version
-  references.
-- The retained published definition and its exact question/slot identities.
-- Response rows and the historical logical-to-physical namespace mapping.
-- KMS key availability, permissions, and the correct protection contexts.
-- Compatible decoders, crypto profiles, and migration history.
+Question enumeration is no longer required for locating a snapshot, but its
+definition still matters for interpreting it. A response-only backup cannot
+reconstruct identities; core alone cannot recreate missing answer ciphertext.
 
-Back up core and response stores under a documented consistency policy. Restore
-tests must include sessions with zero answers, partial answers, cleared answers,
-and data protected under retired versions. A response-only restore cannot
-reconstruct session grouping; a core-only restore cannot recreate missing answers.
+Restore tests must include sessions with no row, partial/cleared answers,
+abandoned sessions, revision gaps and retired hybrid key versions. Restore
+ciphertext and revision together. A database rollback of both may be
+cryptographically valid; detecting that requires separate durable evidence.
 
 ## Recovery after compromise
 
-Identify whether the compromised material grants signing, linkage, decryption,
-or storage access. Rotate the affected authority and decide whether existing
-answers need relocation or re-encryption. Rewrapping a key does not undo exposure
-of its plaintext, and rotating a recipient pair does not retroactively protect
-captured ciphertext decryptable with a compromised old private key.
+Distinguish signing, linkage, storage and decryption exposure. Rotate affected
+authority and decide whether relocation or re-encryption is necessary.
+Rewrapping does not undo exposure of plaintext private material. Hybrid
+encryption does not provide forward secrecy after recipient-key compromise.
 
-## Implementation readiness
-
-Before implementation, select retention periods, rotation/usage limits,
-session-start retry policy, incomplete-deletion recovery, signing-key rollout,
-KMS access boundaries, and backup restoration objectives. Validate migration
-formats on preserved test fixtures before retiring a decoder or key version.
+Before deployment choose retention windows, usage budgets, session-start retry
+policy, cleanup crash recovery, signing rollout, KMS access boundaries and
+backup objectives. Validate preserved fixtures before retiring any decoder.

@@ -2,96 +2,83 @@
 
 [Overview](README.md) · [Previous: data](08-data-architecture.md) · [Next: lifecycle](10-execution-lifecycle.md)
 
-**Status: proposed responsibilities, initially hosted in the main API.**
+**Status: revised responsibilities, initially hosted in the main API.**
 
 ## Access matrix
 
-| Capability/resource | Core issuer | Save endpoint role | Authorised recovery |
-| --- | --- | --- | --- |
-| Read survey/session/identity core data | Yes | No | As required by result authorisation |
-| Persist new session material in core | Yes | No | No for ordinary results |
-| Sign submission credentials | Yes | No | No |
-| Verify credentials using public keys | As needed | Yes | As needed |
-| Survey private encryption key unwrap | Not required for ordinary session creation | No | Yes |
-| Survey linkage key unwrap | Yes under the symmetric default | No | Yes |
-| New session private key | Transient at generation | No | Recovered when authorised |
-| Session addressing secret | Transient at generation | No | Recovered when authorised |
-| Plaintext answer | Not required for session creation | Transient for current request | Yes when authorised |
-| Response data reads | No for session creation | No application reads | Yes, by reconstructed locators |
-| Response writes | No for session creation | Upsert at authenticated locator | Separate deletion/migration authority if granted |
+| Resource/action | Core issuer | Save role | Authorised recovery | Cleanup worker |
+| --- | --- | --- | --- | --- |
+| Read core relationships/definitions | Yes | No | As authorised | Expired/abandoned session metadata |
+| Create session/recovery material | Yes | No | No for ordinary reads | No |
+| Sign submission JWT | Yes | No | No | No |
+| Verify using public signing keys | As needed | Yes | As needed | As needed |
+| Unwrap survey private encryption material | Not needed for normal issuance | No | Yes | No |
+| Unwrap survey linkage key | Yes under symmetric design | No | Yes | Yes |
+| New session private material/locator | Transient at generation | No private material; locator from JWT | Recovered when authorised | Locator only |
+| Plaintext answers | Not needed | Whole current snapshot transiently | Permitted historical snapshots | Not needed |
+| Response access | None at session creation | Conditional write; no historical answer reads | Bounded locator reads | Deletes by recovered locator |
 
-## Issuer
+## Core issuer
 
-Core authenticates access through the existing participant/link rules or their
-future replacements, resolves the subject, selects a retained survey version,
-creates protected session material, and issues the credential bundle. It owns
-the correctness of signed addresses and validation constraints.
+Resolve entry access and identity/link relationships, pin a retained definition
+and namespace, generate independent hybrid session keys and a random locator,
+protect the private material and locator, and sign one JWT containing the
+complete answer definitions.
 
-It uses public survey encryption material to protect new session private keys;
-historical survey-private-key decryption is unnecessary for that operation.
+Protect session private material with the survey's hybrid public key.
+Historical survey-private-key decryption is not needed for issuance. Commit
+core before exposing usable credentials.
 
-## Answer save endpoint
+The issuer does not restore abandoned participant answers. New attempts create
+new sessions rather than replacing old keys or locations.
 
-Inside the main API, the route determines which authorisation path is used:
+## Save endpoint
 
-```mermaid
-flowchart TD
-    Request["Incoming API request"] --> Route{"Operation"}
-    Route -->|"Start / renew / read results"| CoreAuth["Applicable identity and core permission checks"]
-    CoreAuth --> CoreOperation["Issuer or recovery operation"]
-    CoreOperation <--> Core[("Core database")]
-    Route -->|"Save one answer"| SaveAuth["Dedicated submission-token verification"]
-    SaveAuth --> Save["Local validation + public-key encryption"]
-    Save --> Response[("Response ciphertext upsert")]
-    Config["Configured verification keys<br/>Profiles + destination mapping"] -.-> SaveAuth
-```
+The dedicated submission-authentication boundary verifies one JWT, validates
+the complete snapshot and revision, performs fresh hybrid HPKE encryption and
+makes one conditional response upsert. Public verification keys, profiles and
+namespace routing come from local configuration.
 
-Shared hosting does not make core reads or staff permission checks prerequisites
-for the save route. Role separation in this diagram is logical until enforced
-by deployment boundaries.
+There is no core dependency, historical answer decryption, KMS call, HMAC
+locator derivation, session cache or synchronous core activity write.
+The database compares its revision internally; that is not a core lookup.
 
-The save endpoint owns only bounded parsing, token verification, question-local
-validation, answer encryption, and a response upsert. Public verification keys,
-protocol profiles, and destination mappings are startup/runtime configuration.
-They do not require per-session state.
+Ordinary Auth0/staff permission guards may read core and must not run
+implicitly on this route. Issuance and historical recovery retain their own
+appropriate identity and permission checks.
 
-Within the monolith, give this route a dedicated submission-authorisation
-boundary. The ordinary Auth0/permission guard path may perform core database
-reads and must not run as an implicit prerequisite for saves. Avoid issuing
-staff permission tokens, opening unused core transactions, or doing key
-discovery on this path. Existing main-API permissions remain appropriate for
-issuance and historical result access, subject to explicit product policy.
+## Recovery, completion and cleanup
 
-## Recovery and lifecycle operations
+Recovery checks current plaintext-result/export authority before opening
+survey and session secrets. A submission JWT does not grant historical result
+access. Recovery fetches one snapshot per expected locator and streams
+permitted outputs in bounded batches.
 
-Recovery enforces current result access before unwrapping keys or returning
-plaintext. The exact permission to decrypt/export is a product decision; it
-must not be inferred merely from possession of a submission credential.
+Completion is a separate lifecycle operation. Its final-revision and closure
+policy must be specified; recording completion in core does not automatically
+invalidate existing save JWTs.
 
-Completion, deletion, session renewal, rotation, and migration can be stateful.
-They belong outside the save contract. Failure/retry handling must preserve
-recoverability and avoid returning partial secret material.
+Cleanup belongs in a background workflow. It reads session expiry/status,
+recovers locators, deletes responses and then removes core recovery material.
+It needs linkage-key access, not answer-decryption authority. It must settle
+outstanding write authority before deletion to prevent recreation.
 
-## Repository placement
+## Placement and isolation
 
-Follow the existing ownership rules in [Claude.md](../../../Claude.md): feature
-routes and services coordinate API operations; reusable cryptographic operations
-can live in `app/capabilities`; provider clients belong in `app/integrations`;
-ORM mappings and migrations remain in their current database/model locations.
-Do not introduce wrappers or a new service layer until actual consumers justify
-them. These are placement guidelines, not a proposed implementation scaffold.
+Follow [Claude.md](../../../Claude.md): feature routes/services coordinate API
+operations, feature repositories own explicit queries, capabilities own
+reusable crypto, integrations own KMS clients, and `app/workers` owns actual
+background cleanup workflows. Calling an HTTP save handler a "worker" does not
+make it a background job.
 
-The term “worker” does not mean this HTTP handler must go under `app/workers`.
-That package is for background workflows in the existing architecture.
+Core constructs configured clients and long-lived dependencies. Transaction
+ownership remains explicit; concurrent database tasks do not share an
+`AsyncSession`. Do not add wrappers or layers without an actual consumer need.
 
-## Deployment isolation
+Shared hosting provides logical separation only. Enforce reduced database
+roles, KMS permissions, network reachability and distinct process identities
+when compromise isolation is required. A save process must not hold recovery
+or signing authority elsewhere in its deployment.
 
-A function with no key parameters can still run in a process that holds KMS
-credentials or signing authority elsewhere. The monolith initially provides
-logical separation. Enforced compromise isolation requires separate process
-identities, reduced database privileges, network rules, and absence of recovery
-credentials in the deployed save service.
-
-Background refresh of verification keys or routing configuration must not
-quietly become a per-save database/network dependency. Define startup failure,
-unknown-version rejection, and configuration rollout behaviour explicitly.
+Verification-key and routing updates must not become per-save network/core
+lookups. Define startup, unknown-version and rollout failure behaviour locally.

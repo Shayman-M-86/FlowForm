@@ -2,96 +2,80 @@
 
 [Overview](README.md) · [Previous: objectives](01-objectives.md) · [Next: key hierarchy](03-key-hierarchy.md)
 
-**Status: proposed.** Cryptographic isolation depends on actual process, IAM,
-database-role, and telemetry boundaries.
+**Status: revised proposal.** Logical roles require actual process, IAM,
+database and telemetry boundaries to resist process compromise.
 
-## Roles and trust
+## Roles
 
-| Role | Trusted responsibility | Sensitive access |
-| --- | --- | --- |
-| Participant/browser | Supplies answers and holds bearer authorisations | Its tokens, public encryption key, question metadata, and plaintext answers |
-| Core issuer | Checks entry eligibility, pins the definition, generates session material, signs capabilities | Core records, signing authority, transient new private material, survey linkage protection key |
-| Save endpoint | Enforces authenticated constraints and writes fresh ciphertext | Plaintext answer while processing; response write access; public keys |
-| Recovery operation | Checks result access and reconstructs/decrypts answers | Core records, response reads, KMS unwrap authority, recovered secrets |
-| Response database | Stores current ciphertext by locator | Locators, ciphertexts, format metadata, and optional operational metadata |
+| Role | Trusted responsibility and access |
+| --- | --- |
+| Participant/browser | Holds one bearer JWT, public key, locator, complete plaintext working answers and revision counter; input remains untrusted |
+| Core issuer | Resolves entry access, pins definitions, generates/protects independent session keys and locator, signs JWT |
+| Save endpoint | Verifies JWT, validates the whole snapshot, encrypts with a public key and conditionally writes responses; sees current plaintext |
+| Authorised recovery | Checks result permissions, reads core/response material, unwraps keys and returns permitted historical plaintext |
+| Cleanup worker | Selects expired/abandoned sessions, recovers locators and deletes responses; needs no answer decryption authority |
+| Response database | Stores opaque snapshot payloads, random locators, revisions and protocol versions |
 
-The participant and network inputs are untrusted. TLS protects transport. Token
-signatures protect authority carried through the browser. The issuer must be
-trusted to select the correct public key, locator, constraints, and permissions.
+TLS protects transport. The issuer is trusted to bind the correct public key,
+locator, destination and answer definitions into the JWT. Public-key encryption
+and opaque addresses do not independently grant write authority.
 
 ## Compromise scenarios
 
-This diagram shows logical trust boundaries. Enforcing them against process
-compromise requires separate deployment identities where described below.
+**Response-store disclosure:** exposes complete-submission ciphertexts,
+locators, revisions, lengths and access patterns. Values and question
+identities remain encrypted. All answers in one row are explicitly grouped.
 
-```mermaid
-flowchart TD
-    Browser["Participant / untrusted browser"]
-    subgraph API["Main API initially: one process trust boundary"]
-        Issuer["Issuer<br/>Core reads + signing authority"]
-        Save["Save endpoint<br/>Sees the incoming plaintext"]
-        Recovery["Recovery<br/>Authorised historical plaintext"]
-    end
-    Core[("Core database")]
-    Response[("Response database")]
-    KMS["AWS KMS"]
-    Browser -->|"Start request"| Issuer
-    Issuer -->|"Signed capabilities"| Browser
-    Browser -->|"Capabilities + answer"| Save
-    Issuer <-->|"Sessions and protected secrets"| Core
-    KMS -->|"Linkage key unwrap when needed"| Issuer
-    Save -->|"Ciphertext upsert"| Response
-    Core -->|"Recovery material"| Recovery
-    Response -->|"Ciphertext reads"| Recovery
-    KMS -->|"Survey secret unwraps"| Recovery
-```
+**Core disclosure without KMS access:** exposes identity/survey/session
+relationships, public keys and protected recovery material. Linkage protection
+is intended to conceal the locator; key wrapping protects session private keys.
+Captured JWTs independently disclose their locators and survey definitions.
 
-**Response database disclosure:** the attacker obtains encrypted answers and
-observable storage metadata. Confidentiality depends on uncompromised recipient
-private keys and the selected encryption scheme. Deletion, replacement, access
-patterns, and ciphertext lengths remain possible concerns.
+**Save-process compromise:** exposes every submitted snapshot in plaintext,
+including unchanged answers retransmitted on later saves. The process should
+have no historical decryption authority. Its database credentials can still
+permit corruption or arbitrary high revisions outside the honest verifier.
+Public keys also permit an attacker to produce new ciphertext.
 
-**Core database disclosure without KMS access:** identities, survey definitions,
-sessions, and protected secrets are exposed. The wrapping layers are intended
-to prevent direct recovery of answer locations and private keys. Previously
-captured capabilities can independently reveal locations.
+**Issuer/signing-key compromise:** permits forged write authority and
+substitution of future recipient keys. Survey-private-key recovery is not
+required for ordinary issuance, but issuance remains security-critical.
 
-**Save process compromise:** the attacker can observe incoming plaintext and
-tokens and misuse its database write authority. It should have no historical
-decryption keys. It can still corrupt stored answers or generate fresh
-ciphertexts using observed public keys. Capability signatures constrain an
-honest verifier; they do not constrain an attacker bypassing that verifier
-with stolen database credentials.
+**Recovery-role or survey-private-key compromise:** exposes historical sessions
+within that hierarchy. Hybrid encryption does not provide forward secrecy
+after recipient-private-key compromise. Shared KMS permissions may widen scope
+beyond one survey.
 
-**Issuer/signing-key compromise:** the attacker can mint write capabilities and
-substitute encryption keys for future sessions. Separating the recovery role
-reduces historical decryption exposure, but core control is security-critical.
+## Hybrid confidentiality
 
-**Recovery-role or survey-private-key compromise:** historical answers within
-the accessible key hierarchy can be decrypted. A shared KMS root can widen the
-scope according to its policies; independent survey keys alone do not guarantee
-independent IAM access.
+Use a supported hybrid post-quantum/traditional KEM, preferably X-Wing, at
+every asymmetric encryption layer. Encrypting snapshots with a hybrid key
+while wrapping their private keys using classical-only X25519 would leave a
+classical route to those private keys in captured core material.
 
-## Security limits
+Symmetric KMS wrapping and AES-256-GCM linkage protection have separate roles;
+they do not need an additional asymmetric component merely to match the
+hybrid key hierarchy. See [protocol](04-encryption-protocol.md) for the exact
+profile work still required.
 
-The save endpoint sees plaintext during submission. This is server-side
-encryption with historical key separation. A monolith containing issuance,
-saving, and recovery shares one process trust boundary even if its functions
-have different interfaces.
+Hybrid encryption at rest does not automatically upgrade TLS or JWT signatures.
+The signing profile and transport policy require their own decisions; do not
+claim post-quantum authentication from the encryption KEM.
 
-The proposed encryption provides confidentiality and authenticated context;
-it does not by itself prove who wrote a database row or establish that the row
-is the newest accepted value. Replay and rollback semantics are owned by
-[authorisation](06-submission-authorisation.md).
+## Integrity and operational limits
 
-The classical candidate suite does not provide post-quantum confidentiality or
-forward secrecy after recipient private-key compromise. These are accepted
-limits of the candidate, subject to the [protocol decision](04-encryption-protocol.md).
+HPKE base mode protects ciphertext integrity and context, but does not prove
+which authorised participant or server wrote a row. The increasing revision
+rule prevents honest delayed requests from replacing a higher committed
+revision. It does not detect a malicious database restoring an older row and
+revision together, or prevent a valid bearer credential from submitting a very
+large allowed revision.
 
-## Open decisions
+The browser is the source of snapshot order. There is no trusted browser-state
+history, multi-browser merge, or restoration service. Starting again creates a
+new session rather than replacing the abandoned session's recovery material.
 
-Determine whether production requires separate issuance and recovery processes,
-how narrowly survey-specific KMS authority must be scoped, and whether durable
-evidence of accepted writes is required. See [privacy](13-privacy.md) for
-correlation exposure and [responsibilities](09-component-responsibilities.md)
-for the proposed access matrix.
+The main API initially hosts issuer, save and recovery responsibilities in one
+process. Function-level separation does not isolate a compromised process from
+credentials held elsewhere in that process. See
+[responsibilities](09-component-responsibilities.md).

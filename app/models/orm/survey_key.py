@@ -23,15 +23,19 @@ from app.models.schema.types import ProtocolVersion, SurveyId, SurveyKeyVersionI
 
 
 class SurveyKeyVersion(CoreBase, kw_only=True):
-    """One version of a survey's keys: its encryption pair and its linkage key.
+    """One version of a survey's keys: its hybrid encryption pair and its linkage key.
 
     The two keys rotate together as one version but stay cryptographically
     independent, each with its own KMS key:
 
-    - The encryption pair (PK_survey, SK_survey): the public key protects
-      session private keys; the KMS-wrapped private key recovers them.
-    - The linkage key (K_link): symmetric, KMS-wrapped, protects each session's
-      random addressing secret (K_address).
+    - The hybrid post-quantum encryption pair (PK_survey, SK_survey; X-Wing
+      preferred): the public key hybrid-HPKE-protects complete session private
+      material; the KMS-wrapped private material recovers it.
+    - The linkage key (K_link): symmetric, KMS-wrapped, AES-256-GCM-protects
+      each session's random response locator.
+
+    Key and payload sizes come from the row's protocol profile; the old fixed
+    32-byte classical sizes no longer apply, so only non-empty checks live here.
 
     Rotating only one key still creates a new version, copying the other key's
     wrapped value unchanged (11-key-lifecycle.md).
@@ -44,7 +48,9 @@ class SurveyKeyVersion(CoreBase, kw_only=True):
     version: Mapped[SurveyKeyVersionId] = mapped_column(SmallInteger, nullable=False)
     # Fixes how both keys are wrapped and the KMS encryption context they use.
     protocol_version: Mapped[ProtocolVersion] = mapped_column(SmallInteger, nullable=False)
+    # Complete hybrid public key (both components) in the profile's representation.
     public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # Complete hybrid private material (both components), as an unmodified KMS ciphertext blob.
     wrapped_private_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     wrapped_linkage_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     # Immutable KMS key references: a current alias cannot recover data after rotation.

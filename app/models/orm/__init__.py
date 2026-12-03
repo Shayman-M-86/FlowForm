@@ -2,7 +2,7 @@
 
 from app.models.orm.audit_log import AuditLog
 from app.models.orm.base import CoreBase, ResponseBase, TimestampMixin
-from app.models.orm.encrypted_answer import EncryptedAnswer
+from app.models.orm.encrypted_response import EncryptedResponse
 from app.models.orm.invitation import ProjectInvitation
 from app.models.orm.permission import Permission
 from app.models.orm.project import (
@@ -33,7 +33,7 @@ from app.models.orm.user import User
 __all__ = (
     "AuditLog",
     "CoreBase",
-    "EncryptedAnswer",
+    "EncryptedResponse",
     "Permission",
     "Project",
     "ProjectInvitation",

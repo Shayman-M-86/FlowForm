@@ -1,83 +1,96 @@
 # 13. Privacy and information leakage
 
-[Overview](README.md) · [Previous: performance](12-performance.md) · [Design decisions](design-decisions.md)
+[Overview](README.md) · [Previous: performance](12-performance.md) · [Decisions](design-decisions.md)
 
-**Status: proposed disclosure model.** This architecture removes explicit
-response-side session relationships while permitting defined correlation.
+**Status: revised disclosure model. All answers are intentionally grouped into
+one encrypted submission snapshot.**
 
-## What each observer can see
+## Observable information
 
 | Observer/source | Observable information |
 | --- | --- |
-| Participant | Own plaintext, JWT, public key, question UUIDs, validation facts, and signed locators |
-| Save endpoint | Incoming plaintext and the same capability metadata, plus network/timing information |
-| Core database | Identity/survey/session relationships, public keys, protected recovery material, lifecycle metadata |
-| Response database | Opaque locators, ciphertext lengths, formats, access patterns, and any retained timestamps |
-| Recovery operator | Authorised plaintext and reconstructed relationships within its permissions |
-| Logs/traces/backups | Whatever those systems retain, including potentially cross-boundary metadata |
+| Participant/browser | Complete current plaintext, signed JWT, hybrid public key, locator, definitions and revision |
+| Save endpoint | The complete plaintext snapshot on every save, JWT metadata and network/timing information |
+| Core database | Identity/survey/session relationships, public keys, protected private material and protected locator, lifecycle metadata |
+| Response database | One opaque row per submission, locator, clear protocol/revision, ciphertext lengths and access patterns |
+| Authorised recovery | Permitted historical plaintext and relationships |
+| Cleanup worker | Eligible core sessions and recovered locators; no answer decryption required |
+| Telemetry/backups | Whatever is retained, potentially including cross-boundary correlation |
 
-## Token retention and correlation
+## Snapshot grouping
 
-```mermaid
-flowchart TD
-    Capture["Retained credential bundle"] --> JWT["Session JWT<br/>Bundle jti + session public key"]
-    Capture --> Segments["Question segments<br/>Question UUIDs + locators"]
-    JWT --> Requests["Correlate requests<br/>from the same bundle"]
-    Segments --> Addresses["Identify this bundle's<br/>authorised storage locations"]
-    Addresses --> Rows["Associate observed response rows<br/>with those question UUIDs"]
-    Metadata["Timing, lengths, access patterns"] -.-> Rows
-```
+The earlier independent-answer design avoided explicit grouping of answer rows.
+The rework deliberately gives that up: every encrypted blob contains a whole
+submission. Question identities and values remain encrypted, but an observer
+can track the same submission row across writes.
 
-This correlation needs retained tokens or observational metadata, not recovery
-of the secret addressing key. Decrypting answer values still requires the
-private-key recovery path.
+Aggregate ciphertext length reveals information about the whole snapshot.
+A revision reveals relative update progression, including gaps; it is not a
+trusted timestamp or exact count of successful saves. Row/WAL activity and
+network traffic can add timing information even without `updated_at`.
 
-The JWT's bundle identifier and session public key correlate requests from a
-credential bundle. Question UUIDs can correlate the same survey question across
-sessions. A retained collection of question segments reveals that collection's
-answer locations and their question identities without revealing `K_address`.
-Locators stay stable across edits and credential renewal for the same slot.
+The save endpoint repeatedly receives unchanged plaintext along with changed
+answers. Historical key separation does not protect those values from a
+currently compromised ingestion process.
 
-Consequently, “the addressing secret stays in core” does not imply that answer
-locations are secret from the participant or a service that captures tokens.
-Token signing provides integrity, not confidentiality. Transport remains TLS.
+## JWT disclosure and correlation
+
+The single JWT is signed, not encrypted. It contains the locator, hybrid public
+key and complete answer definitions. Capturing it can associate a response row
+with the survey's question identities and validation facts without decrypting
+the protected locator in core. It also grants bearer write authority until
+expiry.
+
+Do not claim that removing HMAC addressing secrets makes issued locators secret
+from participants or intermediaries processing credentials. `jti` and public
+keys correlate requests even if they are never persisted in the response store.
+
+Definitions may disclose survey structure or permitted options. Keep respondent
+identity and answer values out of the JWT. Hybrid encryption of stored answers
+does not encrypt the token or automatically upgrade JWT signatures or TLS.
 
 ## Database separation
 
-Neither proposed database contains a shared plaintext session identifier joining
-the two. The separation is weakened if response rows retain tokens, session
-public keys, key fingerprints, or bundle IDs; the response schema excludes them.
+Neither store contains a shared plaintext core session identifier joining the
+two. Core keeps the locator protected under the linkage key. Response rows
+exclude identity, survey/question IDs, JWTs, public keys and fingerprints.
 
-Ciphertext length, row timestamps, co-occurring writes, database connection
-identity, shared trace IDs, and batch-read patterns can still expose grouping.
-Core plus response plus accessible recovery keys intentionally supports full
-authorised reconstruction. Database separation is therefore a specific storage
-boundary, not a claim of complete anonymity or unlinkability.
+This separation protects a specific storage boundary, not complete anonymity.
+Captured tokens, trace IDs, timing, aggregate lengths, shared access patterns
+and batch reads can still disclose relationships. Accessible recovery keys and
+both stores intentionally permit authorised reconstruction.
 
-## Telemetry and error handling
+## Abandonment and retention
 
-Do not record tokens, segment payloads, plaintext answers, private keys,
-addressing secrets, or KMS plaintext in logs, traces, exception bodies, or request
-capture. Treat locators, question UUIDs, public-key fingerprints, and bundle IDs
-as correlation-sensitive even where they are not decryption secrets.
+There is no participant resumption or restoration. New attempts leave old
+snapshots behind until asynchronous retention/cleanup. State clearly which
+abandoned or partial submissions are retained or included in results; absence
+of resumption is not immediate deletion.
 
-Use aggregate outcome/error codes, format versions, bounded timings, and
-redacted audit records. Avoid body capture and token-bearing URLs. Review
-database statement/bind tracing, reverse proxies, frontend error reporting, and
-export tooling as part of the boundary.
+Cleanup waits for outstanding authority to expire, recovers locators, deletes
+response rows and only then removes recovery material. Backups, replicas,
+exports and WAL require separate retention rules. One current application row
+does not mean only one historical ciphertext copy exists.
 
-The current repository documents observability without a universal privacy
-filter in its [README](../../../README.md#observability). The new save route
-must receive an explicit telemetry review before processing real answers;
-encryption after logging cannot protect a plaintext already captured.
+## Telemetry
 
-## Accepted exposure and open policy
+Do not log JWTs, definition payloads, plaintext snapshots, private components,
+linkage secrets, KMS plaintext or protected-material diagnostics. Treat locators,
+question IDs, public-key fingerprints, revisions associated with locators and
+JWT identifiers as correlation-sensitive.
 
-The baseline accepts that participants know their own locators and that the
-ingestion process observes their plaintext and correlatable requests. It also
-accepts repeated-write and timing correlation within the response store.
+Use aggregate error/outcome codes, supported format versions, bounded timings
+and redacted audit facts. Review body capture, SQL bind tracing, reverse
+proxies, frontend error reports, cleanup logs and export tools. Avoid credentials
+in URLs.
 
-Decide whether to retain update timestamps, how long clients retain capabilities,
-whether encrypted exports can leave the recovery environment, and whether
-padding is justified for answer-length leakage. Durable decryption audit and
-retention requirements must be reconciled with minimising correlation metadata.
+The repository [README](../../../README.md#observability) documents export
+without a universal privacy filter. Encryption after logging cannot protect
+already captured plaintext; review the actual save-route instrumentation before
+processing real responses.
+
+## Remaining policy
+
+Set abandoned/completed data retention, allowed plaintext exports, audit
+retention and any padding policy. Enforced process isolation remains separate
+from function-level roles in the initial monolith.

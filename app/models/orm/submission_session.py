@@ -1,8 +1,9 @@
 """Respondent sessions: docs/architecture/encryption-architecture-idea/08-data-architecture.md.
 
 Core holds the session, its pinned survey version, and the protected material
-needed to recover its answers. The response database holds no session row:
-answer saves write only there, so nothing here changes when an answer is saved.
+needed to recover its snapshot. The response database holds no session row and
+session creation writes nothing there. Saves write only to the response
+database, so nothing here changes when a snapshot is saved.
 """
 
 from typing import TYPE_CHECKING
@@ -49,12 +50,14 @@ if TYPE_CHECKING:
 class SubmissionSession(CoreBase, kw_only=True):
     """One respondent attempt against one immutable survey version, with its recovery material.
 
-    The key columns are written in the same insert as the session, before any
-    credential is issued, and never change afterwards.
+    The key and locator columns are written in the same insert as the session,
+    before the submission JWT is returned, and never change afterwards. There is
+    no participant resumption: a new attempt or browser gets a new session.
 
-    Deletion order (11-key-lifecycle.md): delete the session's response rows
-    using its key material first, then the session. The survey and project FKs
-    are RESTRICT so a cascade cannot destroy the only way to find those rows.
+    Deletion order (11-key-lifecycle.md): wait for outstanding write JWTs to
+    expire, open the locator and delete the response row, then the session. The
+    survey and project FKs are RESTRICT so a cascade cannot destroy the only
+    locator before that.
     """
 
     __tablename__ = "submission_sessions"
@@ -62,7 +65,8 @@ class SubmissionSession(CoreBase, kw_only=True):
     id: Mapped[SubmissionSessionId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
     survey_id: Mapped[SurveyId] = mapped_column(BigInteger, nullable=False)
-    # Pinned: its question UUIDs are needed to re-derive every answer locator.
+    # Pinned: the issuer compiles the JWT answer definitions from it, and
+    # recovery needs it to interpret the decrypted snapshot.
     survey_version_id: Mapped[SurveyVersionId] = mapped_column(BigInteger, nullable=False)
     # The logical response-store namespace signed into the session JWT and
     # resolved through local routing; never a DSN in the token.
@@ -77,20 +81,23 @@ class SubmissionSession(CoreBase, kw_only=True):
     )
     started_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
     completed_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    # After this, core refuses credential renewal. Issued credentials expire on their own clocks.
+    # Upper bound on write authority: no submission JWT for the session expires
+    # later than this, so cleanup can select by it (10-execution-lifecycle.md).
     expires_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False)
 
-    # Recovery material. The survey key version both secrets are protected under.
+    # Recovery material. The survey key version both protected values are under.
     key_version: Mapped[SurveyKeyVersionId] = mapped_column(SmallInteger, nullable=False)
-    # The protocol profile pinned for the session: HPKE suite, answer and
-    # validation formats, key-protection formats and addressing derivation.
+    # The immutable profile pinned for the session: hybrid HPKE suite, key
+    # representations, snapshot and validation formats, key/locator protection.
+    # Its response row must carry the same version.
     protocol_version: Mapped[ProtocolVersion] = mapped_column(SmallInteger, nullable=False)
-    # PK_session, also carried in the session JWT; answers are encrypted to it.
+    # Complete hybrid PK_session, also carried in the JWT; snapshots are encrypted to it.
     session_public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    # SK_session HPKE-sealed to the survey public key (profile 1: enc (32) || ciphertext, 80 bytes).
+    # Complete hybrid SK_session material, hybrid-HPKE-sealed to PK_survey: enc || ciphertext.
     protected_private_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    # K_address AES-256-GCM-sealed under K_link (profile 1: nonce (12) || ciphertext, 60 bytes).
-    protected_addressing_secret: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # The random 32-byte response locator, AES-256-GCM-sealed under K_link:
+    # nonce (12) || ciphertext (32 + 16). Core never stores it in plaintext.
+    protected_response_locator: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
@@ -137,7 +144,7 @@ class SubmissionSession(CoreBase, kw_only=True):
         CheckConstraint("protocol_version > 0", name="ck_submission_sessions_protocol_version_valid"),
         CheckConstraint("octet_length(session_public_key) > 0", name="ck_submission_sessions_session_public_key_len"),
         CheckConstraint("octet_length(protected_private_key) > 0", name="ck_submission_sessions_protected_private_key_len"),
-        CheckConstraint("octet_length(protected_addressing_secret) > 0", name="ck_submission_sessions_protected_addressing_secret_len"),
+        CheckConstraint("octet_length(protected_response_locator) > 0", name="ck_submission_sessions_protected_response_locator_len"),
     )
 
     link: Mapped[SurveyLink | None] = relationship(

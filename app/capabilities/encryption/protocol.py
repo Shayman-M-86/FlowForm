@@ -1,13 +1,29 @@
 """Crypto protocol profiles named by every ``protocol_version`` column.
 
-DRAFT, NOT FINALIZED. Profile 1's suite, raw 32-byte key serialisation and
-binary payload layouts are decided (04-encryption-protocol.md, "Profile 1
-decisions"): answers and the session private key are ``enc (32) || ciphertext``,
-the addressing secret is ``nonce (12) || ciphertext``, the whole context goes in
-HPKE ``info`` with empty AAD, and structured values are deterministic CBOR.
-Still open: the HPKE library, key-protection context bytes, the namespace
-representation, CBOR value semantics, size limits and test vectors. Until those
-are decided and a profile is marked final here:
+DRAFT, NOT FINALIZED. Profile 1 was redrafted on 3 December 2026 for the hybrid
+post-quantum design (04-encryption-protocol.md). The earlier classical X25519 /
+HMAC-addressing draft never produced durable data and no longer exists.
+
+Agreed so far:
+
+- Both asymmetric layers (snapshots to PK_session, SK_session to PK_survey) use
+  hybrid HPKE in single-shot base mode: ML-KEM-768 + X25519 (X-Wing) /
+  HKDF-SHA256 / AES-256-GCM, through the ``cryptography`` HPKE API. ``enc`` is
+  1,120 bytes, the AEAD tag 16, and a public key 1,216 (1,184 + 32).
+- Snapshots and SK_session are stored as ``enc || ciphertext``; the response
+  locator as ``nonce (12) || ciphertext (32 + 16)`` under K_link. The whole
+  context goes in HPKE ``info`` with empty AAD. Plaintext and context are
+  deterministic CBOR, with no compression or padding.
+- Key representation 1 (keys.py): FlowForm-specific, not standard X-Wing.
+  Private keys are the ML-KEM-768 seed (64) followed by the X25519 scalar (32),
+  96 bytes; public keys are 1,216 bytes. A protected SK_session is 1,232 bytes.
+- Snapshot context, in order: purpose ``flowform:submission-snapshot``,
+  protocol version, store namespace, response locator, revision.
+
+Still open (design-decisions.md, "Decisions still needed"): the exact hybrid
+draft revision and codepoints, key-protection context bytes, the namespace
+representation, CBOR value semantics, the answer vocabulary, size limits and
+test vectors. Until those are decided and a profile is marked final here:
 
 - profile 1 may still change, so nothing encrypted under it is durable;
 - the integer format numbers below are placeholders, not specifications.
@@ -16,14 +32,17 @@ Once a profile is final it is immutable. Any change, however small, needs a new
 version, and every version that stored data uses stays here and stays readable.
 
 One numbering covers every table. A survey key row uses the profile's survey key
-wrapping; a session row uses its session-level parts; an answer row uses its
-payload format. An answer's version always equals its session's, because the
-session JWT carries it to the save endpoint.
+wrapping; a session row uses its key representation and its session-key and
+locator protection; a response row uses its snapshot format. A response row's
+version always equals its session's, because the session JWT carries it to the
+save endpoint and recovery rejects a mismatch.
 """
 
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
+
+from cryptography.hazmat.primitives import hpke
 
 from app.capabilities.encryption.errors import UnknownProtocolVersionError
 from app.models.schema.types import ProtocolVersion
@@ -31,15 +50,19 @@ from app.models.schema.types import ProtocolVersion
 
 @dataclass(frozen=True, slots=True)
 class HpkeSuite:
-    """An RFC 9180 suite, by its registry identifiers."""
+    """An HPKE suite, by the ``cryptography`` identifiers that implement it."""
 
-    kem_id: int
-    kdf_id: int
-    aead_id: int
+    kem: hpke.KEM
+    kdf: hpke.KDF
+    aead: hpke.AEAD
 
 
-# RFC 9180 section 7: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM.
-X25519_HKDF_SHA256_AES_256_GCM: Final = HpkeSuite(kem_id=0x0020, kdf_id=0x0001, aead_id=0x0002)
+# Hybrid ML-KEM-768 + X25519 (X-Wing), HKDF-SHA256, AES-256-GCM (draft-ietf-hpke-pq).
+XWING_HKDF_SHA256_AES_256_GCM: Final = HpkeSuite(
+    kem=hpke.KEM.MLKEM768_X25519,
+    kdf=hpke.KDF.HKDF_SHA256,
+    aead=hpke.AEAD.AES_256_GCM,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,36 +70,41 @@ class ProtocolProfile:
     """Everything needed to produce or read data stored under one protocol_version.
 
     Each format field names a versioned byte layout owned by the doc section in
-    its comment. Those layouts are not yet written down (see the module docstring).
+    its comment. Those layouts are not yet frozen (see the module docstring).
     """
 
     version: ProtocolVersion
-    # Answers HPKE-sealed to PK_session in single-shot base mode (04-encryption-protocol.md).
+    # Hybrid HPKE for both asymmetric layers: snapshots sealed to PK_session and
+    # SK_session sealed to PK_survey (03-key-hierarchy.md, 04-encryption-protocol.md).
     hpke_suite: HpkeSuite
-    # Plaintext answer payload, answer context encoding, and the enc + ciphertext
-    # serialisation stored as encrypted_answers.encrypted_payload (04).
-    answer_payload_format: int
-    # Signed validation constraint vocabulary (07-answer-validation.md).
+    # Encodings of complete hybrid public keys (core rows and the JWT) and of
+    # complete hybrid private material, for both survey and session keys (03, 04).
+    key_representation: int
+    # Snapshot plaintext, the authenticated context in HPKE info, and the
+    # enc || ciphertext framing stored as encrypted_responses.encrypted_payload (04).
+    snapshot_format: int
+    # JWT answer-definition and constraint vocabulary, answer states and
+    # omission rules (06-submission-authorisation.md, 07-answer-validation.md).
     validation_profile: int
-    # SK_session HPKE-sealed to PK_survey; enc packed with the ciphertext (04).
+    # SK_session hybrid-HPKE-sealed to PK_survey, enc packed with the ciphertext,
+    # and its context (04).
     session_key_protection: int
-    # K_address AES-256-GCM-sealed under K_link; 96-bit nonce packed with the ciphertext (04).
-    addressing_secret_protection: int
-    # HMAC-SHA256 locator input layout and domain separation (05-cryptographic-linkage.md).
-    addressing_derivation: int
-    # KMS wrapping of SK_survey and K_link and their encryption context (03-key-hierarchy.md).
+    # The response locator AES-256-GCM-sealed under K_link, 96-bit nonce packed
+    # with the ciphertext, and its context (04, 05-cryptographic-linkage.md).
+    locator_protection: int
+    # KMS wrapping of SK_survey and K_link and their encryption contexts (03, 04).
     survey_key_wrapping: int
 
 
 # DRAFT: placeholder format numbers; see the module docstring before relying on it.
 PROFILE_1: Final = ProtocolProfile(
     version=ProtocolVersion(1),
-    hpke_suite=X25519_HKDF_SHA256_AES_256_GCM,
-    answer_payload_format=1,
+    hpke_suite=XWING_HKDF_SHA256_AES_256_GCM,
+    key_representation=1,
+    snapshot_format=1,
     validation_profile=1,
     session_key_protection=1,
-    addressing_secret_protection=1,
-    addressing_derivation=1,
+    locator_protection=1,
     survey_key_wrapping=1,
 )
 

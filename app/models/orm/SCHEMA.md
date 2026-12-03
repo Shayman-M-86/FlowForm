@@ -29,7 +29,7 @@ table_name                                  -- what it holds
   that reason.
 
 Sessions block survey and project deletes (`restrict`): delete a session's
-response rows, then the session, so its key material is never lost first.
+response row, then the session, so its protected locator is never lost first.
 
 Tables store direct relationships only (see Claude.md). Where a table also
 carries a `project_id` its parent already implies, it's there to enforce a
@@ -37,8 +37,8 @@ rule: two parents that must be in the same project (sessions, links,
 participants, survey membership roles, IP observations), or a per-project
 unique index (subject identities).
 
-There are two databases. They share no foreign keys: core finds response rows
-by re-deriving their locators (see
+There are two databases. They share no foreign keys: core finds a session's
+one response row by opening its protected locator (see
 [08-data-architecture.md](../../../docs/architecture/encryption-architecture-idea/08-data-architecture.md)).
 
 ---
@@ -178,7 +178,7 @@ survey_versions                             -- one immutable-once-published defi
   version_number      int
   status              text
   revision            int
-  content             jsonb        null    -- question UUIDs live here
+  content             jsonb        null    -- the pinned definition; JWT answer definitions compile from it
   published_at        timestamptz  null
   created_by_user_id  uuid         null  -> users.id            on delete set null
   deleted_at          timestamptz  null
@@ -212,8 +212,8 @@ survey_key_versions                         -- both survey keys, rotated togethe
   survey_id               bigint       pk  -> surveys.id            on delete cascade
   version                 smallint     pk
   protocol_version        smallint
-  public_key              bytea               -- PK_survey
-  wrapped_private_key     bytea               -- SK_survey, KMS-wrapped
+  public_key              bytea               -- PK_survey, complete hybrid (X-Wing preferred)
+  wrapped_private_key     bytea               -- SK_survey hybrid material, KMS-wrapped
   wrapped_linkage_key     bytea               -- K_link, KMS-wrapped
   encryption_kms_key_arn  text
   linkage_kms_key_arn     text
@@ -286,9 +286,9 @@ submission_sessions                         -- one attempt at one pinned survey 
   expires_at                   timestamptz
   key_version                  smallint
   protocol_version             smallint
-  session_public_key           bytea
-  protected_private_key        bytea        -- HPKE-sealed to PK_survey; includes its enc
-  protected_addressing_secret  bytea        -- K_address, AES-GCM under K_link; includes its nonce
+  session_public_key           bytea        -- PK_session, complete hybrid; also in the JWT
+  protected_private_key        bytea        -- SK_session hybrid material, hybrid-HPKE-sealed to PK_survey; includes its enc
+  protected_response_locator   bytea        -- random 32-byte locator, AES-GCM under K_link; includes its nonce
   (project_id, survey_id)          -> surveys.(project_id, id)                 on delete restrict
   (survey_id, survey_version_id)   -> survey_versions.(survey_id, id)          on delete restrict
   (survey_id, key_version)         -> survey_key_versions.(survey_id, version) on delete restrict
@@ -315,10 +315,11 @@ subject_ip_observations
 # Response database (`ResponseBase`)
 
 ```
-encrypted_answers                           -- one current answer per locator; no links
-  answer_locator     bytea     pk   -- 32-byte HMAC-SHA256 output
+encrypted_responses                         -- one current complete snapshot per submission; no links
+  response_locator   bytea     pk   -- random 32 bytes, from the verified JWT
   protocol_version   smallint
-  encrypted_payload  bytea          -- HPKE enc + ciphertext, opaque to the database
+  revision           bigint         -- > 0; upsert applies only if incoming > stored
+  encrypted_payload  bytea          -- hybrid HPKE enc + ciphertext, opaque to the database
 ```
 
 ---
@@ -339,7 +340,7 @@ users ─┬─< projects ─┬─< project_roles ─< project_role_permissions
        │                          └─< submission_sessions ─< subject_ip_observations
        └─< audit_logs
 
-encrypted_answers   (response database; reached only through locators derived in core)
+encrypted_responses   (response database; reached only through locators opened in core)
 ```
 
 `A ─< B` means one A has many B. `>─` closes a many-to-many join table.

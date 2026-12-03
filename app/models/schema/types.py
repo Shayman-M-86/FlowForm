@@ -60,8 +60,10 @@ SubjectTokenId = NewType("SubjectTokenId", UUID)
 ParticipantId = NewType("ParticipantId", UUID)
 SubmissionSessionId = NewType("SubmissionSessionId", UUID)
 
-# Full 32-byte HMAC-SHA256 output addressing one question's answer in one session (encryption-architecture-idea/05-cryptographic-linkage.md).
-AnswerLocator = NewType("AnswerLocator", bytes)
+# Random 32-byte address of one session's current encrypted snapshot (encryption-architecture-idea/05-cryptographic-linkage.md).
+ResponseLocator = NewType("ResponseLocator", bytes)
+# Browser-assigned, strictly increasing snapshot order; positive and within signed 64-bit (06-submission-authorisation.md).
+SnapshotRevision = NewType("SnapshotRevision", int)
 
 POSITIVE = {"exclusiveMinimum": 0}
 PathProjectId = Annotated[ProjectId, PathParameter(gt=0, schema_extra=POSITIVE)]

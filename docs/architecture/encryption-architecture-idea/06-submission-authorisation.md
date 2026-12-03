@@ -2,151 +2,115 @@
 
 [Overview](README.md) · [Previous: linkage](05-cryptographic-linkage.md) · [Next: validation](07-answer-validation.md)
 
-**Status: signed JWT plus CBOR/COSE question segments is baseline.** Field names,
-lifetimes, and complete interoperable wire profiles remain proposed.
+**Status: one signed JWT with complete answer definitions and a strictly
+increasing snapshot revision are agreed. Exact JOSE profile and limits remain open.**
 
-## Separate signing authority
+## One submission credential
 
-Only the trusted issuer can sign submission credentials. The save endpoint
-holds public verification keys. It must not possess an HMAC signing secret
-shared with the issuer: that would also let it forge authority.
+The trusted issuer signs one JWT. The save endpoint has public verification
+keys only; it does not share an HMAC signing secret that would permit forging
+authority. These credentials are distinct from Auth0 access tokens and the
+repository's existing permission tokens.
 
-Submission credentials have dedicated token types, purposes, audiences, and
-key policies. They are distinct from Auth0 access tokens and the repository's
-existing HS256 permission tokens. Use the verification practices in
-[RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html): fixed algorithm
-allowlists, issuer/audience checks, explicit token types, and mutually exclusive
-validation rules.
+There are no independently signed question segments, COSE objects, separate
+validation documents or document-digest bindings. The answer definitions travel
+inside the JWT on every save. Actual changing answer values remain outside it.
 
-## Session JWT
-
-Proposed signed claims:
+Proposed claims:
 
 | Claim | Meaning |
 | --- | --- |
-| `iss`, `aud` | Trusted issuer and specific submission-save audience |
+| `iss`, `aud` | Trusted issuer and dedicated snapshot-save audience |
 | `iat`, `nbf`, `exp` | Issuance and bounded validity window |
-| `jti` | Random credential-bundle identifier independent of the core session UUID |
-| `purpose`, `protocol_version` | Submission-write purpose and supported application version |
-| `session_public_key`, `hpke_profile` | Recipient encryption key and allowlisted profile |
-| `store_namespace` | Logical, preconfigured response destination |
+| `jti` | Independent credential identifier, not the core session UUID |
+| `purpose`, `protocol_version` | Submission-write purpose and supported immutable protocol |
+| `session_public_key` | Complete hybrid recipient public key, in the frozen transport representation |
+| `response_locator` | The authorised random 32-byte address |
+| `store_namespace` | Locally configured response destination |
+| `answer_definitions` | Complete pinned survey answer identities, typed constraints and validation facts |
 
-The signature header supplies an allowlisted algorithm, key identifier, and
-dedicated type. The token contains no question list, addressing secret, private
-key, participant identity, or core session identifier. Its size is independent
-of question count within a fixed profile.
+The protocol fixes the hybrid encryption suite and validation profile. Avoid
+contradictory independently selectable algorithms in claims. The signing
+header has an allowlisted algorithm, configured key ID and dedicated token type.
 
-## Question segment
-
-One session JWT is paired with whichever question segment applies to the save:
-
-```mermaid
-flowchart TD
-    Issuer["Trusted issuer signs the bundle"]
-    Issuer --> JWT["Session JWT<br/>jti = bundle-A<br/>Public key + expiry + destination"]
-    Issuer --> Q1["Question segment 1<br/>binding = bundle-A<br/>Q1 + L1 + constraints"]
-    Issuer --> Q2["Question segment 2<br/>binding = bundle-A<br/>Q2 + L2 + constraints"]
-    JWT --> Request["Save Q2:<br/>JWT + segment 2 + answer"]
-    Q2 --> Request
-    Request --> Save["Save endpoint verifies both signatures"]
-```
-
-Each question's authorisation is a CBOR payload carried in `COSE_Sign1` and
-signed with Ed25519. It is not a second JWT. The proposed payload includes:
-
-- A dedicated purpose and protocol version.
-- The session JWT's `jti` as its binding.
-- The question UUID and its 32-byte locator.
-- The validation profile and typed constraints defined in [validation](07-answer-validation.md).
-- An expiry no later than the session JWT's expiry.
-
-Use [CBOR](https://www.rfc-editor.org/rfc/rfc8949.html) for compact typed
-representation and [COSE_Sign1](https://www.rfc-editor.org/rfc/rfc9052.html#section-4.2)
-for the signed object. Security-relevant headers are protected. Verify the
-original signed payload bytes before interpreting them as trusted constraints.
-Bound parsing and reject duplicate map keys, unexpected tags, unsupported
-critical headers, and unknown constraint forms.
-
-Ed25519 is the supplied segment-signing choice. Prefer the fully specified
-identifiers in [RFC 9864](https://www.rfc-editor.org/rfc/rfc9864.html#section-2.2)
-(COSE `-19`, JOSE `Ed25519`) where the selected libraries support them. Library
-compatibility, JWT signing choice, and any explicit legacy `EdDSA` profile must
-be resolved before freezing the wire contract; do not dynamically accept both
-based on untrusted input.
+The token contains no participant identity, core session ID, private keys or
+symmetric encryption secrets. It is signed and readable. Its size grows with
+survey complexity and the hybrid public key; set bounds accordingly.
 
 ## Verification contract
 
-```mermaid
-flowchart TD
-    Input["Bounded request"] --> JWTCheck{"JWT signature,<br/>purpose and time valid?"}
-    JWTCheck -->|"No"| Reject["Reject before storage"]
-    JWTCheck -->|"Yes"| SegmentCheck{"Question signature,<br/>purpose and time valid?"}
-    SegmentCheck -->|"No"| Reject
-    SegmentCheck -->|"Yes"| Bind{"Question binding<br/>equals JWT jti?"}
-    Bind -->|"No: mixed session bundles"| Reject
-    Bind -->|"Yes"| Profile{"Supported versions,<br/>key and destination?"}
-    Profile -->|"No"| Reject
-    Profile -->|"Yes"| Answer["Validate answer → encrypt → upsert"]
-```
+1. Bound the request, JWT, definitions, answer collections and revision.
+2. Verify JWT signature with a configured trusted key, then its type, purpose,
+   issuer, audience, time claims and supported protocol.
+3. Validate the hybrid public key and authenticated definitions under that
+   protocol. Treat duplicated outer fields as invalid or require exact equality.
+4. Resolve the signed namespace through preconfigured routing.
+5. Validate the entire current snapshot against the JWT definitions.
+6. Encrypt with the authenticated public key and context including the revision.
+7. Atomically insert or replace only when the revision is newer; acknowledge
+   success only after commit.
 
-1. Apply request, token, and nesting limits before expensive work.
-2. Verify the JWT with a configured trusted key; validate type, purpose,
-   algorithm, issuer, audience, time claims, and supported profile.
-3. Verify the question segment with an authorised question-signing key; check
-   its purpose, version, expiry, and validation profile.
-4. Require its session binding to equal the verified JWT's `jti`.
-5. Obtain the question UUID, locator, and constraints from the verified segment.
-   Reject or require equality for any duplicated request fields.
-6. Resolve only the authenticated logical store namespace through local
-   configuration. Validate the public key and encryption profile.
-7. Validate and encrypt the answer, then write at the authenticated locator.
+Use [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html) verification
+practices. Never follow request-provided key URLs or fetch a key by making a
+per-save core query. Unknown key IDs and profiles fail locally.
 
-Never follow a request-provided key URL. Signing-key rotation is distributed
-outside the save request. An unknown key identifier is rejected rather than
-triggering network discovery or a database lookup.
+## Revision contract
 
-## Expiry, renewal, and closure
+The browser assigns an increasing revision to each new complete snapshot.
+Retries keep the same revision and answer content. Revisions are positive
+integers within a fixed range; the proposed storage range is signed 64-bit
+positive integers. The transport representation must preserve integer precision.
 
-These are bearer write capabilities. Possession of the matching pair permits
-repeated saves until expiry. Short lifetimes bound exposure but their duration
-and clock-skew allowance remain open.
+| Stored state | Incoming write |
+| --- | --- |
+| No row | Insert any valid positive revision |
+| Incoming revision greater than stored | Replace revision, protocol and encrypted payload atomically |
+| Incoming revision equal to stored | No update; return a conflict error |
+| Incoming revision lower than stored | No update; return a conflict error |
 
-A new `jti` requires reissuing the matching question segments. Renewal through
-core rechecks eligibility and preserves the session public key, addressing
-secret, survey version, and answer locations. Pin one encryption/validation
-profile per active session unless an explicit migration protocol says otherwise.
+Gaps are allowed. There is no requirement to send the next integer or to match
+an expected stored revision. Revision 12 arriving before 10 and 11 wins;
+10 and 11 are subsequently rejected.
 
-The baseline has no immediate per-session revocation check. Marking a session
-completed in core does not invalidate already issued tokens. Global key
-withdrawal invalidates every token using that signing key, not one session.
+The comparison is part of one conditional upsert. It is not an application-level
+read, a decryption step, or a core state lookup. Revision and ciphertext change
+together, so concurrent honest writes retain the highest accepted revision.
+See [data architecture](08-data-architecture.md) for the illustrative SQL.
 
-## Overwrites and replay
+Bind the clear revision into HPKE context; putting it solely inside ciphertext
+would prevent SQL comparison. Client counters establish browser order, not
+trusted time or proof that the answers are semantically more recent.
 
-This example shows why an address-stable retry can still restore an older value:
+## Retries and acknowledgement loss
 
-```mermaid
-sequenceDiagram
-    participant Browser
-    participant Save as Save endpoint
-    participant DB as Response database
-    Browser->>Save: Save older value A at L1
-    Save->>DB: Upsert fresh ciphertext for A
-    DB-->>Save: Commit A
-    Note over Browser,Save: Acknowledgement lost and retry is delayed
-    Browser->>Save: Save newer value B at L1
-    Save->>DB: Upsert fresh ciphertext for B
-    DB-->>Save: Commit B
-    Browser->>Save: Retry older value A at L1
-    Save->>DB: Upsert fresh ciphertext for A again
-    Note over DB: Current row now contains A
-```
+A failed transaction produces no success acknowledgement. Retrying the same
+snapshot/revision can succeed if it did not commit and no newer write won.
+If it already committed, an equal-revision retry is rejected.
 
-The baseline uses last committed write wins. A retry encrypts again and can
-overwrite a newer value if it arrives later. “One row per locator” is the
-guarantee; strict exactly-once effects and stale-write protection are not.
+A conflict therefore means the write is not newer; it does not prove that an
+earlier attempt failed to persist. There is no equal-revision success replay,
+mutation-ID deduplication, plaintext merge or exactly-once acknowledgement
+contract. A new revision denotes a new snapshot, not a relabelled old retry.
 
-If ordering is required, select a persisted ordering/conflict protocol, for
-example an atomic conditional upsert with a defined revision rule. That can
-avoid a separate application read, but introduces durable concurrency state
-and additional retry semantics. A client mutation UUID alone does not establish
-ordering or deduplicate requests.
+## Expiry, completion and abandonment
+
+The JWT grants bearer write authority until expiry. Completion in core does
+not itself revoke an already issued token. Immediate closure or revocation
+would require an additional gate outside this baseline.
+
+There is no participant resumption or restoration in a new browser. A lost or
+abandoned browser session is replaced with a new session, keys and locator.
+Credential refresh for a continuously active browser, if needed, is a separate
+open lifetime policy; it must not restore abandoned answers or reset an
+existing session's revision sequence.
+
+Cleanup must wait until all write authority for the abandoned session expires
+or is invalidated. Merely deleting core state does not invalidate the JWT.
+Signing-key withdrawal can invalidate many credentials, not selectively one.
+
+## Signing is separate from encryption
+
+The hybrid post-quantum requirement applies to encryption keys and wrapping.
+It does not silently select a JWT signature algorithm. Freeze the JOSE signing
+profile, key distribution, lifetimes, clock skew and size limits separately;
+do not claim post-quantum authentication from X-Wing encryption.

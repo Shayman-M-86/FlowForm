@@ -7,3 +7,11 @@ class UnknownProtocolVersionError(ApplicationError):
     Reported as a server error: versions come from core rows and signed
     tokens, so an unknown one means a deployment or data problem, not bad input.
     """
+
+
+class MalformedKeyMaterialError(ApplicationError):
+    """Stored or signed key bytes do not match the profile's key representation.
+
+    Reported as a server error: key bytes come from core rows, recovered
+    protected material or verified tokens, so a bad one is a data problem.
+    """

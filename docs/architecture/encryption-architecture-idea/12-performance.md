@@ -2,107 +2,97 @@
 
 [Overview](README.md) · [Previous: key lifecycle](11-key-lifecycle.md) · [Next: privacy](13-privacy.md)
 
-**Status: cost model and measurement plan, not benchmark results.**
+**Status: revised cost model and measurement plan, not benchmark results.**
 
-## Work moves to issuance
+## Work distribution
 
-This is a work model, not a latency benchmark. `n` means questions per session;
-`s` means sessions in a result set.
+For n answerable slots in one session:
 
-```mermaid
-flowchart LR
-    subgraph Issuance["Once per session"]
-        Setup["Generate and protect keys<br/>n locator derivations<br/>1 JWT + n segment signatures"]
-    end
-    subgraph Saving["Once per answer request"]
-        Save["2 signature verifications<br/>Local validation + 1 HPKE encryption<br/>1 upsert transaction"]
-    end
-    subgraph Reading["Once per result operation"]
-        Read["Survey unwraps by version<br/>Session secret recovery<br/>Up to s × n locator derivations"]
-    end
-    Setup -->|"Issued capabilities"| Save
-    Save -->|"Encrypted rows"| Read
-```
+- Issuance generates one independent hybrid session pair and random locator,
+  hybrid-wraps private material, protects the locator and signs one JWT.
 
-For a survey version with `n` answerable questions, session creation performs
-one session key generation, one private-key wrap, one addressing-secret
-protection, `n` locator derivations, one JWT signature, and `n` question-segment
-signatures. It reads the core definition and writes the core session. The
-symmetric linkage default may require a KMS unwrap on a cold issuer path.
+- The JWT contains O(n) answer definitions. It is sent on every save.
+- Each save verifies one signature, validates the complete current snapshot,
+  performs one fresh hybrid HPKE encryption and executes one conditional upsert.
 
-The session JWT stays constant in size with question count, but the whole
-credential bundle has O(n) segments and signing work. Large permitted-value
-lists also increase segment size. Issuing only a subset is possible, but staged
-issuance introduces additional core interactions and eligibility policy.
+- Recovery opens the private material and locator, fetches one snapshot and
+  decrypts the whole answer set. Multiple sessions can be fetched in batches.
 
-## Per-answer path
+There are no per-question HMACs, question-segment signatures or historical
+key-recovery calls on the save path. A cold issuer/recovery path can still need
+KMS. Stateless handlers still consume signature CPU, database connections and
+storage bandwidth.
 
-The baseline save request performs two signature verifications, bounded local
-validation, one fresh HPKE encryption, and one response upsert transaction.
-It has no application database reads or KMS calls. Its work depends on answer
-and constraint sizes, not on historical session state.
+## Storage arithmetic
 
-Removing network/key retrieval can reduce tail latency. Public-key operations
-and repeated signatures add CPU work compared with a warm symmetric-key path.
-Measure both effects; neither “public key is quick” nor “stateless is faster”
-is an established performance result.
+Illustration: 30 answers, each with 64 bytes of individually serialized
+plaintext. Excludes snapshot-container changes, locators, protocol/revision
+columns, indexes, row overhead and core key storage.
 
-## Recovery cost
+| Construction | Calculation | Bytes | KiB |
+| --- | --- | --- | --- |
+| Individual X25519 HPKE answers | 30 × (64 + 32 + 16) | 3,360 | 3.28 |
+| Individual pure ML-KEM-768 HPKE answers, comparison only | 30 × (64 + 1,088 + 16) | 35,040 | 34.22 |
+| One pure ML-KEM-768 snapshot, comparison only | 1,920 + 1,088 + 16 | 3,024 | 2.95 |
+| One preferred X-Wing snapshot | 1,920 + 1,120 + 16 | 3,056 | 2.98 |
 
-For `s` sessions and `n` possible slots per session, full recovery derives up to
-`s × n` locators, even if many slots were never saved. It performs a private-key
-and addressing-secret recovery per session, with survey-level unwraps shared
-within the operation. Answer rows can be fetched in bounded batches per store.
+The pure ML-KEM snapshot comparison saves 91.4% versus individual pure ML-KEM
+answers. The hybrid snapshot saves about 91.3% against that same baseline.
+Pure ML-KEM is an arithmetic comparison, not the selected encryption direction.
 
-Bound batch sizes and stream exports to avoid holding the entire survey's
-plaintext in memory. Core pagination and limited parallelism control resources;
-each concurrent database task needs its own session under repository conventions.
+X-Wing stores one 1,120-byte encapsulation per current submission, plus the
+AEAD tag. Its 1,216-byte public key also increases JWT/core bytes. Complete
+hybrid private material and its survey-key wrap increase core storage; derive
+those lengths from the final key encoding.
 
-## Scaling and concurrency
+There is one stored snapshot encapsulation, not one encapsulation for the
+entire lifecycle: every save creates fresh encryption material. Survey-key
+wrapping has its own encapsulations in core.
 
-```mermaid
-flowchart TD
-    Traffic["Answer requests"] --> Balance["Load distribution"]
-    Balance --> A["Save instance A"]
-    Balance --> B["Save instance B"]
-    Balance --> C["Save instance C"]
-    Config["Same public verification keys<br/>Profiles + routing + clock policy"] -.-> A
-    Config -.-> B
-    Config -.-> C
-    A --> DB[("Response store<br/>Locator uniqueness + atomic upserts")]
-    B --> DB
-    C --> DB
-```
+## Write amplification
 
-The instances share configuration and durable storage, without sharing
-per-session encryption or addressing secrets.
+Changing one answer retransmits, revalidates, encrypts and writes the entire
+snapshot. For one save after each of n sequential answers, growing snapshots
+contain n(n+1)/2 answer instances; with 30 answers that is 465 rather than 30.
+This counts values, not exact network bytes: each request also repeats the JWT,
+and early snapshots may have explicit unanswered-state framing.
 
-Save instances scale independently when they have the same verification trust,
-supported profiles, routing configuration, and clock policy. They require no
-shared per-session cryptographic cache. Connection pools, signature CPU,
-response-store capacity, and request admission remain capacity constraints.
+Debounce/coalesce autosaves in the browser while preserving revision order.
+Rejecting an old revision at SQL time can still incur prior parsing,
+verification, validation and encryption work.
 
-The database's locator uniqueness handles one-row ownership under concurrent
-upserts. Last committed write wins under the baseline. A revision-aware
-conditional write changes that contract and must be benchmarked separately.
+Measure request size, CPU, PostgreSQL row/TOAST rewrites, WAL/replication,
+backups and contention. One live row does not imply that old ciphertexts are
+immediately removed from physical storage or history.
 
-Sharding can use a stable routing function of the locator plus signed logical
-namespace. Resharding requires a durable routing transition so active
-capabilities and historical recovery continue to address the same logical
-store. Do not add a request-time core lookup to discover a shard.
+## Scaling and contention
+
+Save instances share configured verification keys, profiles and namespace
+routing, without session crypto caches. Locator uniqueness and the atomic
+revision predicate ensure the greatest accepted revision survives honest
+concurrent writes. Out-of-order requests, retries and gaps are expected.
+
+All edits to one submission contend on one row. Separate sessions remain
+independent. There is no merge or multiple-browser coordination protocol.
+
+Shard by a stable function of locator plus authenticated namespace. Retain
+historical logical routing through resharding without introducing per-save core
+lookups. Bound recovery batches and plaintext memory; each concurrent database
+task uses its own session.
 
 ## Measurement plan
 
 | Measure | Cases |
 | --- | --- |
-| Issuance latency and bundle bytes | Small/large definitions, large choice sets, cold/warm linkage protection |
-| Verification CPU | Both token formats, invalid signatures, unknown key IDs, bounded worst-case segments |
-| Encryption throughput | Typical/max answer sizes, fresh HPKE context per overwrite |
-| Save latency and throughput | Single/many instances, hot locator contention, pool exhaustion, database retries |
-| Recovery cost | Sparse/dense sessions, mixed key versions, bounded batch sizes, streaming exports |
-| Failure behaviour | Lost acknowledgements, expiry/skew, KMS unavailable during issuance/recovery, response-store outage |
+| Issuance | Hybrid generation/wrap, cold/warm K_link, small/large JWT definitions |
+| Request cost | Repeated JWT plus growing snapshots, typing, debounce and large choice lists |
+| Verification/validation CPU | One JWT, invalid signatures, complete-snapshot constraints and worst-case bounded inputs |
+| Hybrid encryption | Typical/max snapshots, fresh context per save, private-key wrapping and restoration |
+| Persistence | Conditional upserts, hot-row contention, gaps, equal/lower revisions, WAL and TOAST |
+| Recovery/cleanup | Bounded multi-session batches, missing rows, abandoned data and retired key versions |
+| Failures | Lost acknowledgements, token expiry/skew, store outage, KMS failure outside saving, interrupted cleanup |
 
-Inspect database/network traces for cold and warm saves to verify the claimed
-access pattern. Include the main API's actual middleware, guards, telemetry,
-and dependency injection; a standalone encryption microbenchmark cannot prove
-the endpoint contract.
+Include middleware, guards, telemetry and dependencies in a cold/warm save
+trace. A crypto microbenchmark alone cannot prove the no-core-read contract or
+application throughput. Set maximum JWT/survey/snapshot sizes and latency
+targets from these measurements before deployment.

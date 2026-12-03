@@ -2,103 +2,102 @@
 
 [Overview](README.md) · [Previous: authorisation](06-submission-authorisation.md) · [Next: data architecture](08-data-architecture.md)
 
-**Status: local validation from authenticated constraints is baseline; the
-compact constraint vocabulary is proposed.**
+**Status: complete-snapshot validation against definitions inside one JWT is
+agreed; exact answer vocabulary and omission encoding remain draft.**
 
-## Two validation boundaries
+## Validation boundaries
+
+Validate the bounded outer request shape first: one JWT, one complete answer
+snapshot and one positive revision. After verifying the JWT, validate all
+answers against its authenticated answer definitions and constraints. Outer
+syntax validation does not establish that token claims are trusted.
 
 ```mermaid
-flowchart TD
-    Request["Untrusted request"] --> Shape{"Pydantic request shape<br/>and size limits pass?"}
-    Shape -->|"No"| Reject["Reject before storage"]
-    Shape -->|"Yes"| Tokens{"Signatures and<br/>token binding pass?"}
-    Tokens -->|"No"| Reject
-    Tokens -->|"Yes"| Constraints["Read authenticated question constraints"]
-    Constraints --> Answer{"Answer satisfies<br/>those constraints?"}
-    Answer -->|"No"| Reject
-    Answer -->|"Yes"| Encrypt["Encrypt validated answer"]
+flowchart LR
+    Shape["Bound request and parse shape"] --> JWT["Verify one JWT"]
+    JWT --> Definitions["Interpret authenticated answer definitions"]
+    Definitions --> Validate["Validate complete current answer set"]
+    Validate --> Encrypt["Encrypt whole snapshot"]
+    Encrypt --> Write["Conditional revision upsert"]
 ```
 
-Use ordinary Pydantic models to validate the outer request shape, bounded token
-representations, answer state, and supported answer-value forms. This is syntax
-validation of untrusted input, not verification of the tokens' claims.
+Use typed, versioned constraints and ordinary boundary models. Do not generate
+executable models or evaluate expressions from claims. The issuer compiles
+answer definitions from the pinned immutable survey document; the save endpoint
+does not fetch that document from core.
 
-After [authorisation verification](06-submission-authorisation.md), apply the
-question-specific constraints from the signed segment. A correctly typed JSON
-number can still violate a question's minimum or step rule. Conversely, a signed
-constraint does not prove that the supplied answer satisfies it.
+## Answer definitions
 
-Do not build arbitrary executable Pydantic models or evaluate expressions from
-token contents. Use a small, versioned, typed constraint vocabulary with
-bounded interpretation. Pydantic's documented strict validation is relevant to
-input coercion; see [strict mode](https://docs.pydantic.dev/latest/concepts/strict_mode/).
+The JWT includes all answerable identities and the constraints needed to check
+their values. This is the complete validation definition, not necessarily the
+survey's presentation/layout document. No separate signature, segment,
+validation document or digest binding is required.
 
-## Proposed constraint profile
-
-| Type | Signed constraints | Local checks |
+| Type | Authenticated constraints | Checks |
 | --- | --- | --- |
-| Number | Numeric kind, lower/upper bounds, step and origin | Finite value, exact numeric rules, bounds and step |
-| Text | Minimum/maximum length; an allowlisted format if needed | Defined length unit and format semantics |
+| Number | Numeric kind, bounds, step and origin | Finite value, exact numeric rules, bounds and step |
+| Text | Length bounds and allowlisted format | Defined length unit and format semantics |
 | Boolean | Boolean type | Reject strings and numeric substitutes |
-| Single choice | Allowed option identifiers | Exactly one allowed identifier |
-| Multiple choice | Allowed identifiers, selection bounds | Membership, uniqueness, minimum/maximum count |
-| Structured value | Fixed shape, allowed member identifiers, child constraints | Required fields, forbidden extras, bounded depth and collection size |
-| Date/time | Defined representation, bounds, timezone policy | Parse under that profile and compare using specified semantics |
+| Single choice | Allowed option IDs | Exactly one allowed identifier |
+| Multiple choice | Allowed IDs and selection bounds | Membership, uniqueness and count |
+| Structured value | Fixed shape, allowed members and child constraints | Required members, forbidden extras, bounded depth and size |
+| Date/time | Representation, bounds and timezone policy | Parse and compare under the frozen semantics |
 
-The exact answer families must be reconciled with the published survey document
-and feature schemas before implementation. Tokens contain validation facts,
-not the entire question's presentation schema. Large allowed-value lists still
-produce large segments; compact representation does not eliminate their size.
+Large allowed-value lists increase JWT bytes on every save. Freeze supported
+answer families and token/snapshot limits together.
 
-## Precision and interpretation
+Specify integer versus scaled-decimal representations, numeric precision and
+step origin. Do not rely on floating-point remainder for decimal steps. Reject
+non-finite numbers and boolean-as-number coercion. Define text length and
+normalisation policy explicitly.
 
-Specify whether a numeric answer is an integer, a scaled decimal, or another
-bounded representation. Do not rely on floating-point remainder for decimal
-step checks. Define the step origin explicitly. Reject non-finite numbers and
-boolean-as-integer coercion where the type is numeric.
+## Replacement semantics
 
-Define string length as a particular unit, such as Unicode code points; define
-normalisation policy if equivalent spellings matter. Matching, ranking, and
-matrix types need explicit member identities and duplicate rules. Unsupported
-types or constraint versions fail closed.
+Every save supplies the complete current answer set, including all values the
+browser intends to retain. The server never merges a request with an earlier
+snapshot and never decrypts historical content to fill gaps.
 
-## Answer state and completeness
+Proposed state semantics:
 
-```mermaid
-flowchart TD
-    State{"Requested answer state"}
-    State -->|"answered"| Value["Require a value<br/>Validate signed constraints"]
-    State -->|"cleared"| Clear["Require no value<br/>Build clear-state payload"]
-    Value --> Encrypt["Encrypt payload"]
-    Clear --> Encrypt
-    Encrypt --> Row["Replace the current row<br/>at the same locator"]
-    Completion["Separate completion operation"] -.-> Required["Decides whether required<br/>answers are complete"]
-```
+- `answered`: a value satisfying the definition.
+- `cleared`: no value; explicitly records that an answer was cleared.
+- Unanswered: no current value. Freeze whether the wire format uses an explicit
+  state or omission for never-answered slots.
 
-`answered` requires a value satisfying the signed shape and constraints.
-`cleared` carries no value and replaces the current row with an encrypted clear
-state. Keeping a clear-state ciphertext preserves the same write-only save
-contract and avoids confusing a clear with an unsaved or deleted answer.
+If omission is allowed, it means no current answer in the replacement snapshot,
+not "keep the previous value". Retaining cleared versus never-answered
+distinctions requires explicit state in the plaintext format. Freeze the exact
+representation before implementation.
 
-Requiredness at completion is separate from autosave validation. A required
-question can be temporarily unanswered or cleared while the participant edits.
-Completion policy belongs to the trusted completion operation.
+Reject duplicate question/instance identities, unknown identities, unexpected
+fields and invalid states. Stable instance identities are still required for
+repeated questions, grids or loops even though they no longer derive addresses.
 
-## Checks requiring more state
+The browser holds the working snapshot only for the active attempt. There is
+no restoration after losing that state; starting again creates a new session.
+An empty or partial snapshot is valid during editing if its supplied values
+satisfy their constraints.
 
-The endpoint can enforce only facts included in the verified segment and the
-current answer. It cannot determine whether another question was answered,
-whether a branch was reached, whether an option's live quota remains, or whether
-a session was just completed.
+## Whole-snapshot checks and completion
 
-Issuing segments for all questions grants write authority for all of them.
-Hiding a question in the browser does not withdraw that authority. Dynamic
-eligibility requires staged issuance or another trusted mechanism; cross-answer
-checks require a separate operation with access to the relevant state.
+Receiving all answers permits static cross-answer checks and deterministic
+branch consistency where their complete rules are authenticated in the JWT.
+It does not prove which UI path a person actually visited or permit checking
+live quotas, remote facts or current core lifecycle status.
+
+Requiredness at completion remains separate from draft autosave validity.
+Required questions can temporarily be unanswered or cleared. Define completion
+validation and its relationship to the final stored revision in
+[execution lifecycle](10-execution-lifecycle.md).
+
+JWT definitions authorise the answer slots they describe. Browser hiding alone
+does not remove write authority. Reject unsupported rule forms rather than
+evaluating arbitrary client-provided expressions.
 
 ## Open decisions
 
-Freeze constraint labels, integer ranges, numeric precision, text semantics,
-supported structured shapes, limits, and conformance vectors shared by the
-issuer and save endpoint. Published validation facts must stay recoverable with
-the pinned definition even when later application versions change their UI.
+Freeze constraint names, state/omission encoding, repeated-instance semantics,
+integer/decimal precision, supported types, static cross-answer rules and
+conformance fixtures. Preserve the pinned definition for historical
+interpretation even after publication changes. Stateless saving requires that
+every rule used on this path be carried by the verified JWT or fixed profile.

@@ -25,6 +25,7 @@ dependencies = [
     "opentelemetry-instrumentation-logging>=0.66b2",
     "flowform-cache",
     "annotated-types>=0.7",
+    "cryptography>=50.0.2,<51",
 ]
 
 [dependency-groups]

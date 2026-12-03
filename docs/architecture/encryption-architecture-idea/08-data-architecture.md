@@ -2,14 +2,18 @@
 
 [Overview](README.md) · [Previous: validation](07-answer-validation.md) · [Next: responsibilities](09-component-responsibilities.md)
 
-**Status: logical proposed records.** ORM mappings now implement them in
-[survey_key.py](../../../app/models/orm/survey_key.py),
-[submission_session.py](../../../app/models/orm/submission_session.py) and
-[encrypted_answer.py](../../../app/models/orm/encrypted_answer.py); see the
-[decisions taken](design-decisions.md#decisions-taken). This section owns
-persistence and relationships; field names may change.
+**Status: revised target records. ORM/schema changes are the next separate step.**
+The current [schema](../../../app/models/orm/SCHEMA.md),
+[session mapping](../../../app/models/orm/submission_session.py),
+[survey-key mapping](../../../app/models/orm/survey_key.py) and
+[answer mapping](../../../app/models/orm/encrypted_answer.py) still represent
+the earlier design.
 
 ## Core relationships
+
+Core retains project, survey, version, participant/link and session ownership.
+The immutable definition currently lives in `SurveyVersion.content`; this
+rework does not require a relational question table.
 
 ```mermaid
 erDiagram
@@ -18,122 +22,104 @@ erDiagram
     SURVEY ||--o{ SURVEY_KEY_VERSION : protects
     SURVEY ||--o{ SUBMISSION_SESSION : collects
     SURVEY_VERSION ||--o{ SUBMISSION_SESSION : pins
-    SURVEY_KEY_VERSION ||--o{ SUBMISSION_SESSION : wraps_session_secrets
+    SURVEY_KEY_VERSION ||--o{ SUBMISSION_SESSION : wraps_recovery_material
     PROJECT_SUBJECT o|--o{ SUBMISSION_SESSION : associates
 ```
 
-Question UUIDs belong to the retained survey version's definition. In this
-repository that definition currently uses `SurveyVersion.content` JSON. This
-proposal does not require a new relational question table; it requires stable,
-unique question identities within the immutable session snapshot.
-
-Existing user, participant, link, and project membership relationships remain
-core concerns. Respondent identity resolution happens before token issuance.
-The save endpoint receives none of those relational identifiers.
-
-## Proposed core records
-
-| Logical record | Persisted facts |
+| Core record | Revised contents |
 | --- | --- |
-| Survey key version | Survey ownership (project through the survey), immutable version, protocol version, public key, KMS-wrapped private key, KMS-wrapped `K_link`, one KMS key reference per wrapped key, creation and retirement metadata |
-| Submission session | Internal session UUID, project/survey/version references, optional subject/link relationships, lifecycle timestamps/status, logical response-store namespace, and its recovery material: survey key-version reference, protocol version, session public key, protected session private key (with its HPKE encapsulation), protected `K_address` (with its nonce) |
-| Credential issuance metadata | Issuance/expiry information and bundle identifier if needed for renewal or audit; retention policy remains open |
+| Survey key version | Survey/version ownership, immutable protocol, hybrid public key, protected complete hybrid private material, protected independent linkage key, separate immutable KMS references, creation/retirement metadata |
+| Submission session | Identity/ownership and pinned survey version, status/timestamps/expiry, response-store namespace, survey key-version reference, protocol, hybrid session public key, protected complete session private material, protected random response locator |
 
-Session recovery material lives in columns on the session row, written in the
-same insert before usable credentials are exposed. A protocol version names an
-immutable profile defined in code that fixes the HPKE suite and every format,
-protection and addressing version; changing any of them needs a new profile. Composite foreign keys should
-enforce same-project, same-survey, and correct version ownership where applicable.
+Write the core session and its recovery material atomically before returning
+the JWT. Preserve same-project/same-survey composite ownership constraints.
+Retirement stops new issuance without removing historical recovery.
 
-Core does not need plaintext answer values or a persisted per-session list of
-locators. It also does not need an answer-slot row created on each save for the
-baseline one-question/one-slot model. Metadata-only question activity, if later
-required, needs an explicit collection design outside this write path.
+Replace `protected_addressing_secret` with a purpose-specific
+`protected_response_locator`. There is no session HMAC key or addressing
+derivation format. Core stores neither the plaintext locator nor an
+answer-locator list, and saves write no core activity event or counter.
 
-## Proposed response record
+## Response record
 
-The boxes below are logical record shapes, not final SQL table definitions.
-Core retains recovery relationships; response rows carry their own encryption
-metadata without a session-grouping column.
+Proposed table name: `encrypted_responses`. Each response store is a namespace.
 
-```mermaid
-flowchart LR
-    subgraph Core["Core database"]
-        Session["Session<br/>Internal UUID + survey version<br/>Response-store namespace"]
-        Material["Recovery material<br/>Public key + protected private key<br/>Protected addressing secret<br/>Key version + protocol version"]
-        Session --- Material
-    end
-    Material --> Recover["Authorised recovery<br/>Derives locators"]
-    Recover -->|"Lookup L1"| R1
-    Recover -->|"Lookup L2"| R2
-    subgraph Response["Response database"]
-        R1["Row L1<br/>Protocol version<br/>Encrypted payload"]
-        R2["Row L2<br/>Protocol version<br/>Encrypted payload"]
-    end
+| Column | Proposed type and meaning |
+| --- | --- |
+| `response_locator` | `BYTEA`, exactly 32 bytes, primary key |
+| `protocol_version` | Positive `SMALLINT`, immutable supported snapshot profile |
+| `revision` | Positive `BIGINT`, cleartext for atomic ordering |
+| `encrypted_payload` | Nonempty `BYTEA`, hybrid HPKE encapsulation followed by ciphertext/tag |
+
+One row is the latest accepted complete snapshot for one submission. There is
+no response envelope, foreign key, core session identifier, survey/question
+identifier, recipient public key, fingerprint or JWT identifier in this table.
+Question identities, states and values are encrypted together.
+No `updated_at` is required by the baseline.
+
+If namespaces share one physical table, the primary key must instead include
+`(store_namespace, response_locator)`. A namespace is shared infrastructure
+routing, not an identity or per-session partition.
+
+## Atomic revision write
+
+Illustrative PostgreSQL, not a migration or implemented repository query:
+
+```sql
+INSERT INTO encrypted_responses
+    (response_locator, protocol_version, revision, encrypted_payload)
+VALUES
+    (:response_locator, :protocol_version, :revision, :encrypted_payload)
+ON CONFLICT (response_locator) DO UPDATE
+SET protocol_version = EXCLUDED.protocol_version,
+    revision = EXCLUDED.revision,
+    encrypted_payload = EXCLUDED.encrypted_payload
+WHERE EXCLUDED.revision > encrypted_responses.revision
+RETURNING revision;
 ```
 
-One current encrypted answer row:
+An absent row accepts any valid positive revision. Existing rows accept any
+strictly greater revision, with gaps allowed. An equal/lower revision returns
+no row, changes nothing and maps to a conflict error. There is no
+expected-revision equality check and no separate application read. The
+statement returns only the accepted revision, never historical answer content.
+The transaction owner commits before issuing a success acknowledgement.
 
-| Field | Purpose |
-| --- | --- |
-| `answer_locator` | Full 32-byte HMAC output; primary key within the logical store namespace |
-| `protocol_version` | Selects the immutable profile: HPKE suite, payload format and serialisation |
-| `encrypted_payload` | Opaque to the database: HPKE encapsulation `enc` plus the ciphertext and AEAD tag |
+The request's protocol/public key/locator are authenticated by its JWT, and the
+revision is bound into the HPKE context. Comparison is not possible if revision
+exists only inside ciphertext. Keep revision and payload in one atomic write.
 
-If multiple logical namespaces share a physical table, the primary key is
-`(store_namespace, answer_locator)` and the namespace is shared infrastructure
-metadata. It must not encode a session or be created per session. A dedicated
-table/database per namespace can use `answer_locator` alone.
+Review the exact SQL and database privileges together. Conditional upserts and
+`RETURNING` may require limited column `SELECT` privileges; "no application
+reads" does not mean the database avoids inspecting its own current revision.
 
-There is no envelope table, envelope foreign key, session identifier, survey
-identifier, question UUID, recipient public key, JWT `jti`, or session-key
-fingerprint in the response row. Persisting the tokens or a shared session
-fingerprint here would reintroduce explicit grouping. The question UUID and
-answer state/value are inside ciphertext.
+## Retrieval
 
-## Reads and writes
+Recover the locator and session private material from core, fetch one row and
+open its snapshot with the expected namespace/protocol/revision context.
+Question enumeration is not needed to locate data.
 
-Each expected locator resolves to one of three useful result states:
+No row means no current stored snapshot. One existing snapshot can contain
+unanswered, cleared or partial answers. Validate decoded identities and states
+against the pinned definition. Batch lookups across many sessions remain
+possible; "one lookup" describes one session, not an N+1 query requirement.
 
-```mermaid
-flowchart TD
-    Lookup["Lookup expected locator"] --> Found{"Row exists?"}
-    Found -->|"No"| Missing["No current stored answer found"]
-    Found -->|"Yes"| Open["Decrypt and validate payload"]
-    Open --> State{"Encrypted answer state"}
-    State -->|"answered"| Value["Return validated answer value"]
-    State -->|"cleared"| Clear["Return explicit cleared state"]
-    Open -->|"Authentication / identity failure"| Error["Recovery error"]
-```
+## Routing, cleanup and retention
 
-The locator index supports an atomic upsert for saving and batched primary-key
-lookups for recovery. The save statement does not return historical answer
-values. Database `INSERT`/`UPDATE` privileges, conflict handling, and any
-column-level `SELECT` permission required by the exact SQL must be reviewed
-together; “write-only” describes the intended application interface, not a
-blanket claim about every PostgreSQL permission configuration.
+Resolve signed logical namespaces through locally configured pools/partitions.
+Retain historical routing across migrations. Do not accept request DSNs or
+arbitrary table/schema names.
 
-Missing locators are expected for unsaved questions. Recover a clear as an
-encrypted `cleared` state. Successful saves acknowledge response-store commit;
-they do not require a matching core event or counter update.
+Abandoning a browser does not delete its response synchronously. A cleanup
+worker selects sessions under the retention/expiry policy, waits for outstanding
+write credentials to expire or be invalidated, opens their protected locators,
+deletes response rows, then removes core recovery material.
 
-## Response-store routing
+Keep restrictive ownership/deletion relationships so a survey/project cascade
+cannot destroy the only locator before response deletion. Retain recoverable
+workflow state for retries across the two databases.
 
-Map the signed logical namespace to preconfigured pools or partitions. Reject
-unknown namespaces locally. Preserve a durable mapping for recovery and store
-migrations. Do not embed a DSN, secret reference requiring request-time lookup,
-or arbitrary table name in capabilities.
-
-## Deletion and retention
-
-To delete a session's answers, retain its addressing secret and pinned question
-identities long enough to derive the locator set, delete those rows, then
-remove protected session material under a recoverable workflow. Outstanding
-write capabilities must expire or be invalidated first if recreation is to be
-prevented. Response deletion and core deletion cannot share a cross-database
-foreign-key cascade.
-
-Destroying key material first may leave ciphertexts that cannot subsequently
-be enumerated. A response-only backup cannot reconstruct identities or session
-grouping. Backup consistency, retention, and migration belong to
-[key lifecycle](11-key-lifecycle.md).
+The save path supplies no core `last_activity_at`. Select cleanup by known
+session expiry/status and a defined retention window, not an assumed per-save
+core heartbeat. One live row does not remove earlier ciphertext from WAL,
+replicas or backups; their retention remains separately governed.
