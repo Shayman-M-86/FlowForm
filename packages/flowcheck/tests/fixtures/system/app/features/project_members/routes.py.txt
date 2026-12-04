@@ -1,0 +1,9 @@
+from litestar import Router, get
+from litestar.di import NamedDependency
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.schema.types import PathProjectId
+from app.features.project_members import repository
+@get('/members')
+async def list_members(project_id: PathProjectId, core_session: NamedDependency[AsyncSession]) -> list:
+    return await repository.list_members(core_session, project_id)
+router = Router('/projects/{project_id:int}', route_handlers=[list_members])

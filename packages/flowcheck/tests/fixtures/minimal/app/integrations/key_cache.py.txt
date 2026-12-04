@@ -1,0 +1,16 @@
+from contextlib import asynccontextmanager
+from flowform_cache import SharedKeyCache
+from litestar.datastructures import State
+from app.core.settings import Settings
+class KeyCacheState(State):
+    key_cache: SharedKeyCache
+@asynccontextmanager
+async def key_cache_lifespan(app, *, settings: Settings):
+    app.state.key_cache = SharedKeyCache('test', 64)
+    try:
+        yield
+    finally:
+        del app.state.key_cache
+
+def provide_key_cache(state: KeyCacheState) -> SharedKeyCache:
+    return state.key_cache

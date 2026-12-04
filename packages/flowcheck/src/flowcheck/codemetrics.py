@@ -21,6 +21,13 @@ coupling (classes)
     isinstance checks), the app's and libraries' alike, builtins and typing
     constructs excluded:
     how many other types a reader must know to understand it.
+
+    Names are resolved through imports only. Library code is a boundary that
+    is never inferred into: a library name is a class when it is capitalised
+    (``BigInteger``, ``JSONB``), except the names in
+    ``vocabulary.LIBRARY_NOT_CLASSES``. Names imports do not resolve
+    (attributes of local values) are not counted; inferring them added no
+    coupling to any class and cost seconds per analysis.
 """
 
 import math
@@ -28,11 +35,11 @@ import textwrap
 from dataclasses import dataclass
 
 from astroid import nodes
-from astroid.exceptions import InferenceError
 from radon.complexity import cc_visit
 from radon.metrics import h_visit
 from radon.raw import analyze
 
+from flowcheck import vocabulary as v
 from flowcheck.syntax import FUNCTION
 
 # Classes that are part of the language rather than types a reader must learn.
@@ -86,6 +93,13 @@ def depth(project, qualified: str, seen: frozenset[str] = frozenset()) -> tuple[
     return best
 
 
+def library_class(qualified: str) -> bool:
+    """Whether a library symbol is a class, by its name: never inferred into."""
+    if qualified.split(".", 1)[0] in NOT_COUPLING or qualified in v.LIBRARY_NOT_CLASSES:
+        return False
+    return qualified.rsplit(".", 1)[-1][:1].isupper()
+
+
 def coupled(project, cls) -> list[str]:
     found = set()
     own = cls.qname()
@@ -93,16 +107,10 @@ def coupled(project, cls) -> list[str]:
         if isinstance(node, nodes.Name) and node.name in {"self", "cls"}:
             continue
         target = project.resolve(node)
-        if target in project.classes:
-            if target != own:
-                found.add(target)
+        if not target or target == own:
             continue
-        try:
-            inferred = next(node.infer())
-        except InferenceError, StopIteration:
-            continue
-        if isinstance(inferred, nodes.ClassDef) and inferred.root().name not in NOT_COUPLING and inferred.qname() != own:
-            found.add(inferred.qname())
+        if target in project.classes or (not target.startswith("app.") and library_class(target)):
+            found.add(target)
     return sorted(found)
 
 

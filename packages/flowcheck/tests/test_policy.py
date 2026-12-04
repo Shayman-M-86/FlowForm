@@ -7,8 +7,8 @@ import pytest
 
 pytest.importorskip("flowcheck")
 
-from flowcheck import providers  # noqa: E402
-from flowcheck.cli import main, report  # noqa: E402
+from flowcheck import engine, providers  # noqa: E402
+from flowcheck.cli import analyse_all, main  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
@@ -25,8 +25,10 @@ def append(root, path, source):
 
 
 def check(root):
-    result, code = report(root, "check", "HEAD", [])
-    return {finding["rule"]: finding for finding in result["diagnostics"]}, result, code
+    selected = frozenset({"FF-R3-001", "FF-R3-009"})
+    [(_, findings, suppressed)] = analyse_all([root], [], only=selected)
+    result = {"diagnostics": [finding.to_dict() for finding in findings], "suppressed": len(suppressed)}
+    return {finding.rule: finding.to_dict() for finding in findings}, result, int(any(f.severity == "error" for f in findings))
 
 
 def test_core_raised_errors_and_enums_are_not_startup_dependencies(app_copy):
@@ -56,26 +58,28 @@ def test_core_raised_errors_and_enums_are_not_startup_dependencies(app_copy):
             return Mode("read")
         """,
     )
-    assert not [f for f in analyse(Project(app_copy)) if f.rule == "FF-R2-001"]
+    assert not [f for f in analyse(Project(app_copy), {"FF-R2-001"}) if f.rule == "FF-R2-001"]
 
 
 @pytest.mark.parametrize("placement", ["inline", "above"])
 def test_justified_suppression_hides_the_finding(app_copy, placement):
     comment = "  # flowcheck: ignore[FF-R3-001] adapter owns this import"
     source = VIOLATION.format(comment=comment) if placement == "inline" else comment.strip() + "\n" + VIOLATION.format(comment="")
+    _, before, _ = check(app_copy)  # the application's own justified suppressions
     (app_copy / CAPABILITY).write_text(source)
     findings, result, code = check(app_copy)
     assert "FF-R3-001" not in findings and code == 0
-    assert result["suppressed"] == 1
+    assert result["suppressed"] == before["suppressed"] + 1
     assert not {"FF-S-001", "FF-S-002"} & findings.keys()
 
 
 def test_unjustified_and_stale_suppressions_are_reported(app_copy):
+    _, before, _ = check(app_copy)  # the application's own justified suppressions
     (app_copy / CAPABILITY).write_text(VIOLATION.format(comment="  # flowcheck: ignore[FF-R3-001]"))
     findings, result, code = check(app_copy)
     assert findings["FF-R3-001"]["severity"] == "error" and code == 1
     assert findings["FF-S-001"]["severity"] == "warning"
-    assert result["suppressed"] == 0
+    assert result["suppressed"] == before["suppressed"]  # the unjustified one is not applied
 
     (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[FF-R3-001] no longer needed\n")
     findings, _, code = check(app_copy)
@@ -88,13 +92,27 @@ def test_provider_suppression_is_not_stale_when_provider_skipped(app_copy):
     assert "FF-S-002" not in findings
 
 
+def test_a_suppression_is_only_stale_when_its_rule_ran(app_copy):
+    (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[FF-R3-001] no longer needed\n")
+    [(_, others, _)] = analyse_all([app_copy], [], only=frozenset({"FF-R3-009"}))
+    assert not any(f.rule == "FF-S-002" and f.path == CAPABILITY for f in others)
+    [(_, its_own, _)] = analyse_all([app_copy], [], only=frozenset({"FF-R3-001"}))
+    assert any(f.rule == "FF-S-002" and f.path == CAPABILITY for f in its_own)
+
+
+def test_selected_rules_run_with_the_rules_that_supersede_them():
+    assert {check.rule.id for check in engine.checks_for({"FF-R2-002"})} == {"FF-R2-002", "FF-R2-003"}
+    assert {check.rule.id for check in engine.checks_for({"FF-R3-009"})} == {"FF-R3-009"}
+
+
 def test_suppressing_a_provider_diagnostic_outside_the_allowlist_is_unknown(app_copy):
     (app_copy / CAPABILITY).write_text("value = 1  # flowcheck: ignore[ruff/E501] long generated constant\n")
     findings, _, _ = check(app_copy)
     assert "unknown rules" in findings["FF-S-001"]["message"]
 
 
-def test_project_configuration_can_downgrade_or_disable_rules(app_copy, capsys):
+def test_project_configuration_can_downgrade_or_disable_rules(app_copy, capsys, focused_cli):
+    focused_cli("FF-R3-001")
     (app_copy / CAPABILITY).write_text(VIOLATION.format(comment=""))
     pyproject = app_copy / "pyproject.toml"
     pyproject.write_text('[tool.flowcheck]\nwarn = ["FF-R3-001"]\n')
@@ -124,7 +142,33 @@ def test_providers_report_only_allowlisted_diagnostics(app_copy):
         "    return 0\n",
     )
     project = Project(app_copy)
-    found = {f.rule: f for name in providers.PROVIDERS for f in providers.collect(name, project) if f.path == SERVICE}
+    source = (app_copy / SERVICE).read_text().splitlines()
+    line = next(index for index, text in enumerate(source, 1) if "names = list(" in text)
+    # Provider execution is covered by the catalogue's real-provider scenarios.
+    # Here the contract is filtering and mapping each provider's wire format.
+    raw = {
+        "ruff": [
+            {"code": code, "filename": str(app_copy / SERVICE), "location": {"row": line, "column": 5}, "message": "provider message"}
+            for code in ("C400", "F401")
+        ],
+        "pyrefly": {
+            "errors": [
+                {"name": code, "path": str(app_copy / SERVICE), "line": line, "column": 5, "description": "provider message"}
+                for code in ("unnecessary-type-conversion", "bad-return")
+            ]
+        },
+        "pyright": {
+            "summary": {"filesAnalyzed": 1},
+            "generalDiagnostics": [
+                {"rule": code, "file": str(app_copy / SERVICE), "range": {"start": {"line": line - 1, "character": 4}}, "message": "provider message"}
+                for code in ("reportUnnecessaryIsInstance", "reportReturnType")
+            ],
+        },
+    }
+    try:
+        found = {f.rule: f for name, result in raw.items() for f in providers.PROVIDERS[name][1](project, result)}
+    finally:
+        project.close()
     assert set(found) == {
         "ruff/C400",
         "pyright/reportUnnecessaryIsInstance",
@@ -153,7 +197,8 @@ def test_same_module_logger_is_modeled(app_copy):
     assert not [item for item in unresolved if item["target"].startswith("logger.")]
 
 
-def test_path_overrides_apply_only_to_matching_files(app_copy, capsys):
+def test_path_overrides_apply_only_to_matching_files(app_copy, capsys, focused_cli):
+    focused_cli("FF-R3-009")
     append(
         app_copy,
         "app/features/surveys/routes.py",

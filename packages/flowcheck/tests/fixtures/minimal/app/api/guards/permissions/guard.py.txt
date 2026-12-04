@@ -1,0 +1,17 @@
+from litestar.exceptions import PermissionDeniedException
+from app.api.guards.permissions import repository, tokens
+async def require_permission(connection, handler):
+    permission_guard: PermissionGuard = connection.app.state.permission_guard
+    await permission_guard(connection, handler)
+class PermissionGuard:
+    def __init__(self, secret, sessions):
+        self.secret = secret
+        self.sessions = sessions
+    async def __call__(self, connection, handler):
+        if connection.user is None:
+            raise PermissionDeniedException()
+        async with self.sessions() as session:
+            grant = await repository.get_grant(session, connection.user, connection.path_params['project_id'])
+        if grant is None:
+            raise PermissionDeniedException()
+        connection.state.permission = grant

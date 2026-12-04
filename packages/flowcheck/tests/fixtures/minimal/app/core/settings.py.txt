@@ -1,0 +1,4 @@
+from pydantic_settings import BaseSettings
+class Settings(BaseSettings):
+    permission_signing_secret: str = 'test'
+    auth0_provisioning_client_id: str = 'test'

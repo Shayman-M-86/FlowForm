@@ -26,6 +26,8 @@ dependencies = [
     "flowform-cache",
     "annotated-types>=0.7",
     "cryptography>=50.0.2,<51",
+    "aiobotocore>=2.25",
+    "jinja2>=3.1,<4",
 ]
 
 [dependency-groups]
@@ -34,6 +36,7 @@ dev = [
     "pyrefly>=1.5,<2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-aiobotocore[sesv2]>=3.10.0",
     "types-networkx>=3.4",
     "vulture>=2.16,<3",
 ]
@@ -139,10 +142,13 @@ files = { cross_domain = 8 }
 
 [tool.pytest.ini_options]
 # The application's tests only. FlowCheck's suite (packages/flowcheck/tests)
-# copies and analyses the whole app and takes minutes: run it explicitly, and
-# only when packages/flowcheck changes.
+# uses small source specimens and is run explicitly when the tooling changes.
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "live_source: verifies a selected slice of the current application source",
+    "inferred_types: integration with real Pyrefly inferred types and process lifecycle",
+]
 
 [tool.uv]
 # Keep FlowCheck in the project venv on a plain `uv sync`, so the `flowcheck`

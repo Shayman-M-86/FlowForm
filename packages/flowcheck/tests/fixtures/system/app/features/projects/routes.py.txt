@@ -1,0 +1,19 @@
+from litestar import Router, Request, get, post
+from litestar.di import NamedDependency
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.api.guards.user import require_user
+from app.models.schema.types import PathProjectId
+from app.features.projects import service
+@post('')
+async def create_project(core_session: NamedDependency[AsyncSession]) -> dict:
+    return await service.create(core_session)
+@get('')
+async def list_projects(core_session: NamedDependency[AsyncSession]) -> list:
+    return await service.list_projects(core_session)
+@get('/{project_id:int}')
+async def get_project(project_id: PathProjectId) -> dict:
+    return {}
+@get('/{project_id:int}/my-permissions')
+async def get_my_permissions(project_id: PathProjectId) -> dict:
+    return {}
+router = Router('/projects', route_handlers=[create_project, list_projects, get_project, get_my_permissions], guards=[require_user])

@@ -36,6 +36,8 @@ class Case:
     bad: Variant
     clean: tuple[Variant, ...]
     providers: tuple[str, ...] = ()
+    fixture: str = "module"
+    inferred_types: bool = False
 
 
 def unchanged(root: Path) -> None:
@@ -457,6 +459,7 @@ CASES = [
     """,
         ),
         providers=tuple([]),
+        fixture="application",
     ),
     Case(
         "FF-R3-001",
@@ -476,6 +479,7 @@ CASES = [
     """,
         ),
         providers=tuple([]),
+        fixture="application",
     ),
     Case(
         "FF-R3-002",
@@ -545,6 +549,7 @@ CASES = [
     """,
         ),
         providers=tuple([]),
+        inferred_types=True,
     ),
     Case(
         "FF-R3-004",
@@ -769,6 +774,7 @@ CASES = [
             retention("return value"),
             retention("alias['label'] = 'request processed'"),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R2-004",
@@ -778,12 +784,14 @@ CASES = [
             cached_provider("provide_request_service", False),
             cached_provider("provide_key_cache", True),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R2-005",
         CONTAINER,
         bad=cache_in_constructor,
         clean=(unchanged,),
+        fixture="application",
     ),
     Case(
         "FF-R3-005",
@@ -793,6 +801,7 @@ CASES = [
             validation("return {}"),
             validation("if not project_id:\n    raise ValidationException('invalid input')\nreturn {}"),
         ),
+        fixture="routes",
     ),
     Case(
         "FF-R5-002",
@@ -802,12 +811,14 @@ CASES = [
             grant_lookup("return grant"),
             grant_lookup("return await repository.get_grant(session, grant.user_id, 999, grant.survey_id)"),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R5-004",
         ROUTES,
         bad=unguarded,
         clean=(unchanged, unguarded_without_permission),
+        fixture="application",
     ),
     Case(
         "FF-R5-005",
@@ -817,6 +828,7 @@ CASES = [
             path_parameters("PathProjectId", "PathSurveyId"),
             path_parameters("FromPath[int]", "Annotated[int, PathParameter(gt=0)]"),
         ),
+        fixture="routes",
     ),
     Case(
         "FF-R8-001",
@@ -838,6 +850,7 @@ CASES = [
         SIZE = Box().size()
     """,
         ),
+        fixture="application",
     ),
     Case(
         "FF-R3-006",
@@ -853,6 +866,7 @@ CASES = [
                 "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.features.alpha import service as alpha\n",
             ),
         ),
+        fixture="application",
     ),
     Case(
         # A cycle inside one feature, between modules.
@@ -872,6 +886,7 @@ CASES = [
                 }
             ),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R5-006",
@@ -881,6 +896,7 @@ CASES = [
             write_route(True, "await core_session.commit()"),
             write_route(False, 'await core_session.execute(text("SELECT 1"))'),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R8-002",
@@ -927,6 +943,7 @@ CASES = [
             modules({"app/features/surveys/repository.py": "VALUE = 1\n"}),
             modules({"app/features/surveys/services/export.py": "VALUE = 1\n"}),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R3-008",
@@ -940,6 +957,7 @@ CASES = [
                 }
             ),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R3-009",
@@ -975,6 +993,7 @@ CASES = [
             from app.features.health import routes as health_routes
     """,
         ),
+        fixture="application",
     ),
     Case(
         # Declared: models never import integrations.
@@ -982,6 +1001,7 @@ CASES = [
         "app/models/probe.py",
         bad=modules({"app/models/probe.py": "from app.integrations import key_cache\n"}),
         clean=(modules({"app/models/probe.py": "from app.models.schema import types\n"}),),
+        fixture="application",
     ),
     Case(
         "FF-R3-011",
@@ -999,6 +1019,7 @@ CASES = [
             from app.features.surveys.schemas import SurveyRead
     """,
         ),
+        fixture="application",
     ),
     Case(
         "FF-R1-002",
@@ -1062,6 +1083,7 @@ CASES = [
             # Subclassed, keyed, constructed into a variable of that name, registered.
             feature_service,
         ),
+        fixture="application",
     ),
     Case(
         "FF-R4-002",
@@ -1363,6 +1385,7 @@ CASES = [
                 "    elif isinstance(error, NotFoundError):\n        status = HTTP_404_NOT_FOUND\n" + CLASSIFY,
             ),
         ),
+        fixture="failure",
     ),
     Case(
         "FF-R5-008",
@@ -1377,6 +1400,7 @@ CASES = [
                 '        logger.debug("%s: %s", where, status)\n        return\n',
             ),
         ),
+        fixture="failure",
     ),
     Case(
         "FF-R8-006",
@@ -1394,6 +1418,7 @@ CASES = [
                 "    if isinstance(error, HTTPException) and error.status_code == 418:\n        return\n    if isinstance(error, HTTPException):\n",
             ),
         ),
+        fixture="failure",
     ),
     Case(
         "FF-R6-004",
@@ -1468,6 +1493,7 @@ CASES = [
             # Deep but not branching much: over in indirection only (FF-C-007).
             chained_route(5, decisions=True),
         ),
+        fixture="routes",
     ),
     Case(
         "FF-C-007",
@@ -1480,6 +1506,7 @@ CASES = [
             # Over in many: reported once, as a hotspot (FF-C-006).
             chained_route(10, decisions=True),
         ),
+        fixture="routes",
     ),
     Case(
         "FF-C-008",
@@ -1633,6 +1660,7 @@ CASES = [
             # A new file where the architecture declares a role.
             classified,
         ),
+        fixture="application",
     ),
     Case(
         "FF-R2-007",
@@ -1701,6 +1729,7 @@ CASES = [
         SERVICE,
         bad=with_future("annotations"),
         clean=(unchanged, with_future("generator_stop")),
+        fixture="application",
     ),
     Case(
         "FF-M-101",
@@ -1837,6 +1866,7 @@ CASES = [
         ROUTES,
         bad=summary_route,
         clean=(unchanged, edit(SERVICE, "async def get_survey(", "def probe_helper():\n    return None\n\n\nasync def get_survey(")),
+        fixture="routes",
     ),
     Case(
         "FF-R3-014",
@@ -1844,6 +1874,7 @@ CASES = [
         # The contract declares the database ping; the handler stops doing it.
         bad=edit(HEALTH, "    await check_databases(core_session, response_session)\n", ""),
         clean=(unchanged, edit(HEALTH, '"""Check connectivity to both databases."""', '"""Check that both databases answer."""')),
+        fixture="application",
     ),
     Case(
         "FF-R3-015",
@@ -1853,6 +1884,7 @@ CASES = [
             unchanged,
             edit(SERVICE, "SurveyRead(id=survey_id, project_id=project_id)", "SurveyRead(id=SurveyId(int(survey_id)), project_id=project_id)"),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R3-016",
@@ -1870,6 +1902,7 @@ CASES = [
         # Nothing authorizes the request any more.
         bad=edit(ROUTES, "    guards=[require_permission],\n", ""),
         clean=(unchanged, edit(ROUTES, 'tags=["Surveys"]', 'tags=["Surveys", "Projects"]')),
+        fixture="application",
     ),
     Case(
         "FF-R5-010",
@@ -1879,6 +1912,7 @@ CASES = [
             unchanged,
             renamed([(SCHEMAS, "    project_id: Annotated[ProjectId, Gt(0)]", '    project_id: Annotated[ProjectId, Gt(0)]\n    title: str = ""')]),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R5-011",
@@ -1886,6 +1920,7 @@ CASES = [
         # The declared establisher of `authorized` no longer exists.
         bad=renamed([(GUARD_MODULE, "def require_permission(", "def require_access("), (ROUTES, "require_permission", "require_access")]),
         clean=(unchanged, renamed([(SERVICE, "def get_survey(", "def fetch_survey("), (ROUTES, "service.get_survey(", "service.fetch_survey(")])),
+        fixture="application",
     ),
     Case(
         "FF-R2-008",
@@ -1897,6 +1932,7 @@ CASES = [
             # The transaction opened by the caller covers the service's write.
             transaction_route(service_begins=False, route_begins=True),
         ),
+        fixture="application",
     ),
     Case(
         "FF-R3-017",
@@ -1913,6 +1949,7 @@ CASES = [
             # The same read, through the feature's service.
             read_through_service,
         ),
+        fixture="routes",
     ),
     Case(
         "FF-N-001",

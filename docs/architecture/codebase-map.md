@@ -26,7 +26,7 @@ app/
 ├── database/        engine/session config, migrations
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
 ├── integrations/    external provider clients, observability (logs + traces)
-├── capabilities/    reusable non-HTTP functionality (empty)
+├── capabilities/    reusable functionality independent of HTTP; email/ ships api.py and worker.py adapters
 ├── repositories/    shared queries (empty)
 └── workers/         background workflows (empty)
 ```

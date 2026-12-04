@@ -1,6 +1,5 @@
 """Value provenance: origins, guards and forward slices (flows.py)."""
 
-from pathlib import Path
 from textwrap import dedent
 
 import pytest
@@ -12,8 +11,7 @@ from flowcheck.cli import report  # noqa: E402
 from flowcheck.engine import Context  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
-from test_flowcheck import REPOSITORY  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from support import build_app, frozen_repository, install_frozen  # noqa: E402
 
 MODULE = "app.features.surveys.probes"
 PROBES = """
@@ -66,9 +64,11 @@ def build(n, ignored):
 """
 
 
-@pytest.fixture
-def flows(app_copy):
+@pytest.fixture(scope="module")
+def flows(tmp_path_factory):
+    app_copy = build_app(tmp_path_factory.mktemp("flows"))
     (app_copy / "app/features/surveys/probes.py").write_text(dedent(PROBES))
+    install_frozen(app_copy)
     project = Project(app_copy)
     yield Flows(project)
     project.close()
@@ -148,17 +148,17 @@ def test_application_error_status_comes_from_the_category_table(flows):
 
 
 def test_flow_command_explains_a_line():
-    result, code = report(REPOSITORY, "flow", "HEAD", [], location="app/api/errors.py:110")
+    result, code = report(frozen_repository(), "flow", "HEAD", [], location="app/api/errors.py:110")
     assert code == 0
     [condition] = [item for item in result["points"] if item["kind"] == "guard"]
     assert "app.api.errors.RESPONSES (app/api/errors.py:55)" in condition["origins"]
     assert any("logger.warning" in text for text in condition["affects"])
     with pytest.raises(ValueError, match="FILE:LINE"):
-        report(REPOSITORY, "flow", "HEAD", [], location="app/api/errors.py")
+        report(frozen_repository(), "flow", "HEAD", [], location="app/api/errors.py")
 
 
 def test_ctx_graph_exposes_flows():
-    project = Project(Path(REPOSITORY))
+    project = Project(frozen_repository())
     try:
         assert Context(project).graph.flows.graph.number_of_nodes() > 0
     finally:

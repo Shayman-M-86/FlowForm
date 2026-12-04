@@ -10,6 +10,9 @@ import re
 # Python and Pydantic value types --------------------------------------------
 
 MODELS = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
+# Library symbols named like classes that are not classes. Code metrics treat
+# a capitalised library name as a class without inferring into the library.
+LIBRARY_NOT_CLASSES = frozenset({"pydantic.Field", "litestar.types.ASGIApp"})
 # Models, errors and enums are data, never shared dependencies.
 VALUE_TYPES = MODELS | {
     "builtins.BaseException",

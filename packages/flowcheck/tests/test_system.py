@@ -6,14 +6,14 @@ pytest.importorskip("flowcheck")
 
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.system import System, load, route_key  # noqa: E402
-from test_flowcheck import REPOSITORY  # noqa: E402
+from support import system_repository  # noqa: E402
 
 SURVEY = "GET /projects/{project_id}/surveys/{survey_id}"
 
 
 @pytest.fixture(scope="module")
 def model():
-    project = Project(REPOSITORY)
+    project = Project(system_repository())
     yield System(project)
     project.close()
 

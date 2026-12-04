@@ -1,0 +1,18 @@
+from sqlalchemy import Table, Column, Integer
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from app.models.orm.base import CoreBase
+from app.models.schema.types import ProjectId, UserId
+project_role_permissions = Table('project_role_permissions', CoreBase.metadata, Column('role_id', Integer), Column('permission_id', Integer))
+class Project(CoreBase):
+    __tablename__ = 'projects'
+    id: Mapped[ProjectId] = mapped_column(primary_key=True)
+class ProjectMembership(CoreBase):
+    __tablename__ = 'project_memberships'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[ProjectId]
+    user_id: Mapped[UserId]
+    status: Mapped[str]
+class ProjectRole(CoreBase):
+    __tablename__ = 'project_roles'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    permissions: Mapped[list] = relationship('Permission', secondary=project_role_permissions)

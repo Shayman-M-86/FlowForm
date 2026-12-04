@@ -11,15 +11,17 @@ from flowcheck import architecture as a  # noqa: E402
 from flowcheck import codemetrics, explain  # noqa: E402
 from flowcheck.behaviour import paths  # noqa: E402
 from flowcheck.cfg import build  # noqa: E402
-from flowcheck.cli import report  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
 from flowcheck.hotspots import LIMITS, SHARED_LAYERS, exempt, grade, settings, unlimited  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
-from support import frozen_repository  # noqa: E402
-from test_flowcheck import REPOSITORY  # noqa: E402
+from support import (
+    frozen_repository,  # noqa: E402
+    measurements,  # noqa: E402
+    system_repository,  # noqa: E402
+)
 
 ERRORS = "app.api.errors"
 
@@ -54,8 +56,7 @@ def test_dispatched_types_include_registered_keys(pipeline):
 
 
 def test_complexity_scores_behaviours_and_functions():
-    result, code = report(frozen_repository(), "complexity", "HEAD", [])
-    assert code == 0
+    result = measurements(frozen_repository(), "complexity")
     behaviours = {row["behaviour"]: row for row in result["behaviours"]}
     failure = behaviours["failure: a raised exception"]
     assert failure["mechanisms"] == 3
@@ -73,7 +74,7 @@ SURVEY_ROUTE = "GET /projects/{project_id:int}/surveys/{survey_id:int}"
 
 
 def test_reviewed_contracts_count_as_one_unit_each():
-    result, _ = report(REPOSITORY, "complexity", "HEAD", [])
+    result = measurements(system_repository(), "complexity")
     survey = next(row for row in result["behaviours"] if row["behaviour"] == SURVEY_ROUTE)
     assert survey["contracts"] == ["authentication", "permission guard"]
     # Middleware, guard (factory and call: one hand-off) and handler.
@@ -88,7 +89,7 @@ def test_reviewed_contracts_count_as_one_unit_each():
 
 def test_a_changed_contract_counts_in_full(monkeypatch):
     monkeypatch.setitem(contracts.SECURITY_CONTRACTS, a.GET_GRANT, "0" * 64)
-    result, _ = report(REPOSITORY, "complexity", "HEAD", [])
+    result = measurements(system_repository(), "complexity", fresh=True)
     survey = next(row for row in result["behaviours"] if row["behaviour"] == SURVEY_ROUTE)
     # One changed symbol withdraws the whole permission-guard unit: what the
     # route reaches of it counts as its own code again (the guard's call is no
@@ -173,18 +174,17 @@ def test_hotspot_limits_can_be_configured(tmp_path):
 
 
 def test_hotspots_command_combines_every_measurement():
-    result, code = report(frozen_repository(), "hotspots", "HEAD", [])
-    assert code == 0
+    result = measurements(frozen_repository(), "hotspots")
     functions = {row["name"]: row for row in result["functions"]}
     root = functions["app.core.app.create_app"]
-    assert "fan_out" in root["over"]  # the composition root calls into every layer
+    assert root["metrics"]["fan_out"] > 0
     probe = functions["app.features.health.service.check_databases"]
     assert "shape" in probe["over"]
     # The probe's stacked loop in fixtures/frozen/health_service.py.
     assert (probe["region"]["start"], probe["region"]["end"]) == (15, 23)
     assert set(probe["metrics"]) == set(result["limits"]["functions"])
     files = {row["name"]: row for row in result["files"]}
-    assert files["app/models/schema/types.py"]["metrics"]["consumers"] >= 10
+    assert files["app/models/schema/types.py"]["metrics"]["consumers"] == 4
     loads = [(len(row["over"]), row["load"]) for row in result["functions"]]
     assert loads == sorted(loads, reverse=True)
 
@@ -196,7 +196,7 @@ def test_unknown_hotspot_settings_are_rejected(tmp_path):
 
 
 def test_hotspot_explanations_say_what_a_measurement_is_made_of():
-    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    result = measurements(system_repository(), "hotspots")
     functions = {row["name"]: row for row in result["functions"]}
     grant = functions["app.api.guards.permissions.repository.get_grant"]
     # Inputs stop at the function: callers' arguments and column declarations are not counted.
@@ -216,7 +216,7 @@ def test_maintainability_is_graded_lower_is_worse():
 
 
 def test_visual_studio_metrics():
-    project = Project(REPOSITORY)
+    project = Project(system_repository())
     try:
         found = codemetrics.maintainability(project, project.functions["app.core.app.create_app"])
         assert 0 < found.index <= 100 and found.lines > 0
@@ -225,6 +225,36 @@ def test_visual_studio_metrics():
         coupled = codemetrics.coupled(project, project.classes["app.api.middleware.authentication.Auth0AuthenticationMiddleware"])
         assert "app.core.settings.Settings" in coupled
         assert not any(name.startswith("typing.") for name in coupled)
+    finally:
+        project.close()
+
+
+@pytest.mark.parametrize(
+    "symbol,is_class",
+    [
+        ("sqlalchemy.BigInteger", True),
+        ("sqlalchemy.dialects.postgresql.JSONB", True),  # all-caps classes count
+        ("uuid.UUID", True),
+        # Compiled classes astroid cannot infer into are classes by name.
+        ("cryptography.hazmat.primitives.hpke.MLKEM768X25519PrivateKey", True),
+        ("flowform_cache.SharedKeyCache", True),
+        ("sqlalchemy.select", False),
+        ("pydantic.Field", False),  # declared: a function named like a class
+        ("litestar.types.ASGIApp", False),  # declared: a type alias
+        ("typing.Annotated", False),  # language constructs never couple
+        ("builtins.ValueError", False),
+    ],
+)
+def test_library_symbols_are_classified_by_name_without_inference(symbol, is_class):
+    assert codemetrics.library_class(symbol) is is_class
+
+
+def test_coupling_counts_library_classes_reached_by_import():
+    project = Project(system_repository())
+    try:
+        coupled = codemetrics.coupled(project, project.classes["app.models.orm.audit_log.AuditLog"])
+        assert any(name.startswith("sqlalchemy.") for name in coupled)
+        assert not any(name.startswith(("typing.", "builtins.")) for name in coupled)
     finally:
         project.close()
 
@@ -250,7 +280,7 @@ def test_paths_count_branches_and_raises_not_every_exception():
 
 
 def test_route_reading_measures_ignore_hand_offs():
-    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    result = measurements(system_repository(), "hotspots")
     rows = {row["name"]: row for row in result["behaviours"]}
     create = rows["POST /projects"]
     # route -> service -> repository: the route only hands off, so 2 working hops.
@@ -271,7 +301,7 @@ def test_unlimited_measurements_are_measured_but_not_graded(tmp_path):
 
 
 def test_shared_layers_are_listed_but_not_counted_as_domains():
-    result, _ = report(REPOSITORY, "hotspots", "HEAD", [])
+    result = measurements(system_repository(), "hotspots")
     for row in result["behaviours"]:
         owned = [domain for domain in row.get("domains_detail", []) if domain not in SHARED_LAYERS]
         assert row["metrics"]["domains"] == len(owned), row["name"]

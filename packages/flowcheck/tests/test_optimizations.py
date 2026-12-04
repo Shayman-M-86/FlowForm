@@ -13,6 +13,7 @@ from flowcheck.failure_model import universe  # noqa: E402
 from flowcheck.graphs import Graphs  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
+from test_flowcheck import git_app as git_app
 
 
 @pytest.fixture
@@ -101,7 +102,8 @@ def test_fact_reuse_is_per_snapshot_and_shared_with_reports(app_copy, monkeypatc
         project.close()
 
 
-def test_providers_start_before_project_construction(app_copy, monkeypatch):
+def test_providers_start_before_project_construction(app_copy, monkeypatch, focused_cli):
+    focused_cli()
     started = Event()
     original = cli.Project
 
@@ -119,7 +121,9 @@ def test_providers_start_before_project_construction(app_copy, monkeypatch):
     cli.report(app_copy, "check", "HEAD", ["ruff"])
 
 
-def test_identical_diff_reuses_analysis_but_changed_config_does_not(app_copy, monkeypatch):
+def test_identical_diff_reuses_analysis_but_changed_config_does_not(git_app, monkeypatch, focused_cli):
+    focused_cli()
+    app_copy = git_app
     roots = []
 
     def provider(root):

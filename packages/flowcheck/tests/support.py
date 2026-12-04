@@ -1,8 +1,9 @@
 """Scenario builders shared by the rule case catalogue and the test modules.
 
-Each builder edits a copy of the real application in place.
+Builders edit a small, test-owned application. Git is opt-in at the test boundary.
 """
 
+import ast
 import atexit
 import shutil
 import tempfile
@@ -10,7 +11,157 @@ from functools import cache
 from pathlib import Path
 from textwrap import dedent, indent
 
+import pytest
+from flowcheck import behaviour, hotspots
+from flowcheck.project import Project
+from flowcheck.rules import analyse
+
 REPOSITORY = Path(__file__).resolve().parents[3]
+MINIMAL = Path(__file__).parent / "fixtures" / "minimal"
+
+
+@cache
+def template_sources(directory: Path) -> dict[str, str]:
+    # Source templates are data, never imported or linted as another app package.
+    return {path.relative_to(directory).as_posix().removesuffix(".txt"): path.read_text() for path in directory.rglob("*.py.txt")}
+
+
+def write_sources(root: Path, sources: dict[str, str]) -> Path:
+    for name, text in sources.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    (root / "app").mkdir(exist_ok=True)
+    (root / "app/__init__.py").touch(exist_ok=True)
+    return root
+
+
+def build_app(root: Path, files: tuple[str, ...] = ()) -> Path:
+    sources = template_sources(MINIMAL)
+    write_sources(root, {name: sources[name] for name in files} if files else sources)
+    if not files:
+        for name in ("capabilities", "workers"):
+            (root / f"app/{name}").mkdir(exist_ok=True)
+    return root
+
+
+def source_slice(root: Path, source: Path, paths, extra_sources=()) -> Path:
+    """Copy requested modules and their local imports, using source only."""
+    available = None if (source / "app/__init__.py").is_file() else template_sources(source)
+    pending = list(paths)
+    copied = {}
+
+    def imports(text):
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                names = [item.name for item in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module or "", *(f"{node.module}.{item.name}" for item in node.names)]
+            else:
+                continue
+            for name in names:
+                if name == "app" or name.startswith("app."):
+                    path = name.replace(".", "/")
+                    for candidate in (f"{path}.py", f"{path}/__init__.py"):
+                        exists = (source / candidate).is_file() if available is None else candidate in available
+                        if exists:
+                            pending.append(candidate)
+
+    for text in extra_sources:
+        imports(text)
+    while pending:
+        name = pending.pop()
+        if name in copied:
+            continue
+        text = (source / name).read_text() if available is None else available[name]
+        copied[name] = text
+        imports(text)
+    return write_sources(root, copied)
+
+
+def build_module(root: Path, target: str, sources=()) -> Path:
+    """Snippet rules need only their module and imports; no application factory."""
+    paths = [target] if target in template_sources(MINIMAL) else []
+    source_slice(root, MINIMAL, paths, sources)
+    (root / target).parent.mkdir(parents=True, exist_ok=True)
+    (root / "app/__init__.py").touch(exist_ok=True)
+    return root
+
+
+@pytest.fixture
+def app_copy(tmp_path):
+    """A mounted survey route, its DTO and path types; no security internals."""
+    return build_routes(tmp_path)
+
+
+def build_routes(tmp_path):
+    build_app(
+        tmp_path,
+        (
+            "app/features/surveys/routes.py",
+            "app/features/surveys/schemas.py",
+            "app/features/surveys/service.py",
+            "app/models/schema/types.py",
+            "app/core/errors.py",
+            "app/features/health/errors.py",
+        ),
+    )
+    (tmp_path / "app/core/app.py").write_text(
+        "from litestar import Litestar\n"
+        "from app.features.surveys.routes import router\n"
+        "def create_app():\n    return Litestar(route_handlers=[router])\n"
+    )
+    (tmp_path / "app/api").mkdir(exist_ok=True)
+    for name in ("capabilities", "workers"):
+        (tmp_path / f"app/{name}").mkdir(exist_ok=True)
+    return tmp_path
+
+
+def build_scenario(root, fixture, target="", sources=()):
+    if fixture == "module":
+        return build_module(root, target, sources)
+    if fixture == "routes":
+        return build_routes(root)
+    if fixture == "application":
+        return build_app(root)
+    if fixture != "failure":
+        raise ValueError(f"Unknown scenario fixture: {fixture}")
+    build_app(
+        root,
+        (
+            "app/core/factory_functions.py",
+            "app/core/settings.py",
+            "app/core/errors.py",
+            "app/api/errors.py",
+            "app/features/health/service.py",
+        ),
+    )
+    (root / "app/core/app.py").write_text(
+        "from litestar import Litestar\n"
+        "from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin\n"
+        "from app.api.errors import EXCEPTION_HANDLERS\n"
+        "from app.core.settings import Settings\n"
+        "from app.core.factory_functions import logging_config\n"
+        "def create_app():\n"
+        "    core_db = response_db = None\n"
+        "    telemetry_plugins = []\n"
+        "    return Litestar(\n"
+        "        exception_handlers=EXCEPTION_HANDLERS,\n"
+        "        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), *telemetry_plugins],\n"
+        "        logging_config=logging_config(Settings()),\n"
+        "    )\n"
+    )
+    return root
+
+
+def check_rules(root: Path, *rule_ids: str):
+    """Use the real engine, with only the requested rules and their interactions."""
+    project = Project(root)
+    try:
+        return analyse(project, frozenset(rule_ids))
+    finally:
+        project.close()
+
 
 SERVICE = "app/features/surveys/service.py"
 ROUTES = "app/features/surveys/routes.py"
@@ -173,24 +324,72 @@ def install_frozen(root: Path) -> None:
     replace(
         root,
         composition,
+        "from app.core.settings import Settings\n",
+        "from app.api.errors import problem_details_plugin\nfrom app.core.settings import Settings\n",
+    )
+    # The logging configuration is built in the composition root's factory functions.
+    factories = "app/core/factory_functions.py"
+    replace(
+        root,
+        factories,
         '        # The exception handlers log failures themselves (see app/api/errors.py).\n        log_exceptions="never",\n',
         '        log_exceptions="always",\n        exception_logging_handler=log_exception,\n',
     )
     replace(
         root,
-        composition,
+        factories,
         "from app.core.settings import Settings\n",
-        "from app.api.errors import log_exception, problem_details_plugin\nfrom app.core.settings import Settings\n",
+        "from app.api.errors import log_exception\nfrom app.core.settings import Settings\n",
     )
 
 
 @cache
 def frozen_repository() -> Path:
-    """A copy of the repository's application and configuration with the
-    frozen parts installed, built once per test run."""
+    """Test-owned composition with the frozen failure scenario, built once."""
     root = Path(tempfile.mkdtemp(prefix="flowcheck-frozen-"))
     atexit.register(shutil.rmtree, root, ignore_errors=True)
-    shutil.copytree(REPOSITORY / "app", root / "app", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(REPOSITORY / "pyproject.toml", root / "pyproject.toml")
+    build_app(root)
     install_frozen(root)
+    (root / "pyproject.toml").write_text("[tool.flowcheck.hotspots.functions]\ninputs = 4\n")
     return root
+
+
+@cache
+def system_repository() -> Path:
+    """Small relational/route specimen; copied once, never the live checkout."""
+    root = Path(tempfile.mkdtemp(prefix="flowcheck-system-"))
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    build_app(root)
+    write_sources(root, template_sources(Path(__file__).parent / "fixtures/system"))
+    (root / "pyproject.toml").write_text("[tool.flowcheck.hotspots.functions]\ninputs = 4\n")
+    (root / "tests").mkdir()
+    (root / "tests/test_permission_repository.py").write_text(
+        "from app.api.guards.permissions.repository import get_grant\n"
+        "async def test_permission_lookup(session, user_id, project_id):\n"
+        "    await get_grant(session, user_id, project_id)\n"
+    )
+    return root
+
+
+@cache
+def measured_project(root):
+    project = Project(root)
+    try:
+        findings = analyse(project, {"FF-C-001", "FF-R6-002"})
+        return project, findings
+    finally:
+        project.close()
+
+
+def measurements(root, command, *, fresh=False):
+    """Assert measurements on one immutable specimen, not a CLI rerun per assertion."""
+    project, findings = measured_project.__wrapped__(root) if fresh else measured_project(root)
+    if command == "complexity":
+        result = behaviour.measure(project, findings)
+        for key in ("behaviours", "functions"):
+            result[key].sort(key=lambda row: -row["score"])
+    elif command == "hotspots":
+        result = hotspots.report(project, findings)
+    else:
+        raise ValueError(command)
+    return result

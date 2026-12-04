@@ -8,8 +8,7 @@ pytest.importorskip("flowcheck")
 
 from flowcheck.contribution import classify  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
-from support import SERVICE, append  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from support import SERVICE, append, build_module  # noqa: E402
 
 PROBES = """
 class Box:
@@ -53,10 +52,15 @@ CALLBACKS = [decides]
 """
 
 
-@pytest.fixture
-def found(app_copy):
+@pytest.fixture(scope="module")
+def found(tmp_path_factory):
+    app_copy = build_module(tmp_path_factory.mktemp("contribution"), SERVICE)
     append(app_copy, SERVICE, dedent(PROBES))
-    contributions = classify(Project(app_copy))
+    project = Project(app_copy)
+    try:
+        contributions = classify(project)
+    finally:
+        project.close()
     prefix = "app.features.surveys.service."
     return {name.removeprefix(prefix): item for name, item in contributions.items() if name.startswith(prefix)}
 

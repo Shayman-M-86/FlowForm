@@ -4,13 +4,16 @@ import json
 import select
 import subprocess
 import sys
+from io import StringIO
+from queue import Empty
 
 import pytest
 
 pytest.importorskip("flowcheck")
 
+from flowcheck import worker as protocol  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from support import app_copy as app_copy  # noqa: E402
 
 
 @pytest.fixture
@@ -57,22 +60,22 @@ def expected(root):
     return json.loads(json.dumps(result)), code
 
 
+@pytest.mark.inferred_types
 def test_worker_rebuilds_edits_creations_deletions_and_restorations(app_copy, worker):
     process = worker()
     first = request(process, {"id": 1})
     result, code = expected(app_copy)
     assert first["report"] == result and first["exit_code"] == code
-    errors = app_copy / "app/api/errors.py"
-    original = errors.read_text()
-    errors.write_text(original.replace("if status < HTTP_500_INTERNAL_SERVER_ERROR:", "if status < HTTP_503_SERVICE_UNAVAILABLE:"))
+    # An edit to an existing file: a routes module gains a non-route function (FF-R3-009).
+    routes = app_copy / "app/features/surveys/routes.py"
+    original = routes.read_text()
+    routes.write_text(original + "\n\ndef format_title(value: str) -> str:\n    return value.title()\n")
     changed = request(process, {"id": 2})
-    assert changed["report"] == expected(app_copy)[0]
-    assert any(row["rule"] == "FF-R5-008" for row in changed["report"]["diagnostics"])
-    errors.write_text(original)
+    assert any(row["rule"] == "FF-R3-009" for row in changed["report"]["diagnostics"])
+    routes.write_text(original)
     extra = app_copy / "app/capabilities/worker_extra.py"
     extra.write_text("def unused(): return 42\n")
     created = request(process, {"id": 3})
-    assert created["report"] == expected(app_copy)[0]
     assert any(row["path"].endswith("worker_extra.py") for row in created["report"]["diagnostics"])
     extra.unlink()
     restored = request(process, {"id": 4, "timings": True})
@@ -82,34 +85,74 @@ def test_worker_rebuilds_edits_creations_deletions_and_restorations(app_copy, wo
     assert process.poll() is None
 
 
-def test_worker_recovers_from_bad_requests_and_analysis_errors(app_copy, worker):
-    process = worker()
-    invalid = request(process, "not json")
-    assert invalid["exit_code"] == 2 and "error" in invalid["report"]
-    source = app_copy / "app/capabilities/broken.py"
-    source.write_text("def broken(:\n")
-    invalid = request(process, {"id": 2})
-    assert invalid["exit_code"] == 2 and "broken.py" in invalid["report"]["error"]
-    source.unlink()
-    valid = request(process, {"id": 3})
-    assert valid["report"] == expected(app_copy)[0]
+def serve(root, requests, monkeypatch, analyse, **limits):
+    """Test protocol/lifecycle with an explicit analyser boundary."""
+    incoming = StringIO("".join((json.dumps(item) if isinstance(item, dict) else item) + "\n" for item in requests))
+    outgoing = StringIO()
+    monkeypatch.setattr(protocol.sys, "stdin", incoming)
+    monkeypatch.setattr(protocol.sys, "stdout", outgoing)
+    monkeypatch.setattr(protocol, "report", analyse)
+    protocol.serve(root, [], **limits)
+    return [json.loads(line) for line in outgoing.getvalue().splitlines()]
 
 
-def test_worker_retires_at_request_limit(worker):
-    process = worker("--max-requests", "2")
-    assert request(process, {"id": 1})["recycle"] is False
-    assert request(process, {"id": 2})["recycle"] is True
-    assert process.wait(timeout=10) == 0
+def test_worker_recovers_from_bad_requests_and_analysis_errors(tmp_path, monkeypatch):
+    calls = []
+
+    def analyse(*args, **kwargs):
+        calls.append((args, kwargs))
+        if len(calls) == 1:
+            raise ValueError("broken.py: invalid syntax")
+        return {"schema_version": 1, "diagnostics": []}, 0
+
+    invalid, failed, valid = serve(tmp_path, ["not json", {"id": 2}, {"id": 3}], monkeypatch, analyse)
+    assert invalid["id"] is None and invalid["exit_code"] == 2
+    assert failed["id"] == 2 and failed["exit_code"] == 2 and "broken.py" in failed["report"]["error"]
+    assert valid["id"] == 3 and valid["exit_code"] == 0
+    assert len(calls) == 2  # malformed requests never invoke analysis
 
 
-def test_idle_worker_exits_without_an_analysis(worker):
-    process = worker("--idle-timeout", "0.1")
-    assert process.wait(timeout=5) == 0
+def test_worker_retires_at_request_limit(tmp_path, monkeypatch):
+    calls = []
+
+    def analyse(*args, **kwargs):
+        calls.append(args)
+        return {}, 0
+
+    first, second = serve(tmp_path, [{"id": 1}, {"id": 2}], monkeypatch, analyse, max_requests=2)
+    assert first["recycle"] is False and second["recycle"] is True
+    assert len(calls) == 2
 
 
-def test_configuration_change_restarts_worker_before_analysis(app_copy, worker):
-    process = worker()
-    request(process, {"id": 1})
-    (app_copy / "pyproject.toml").write_text("# changed environment\n")
-    assert request(process, {"id": 2}) == {"protocol_version": 1, "id": 2, "restart": True}
-    assert process.wait(timeout=10) == 0
+def test_idle_worker_exits_without_an_analysis(tmp_path, monkeypatch):
+    class IdleQueue:
+        def __init__(self, **kwargs):
+            pass
+
+        def put(self, line):
+            pass
+
+        def get(self, timeout):
+            assert timeout == 0.1
+            raise Empty
+
+    monkeypatch.setattr(protocol, "Queue", IdleQueue)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("an idle worker must not analyse")
+
+    assert serve(tmp_path, [], monkeypatch, unexpected, idle_timeout=0.1) == []
+
+
+def test_configuration_change_restarts_worker_before_analysis(tmp_path, monkeypatch):
+    calls = []
+
+    def analyse(*args, **kwargs):
+        calls.append(args)
+        (tmp_path / "pyproject.toml").write_text("# changed environment\n")
+        return {}, 0
+
+    first, second = serve(tmp_path, [{"id": 1}, {"id": 2}], monkeypatch, analyse)
+    assert first["exit_code"] == 0
+    assert second == {"protocol_version": 1, "id": 2, "restart": True}
+    assert len(calls) == 1

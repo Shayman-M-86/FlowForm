@@ -11,18 +11,19 @@ pytest.importorskip("flowcheck")
 from flowcheck import git  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
-from flowcheck.rules import analyse  # noqa: E402
 from litestar import Litestar, get  # noqa: E402
 from litestar.params import PathParameter  # noqa: E402
+from support import app_copy as app_copy  # noqa: E402
+from support import check_rules  # noqa: E402
 from support import path_route as route  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from test_flowcheck import git_app as git_app  # noqa: E402
 
 ROUTES = "app/features/surveys/routes.py"
 RULE = "FF-R5-005"
 
 
 def findings(root):
-    return [item for item in analyse(Project(root)) if item.rule == RULE]
+    return [item for item in check_rules(root, RULE) if item.rule == RULE]
 
 
 def test_actual_assignment_alias_and_mounted_router_prefix(app_copy):
@@ -152,7 +153,9 @@ def test_alias_cycle_does_not_claim_valid_metadata(app_copy):
     assert len(findings(app_copy)) == 1
 
 
-def test_git_alias_changes_affect_unchanged_routes_and_resolve_findings(app_copy):
+def test_git_alias_changes_affect_unchanged_routes_and_resolve_findings(git_app, focused_cli):
+    focused_cli("FF-R5-005")
+    app_copy = git_app
     file = app_copy / "app/api/path_types.py"
     good = "from typing import Annotated\nfrom litestar.params import PathParameter\nfrom app.models.schema.types import DatabaseId\nPathId = Annotated[DatabaseId, PathParameter(gt=0)]\n"
     file.write_text(good)
@@ -191,7 +194,8 @@ def test_git_alias_changes_affect_unchanged_routes_and_resolve_findings(app_copy
     assert not [d for d in result["diagnostics"]["introduced"] if d["rule"] == RULE]
 
 
-def test_rule_is_available_to_project_policy(app_copy):
+def test_rule_is_available_to_project_policy(app_copy, focused_cli):
+    focused_cli("FF-R5-005")
     route(app_copy, "int", "int")
     (app_copy / "pyproject.toml").write_text('[tool.flowcheck]\nignore = ["FF-R5-005"]\n')
     result, _ = report(app_copy, "check", "HEAD", [])

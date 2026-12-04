@@ -161,8 +161,23 @@ def diagnostic(item: Suppression, rule, message=None, suggestion=None):
     )
 
 
-def apply(project, findings: list[Diagnostic], policy: Policy, selected: list[str]) -> tuple[list[Diagnostic], list[Diagnostic]]:
-    """Split findings into those reported and those suppressed inline."""
+def could_match(rule: str, active: tuple[str, ...], ran: frozenset[str] | None) -> bool:
+    """Whether a suppression of ``rule`` would have met its finding: a
+    suppression is only stale when its provider or rule actually ran."""
+    if registry.rules()[rule].kind == "provider":
+        return rule.startswith(active)
+    return ran is None or rule in ran
+
+
+def apply(
+    project,
+    findings: list[Diagnostic],
+    policy: Policy,
+    selected: list[str],
+    ran: frozenset[str] | None = None,
+) -> tuple[list[Diagnostic], list[Diagnostic]]:
+    """Split findings into those reported and those suppressed inline.
+    ``ran``: the flowcheck rules analysed, when not all of them were."""
     findings = [replace(f, severity="warning") if policy.downgrades(f) else f for f in findings if not policy.ignores(f)]
     # A provider suppression is only stale when that provider actually ran.
     active = tuple(f"{name}/" for name in selected)
@@ -197,9 +212,7 @@ def apply(project, findings: list[Diagnostic], policy: Policy, selected: list[st
             suppressed.append(finding)
     for items in by_site.values():
         for item in items:
-            stale = [
-                rule for rule in item.rules if (item, rule) not in used and (registry.rules()[rule].kind != "provider" or rule.startswith(active))
-            ]
+            stale = [rule for rule in item.rules if (item, rule) not in used and could_match(rule, active, ran)]
             if stale:
                 notes.append(
                     diagnostic(

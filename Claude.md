@@ -95,6 +95,8 @@ A capability may be a simple function, a collection of functions, or an instanti
 
 Capabilities may use repositories, integrations, and other capabilities but remain independent of API and worker execution mechanisms.
 
+A capability's core stays framework-independent. When consumers need wiring, the capability ships one thin adapter per consumer beside its core: `api.py` (Litestar lifespan and dependencies) and `worker.py`. Each adapter imports only its own mechanism, and each consumer imports only its adapter (see `app/capabilities/email/`).
+
 Functionality is extracted into a capability when genuine reuse or architectural independence justifies it.
 Locations: app/models/, app/core/errors.py, and feature-local schemas and errors.
 Shared models represent reusable data structures rather than endpoint-specific API contracts.

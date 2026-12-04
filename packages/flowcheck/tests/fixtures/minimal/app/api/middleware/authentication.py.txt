@@ -1,0 +1,17 @@
+from litestar.middleware.authentication import AbstractAuthenticationMiddleware, AuthenticationResult
+from litestar.exceptions import NotAuthorizedException
+from app.core.settings import Settings
+from app.integrations.auth0.auth0 import create_auth0_client
+MACHINE_GRANT = 'client-credentials'
+class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
+    def __init__(self, app, *, settings: Settings, async_client, exclude: str = r"^/schema(?:/|$)"):
+        super().__init__(app, exclude=exclude)
+        self.auth0 = create_auth0_client(settings, async_client)
+    async def authenticate_request(self, connection):
+        claims = await self.auth0.verify_request(headers=connection.headers)
+        subject = claims.get('sub')
+        if not isinstance(subject, str) or not subject:
+            raise NotAuthorizedException()
+        return AuthenticationResult(user=self.user_id(claims), auth=claims)
+    def user_id(self, claims):
+        return claims['sub']

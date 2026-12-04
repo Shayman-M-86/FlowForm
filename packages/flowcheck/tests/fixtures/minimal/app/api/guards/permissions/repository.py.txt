@@ -1,0 +1,12 @@
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.orm import ProjectMembership
+async def get_grant(session: AsyncSession, user_id, project_id, survey_id=None):
+    statement = select(ProjectMembership).where(
+        ProjectMembership.project_id == project_id,
+        ProjectMembership.status == 'active',
+        ProjectMembership.user_id == user_id,
+    )
+    if survey_id is not None:
+        statement = statement.where(ProjectMembership.project_id == survey_id)
+    return await session.scalar(statement)

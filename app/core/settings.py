@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     key_cache_name: str = Field(default="flowform-api", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
     key_cache_capacity: int = Field(default=10_000, ge=1, le=1_000_000)
     key_cache_directory: Path | None = None
+    # Email (app/capabilities/email), e.g. "FlowForm <notifications@flow-form.com.au>".
+    # Unset: sending is disabled and no SES client is created. AWS credentials
+    # come from the SDK's provider chain, not from here.
+    email_from_address: str | None = Field(default=None, min_length=3)
+    aws_region: str = "ap-southeast-2"
     # The standard OpenTelemetry switch, unprefixed. Other OTEL_* variables are
     # read by the OpenTelemetry SDK itself.
     otel_sdk_disabled: bool = Field(

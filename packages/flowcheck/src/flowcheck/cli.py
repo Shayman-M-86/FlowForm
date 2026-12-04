@@ -45,8 +45,10 @@ def analyse_all(
     selected: list[str],
     labels: list[str] | None = None,
     suggestions: bool = False,
+    only: frozenset[str] | None = None,
 ) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
     """Start providers immediately; construct and analyse snapshots sequentially.
+    ``only`` limits flowcheck's own rules to these ids (providers still run).
 
     Provider runners need only a root and configuration, so their subprocesses
     overlap project parsing. Astroid and Grimp stay on the calling thread.
@@ -67,7 +69,8 @@ def analyse_all(
             with timing.snapshot(label):
                 project = Project(root)
                 cleanup.callback(project.close)
-                project.types.prepare()
+                if only is None:  # a selection of rules starts the type server only if one queries it
+                    project.types.prepare()
                 projects.append(project)
         results = []
         for project, jobs, label in zip(projects, runs, labels, strict=True):
@@ -75,7 +78,7 @@ def analyse_all(
                 with timing.measure("policy.load"):
                     configured = policy.load(project.root)
                 try:
-                    findings = rules.analyse(project)
+                    findings = rules.analyse(project, only)
                 finally:
                     project.close()
                 for name, job in jobs:
@@ -84,7 +87,7 @@ def analyse_all(
                     with timing.measure(f"provider.{name}.parse"):
                         findings.extend(providers.PROVIDERS[name][1](project, raw))
                 with timing.measure("policy.apply"):
-                    findings, suppressed = policy.apply(project, findings, configured, selected)
+                    findings, suppressed = policy.apply(project, findings, configured, selected, only)
                 # Suggestions are a separate channel: never findings, never a failure.
                 findings = [f for f in findings if (f.severity == "suggestion") == suggestions]
                 results.append((project, ordered(findings), suppressed))

@@ -1,0 +1,4 @@
+from auth0_api_python import ApiClient
+from app.core.settings import Settings
+def create_auth0_client(settings: Settings, client):
+    return ApiClient(domain='example.test', audience='test', http_client=client)

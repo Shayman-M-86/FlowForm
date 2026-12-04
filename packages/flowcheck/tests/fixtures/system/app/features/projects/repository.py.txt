@@ -1,0 +1,12 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.models.orm import Project, ProjectMembership, ProjectRole, User, Permission
+async def list_projects(session: AsyncSession):
+    return await session.scalars(select(Project).join(ProjectMembership))
+async def create(session: AsyncSession):
+    session.add(Project())
+    session.add(ProjectMembership())
+    session.add(ProjectRole())
+    session.add(User())
+    session.add(Permission())
+    await session.flush()

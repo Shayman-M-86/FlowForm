@@ -142,7 +142,7 @@ def test_new_rule_needs_only_a_declaration_and_a_check(app_copy, temporary_rules
     rule = temporary_rules("FF-R8-901", severity="error")
     rule.check(CallSite)(probe_calls)
 
-    found = [d for d in engine.analyse(Project(app_copy)) if d.rule == rule.id]
+    found = [d for d in engine.analyse(Project(app_copy), {rule.id}) if d.rule == rule.id]
     assert len(found) == 1
     finding = found[0]
     assert (finding.path, finding.symbol) == (SERVICE, "probe")

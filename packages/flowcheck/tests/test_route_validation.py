@@ -6,20 +6,26 @@ pytest.importorskip("flowcheck")
 
 from flowcheck import git  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
-from flowcheck.project import Project  # noqa: E402
-from flowcheck.rules import analyse  # noqa: E402
+from support import app_copy as app_copy  # noqa: E402
+from support import check_rules  # noqa: E402
 from support import validation_route as route  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from test_flowcheck import git_app as git_app  # noqa: E402
 
 ROUTES = "app/features/surveys/routes.py"
 RULE = "FF-R3-005"
 
 
 def findings(root):
-    return [d for d in analyse(Project(root)) if d.rule == RULE]
+    return [d for d in check_rules(root, RULE) if d.rule == RULE]
 
 
-def test_actual_route_guard_is_an_error_at_raise_statement(app_copy):
+def guarded_route(root):
+    """A route that turns its own input guard into a generic server error."""
+    route(root, "if not project_id or not survey_id:\n    raise ValueError('invalid input')\nreturn {}")
+
+
+def test_route_guard_is_an_error_at_raise_statement(app_copy):
+    guarded_route(app_copy)
     found = findings(app_copy)
     assert len(found) == 1
     item = found[0]
@@ -168,7 +174,9 @@ def test_service_and_unmounted_handler_remain_outside_route_scope(app_copy):
     assert findings(app_copy) == []
 
 
-def test_git_reports_introduced_and_resolved_manual_validation(app_copy):
+def test_git_reports_introduced_and_resolved_manual_validation(git_app, focused_cli):
+    focused_cli("FF-R3-005")
+    app_copy = git_app
     route(app_copy, "return {}")
     git.git(app_copy, "add", "app")
     git.git(
@@ -203,7 +211,9 @@ def test_git_reports_introduced_and_resolved_manual_validation(app_copy):
     assert not [d for d in result["diagnostics"]["introduced"] if d["rule"] == RULE]
 
 
-def test_rule_supports_project_policy(app_copy):
+def test_rule_supports_project_policy(app_copy, focused_cli):
+    focused_cli("FF-R3-005")
+    guarded_route(app_copy)
     (app_copy / "pyproject.toml").write_text(f'[tool.flowcheck]\nwarn = ["{RULE}"]\n')
     result, _ = report(app_copy, "check", "HEAD", [])
     found = [d for d in result["diagnostics"] if d["rule"] == RULE]

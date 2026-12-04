@@ -1,22 +1,39 @@
 """``flowcheck query``: every question answers with exact locations, and its
 help examples are valid commands."""
 
+import atexit
 import json
 import re
 import shlex
+from functools import cache
+from typing import Any
 
 import pytest
 
 pytest.importorskip("flowcheck")
 
 from flowcheck import query  # noqa: E402
-from support import REPOSITORY, frozen_repository  # noqa: E402
+from support import frozen_repository, system_repository  # noqa: E402
+
+
+@cache
+def index(root):
+    found = query.Index(root)
+    atexit.register(found.close)
+    return found
+
+
+def answer(root, words) -> tuple[int, dict[str, Any]]:
+    args = query.parser().parse_args(["--root", str(root), "--json", *words])
+    try:
+        data, _ = query.QUESTIONS[args.question]["run"](index(root), args)
+        return 0, {"question": args.question, **data}
+    except query.QueryError as error:
+        return 2, {"question": args.question, "error": str(error)}
 
 
 def ask(capsys, *words):
-    code = query.main(["--root", str(frozen_repository()), "--json", *words])
-    out = capsys.readouterr().out
-    return code, json.loads(out)
+    return answer(frozen_repository(), words)
 
 
 def test_every_help_example_parses():
@@ -69,7 +86,12 @@ def test_files_imports_consumers_outline_and_constraints(capsys):
     assert any(row["file"] == "app/api/errors.py" and row["cross_domain"] for row in data["imports"])
     assert "litestar" in data["third_party"] and "functools" in data["standard_library"]
     _, data = ask(capsys, "consumers", "app/models/schema/types.py")
-    assert len(data["consumers"]) >= 10
+    assert {item["module"] for item in data["consumers"]} == {
+        "app.features.surveys.routes",
+        "app.features.surveys.schemas",
+        "app.features.surveys.service",
+        "app.models.orm.survey",
+    }
     _, data = ask(capsys, "outline", "app/api/errors.py")
     assert [e["id"].rsplit(".", 1)[-1] for e in data["entities"]][:2] == ["response_for", "application_error"]
     _, data = ask(capsys, "constraints", "app/features/surveys/routes.py")
@@ -89,8 +111,14 @@ def test_inputs_metrics_behaviour_and_findings(capsys):
 
 
 def ask_live(capsys, *words):
-    code = query.main(["--root", str(REPOSITORY), "--json", *words])
-    return code, json.loads(capsys.readouterr().out)
+    return answer(system_repository(), words)
+
+
+def test_query_cli_formats_success_and_errors(capsys):
+    assert query.main(["--root", str(frozen_repository()), "--json", "locate", "log_exception"]) == 0
+    assert json.loads(capsys.readouterr().out)["matches"][0]["id"] == "app.api.errors.log_exception"
+    assert query.main(["--root", str(frozen_repository()), "--json", "callers", "missing_symbol"]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
 
 
 def test_source_returns_one_symbol_with_its_lines(capsys):

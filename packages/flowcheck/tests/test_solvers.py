@@ -8,13 +8,15 @@ from astroid import extract_node
 pytest.importorskip("flowcheck")
 
 from flowcheck import egraph, similarity  # noqa: E402
-from flowcheck.cli import report  # noqa: E402
 from flowcheck.failure_model import Model, counterexample, decisions, setup  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.symbolic import OTHER, as_int  # noqa: E402
-from support import frozen_repository  # noqa: E402
+from support import (
+    frozen_repository,  # noqa: E402
+    measurements,  # noqa: E402
+)
 
 ERRORS = "app.api.errors"
 CORE = "app.core.errors"
@@ -90,7 +92,7 @@ def test_one_exception_class_is_decided_on_four_times(model):
 
 
 def test_failure_handling_is_a_behaviour_hotspot():
-    result, _ = report(frozen_repository(), "hotspots", "HEAD", [])
+    result = measurements(frozen_repository(), "hotspots")
     failure = next(row for row in result["behaviours"] if row["name"].startswith("failure:"))
     assert failure["hotspot"] and {"decisions", "setup"} <= set(failure["over"])
     assert failure["path"] == "app/api/errors.py"

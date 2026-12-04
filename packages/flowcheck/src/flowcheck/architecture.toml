@@ -78,7 +78,20 @@ suggestion = "Keep execution-specific wiring in api/ or workers/; extract only s
 
   [[rule.constraint]]
   target = ["app/capabilities/**"]
+  # A capability may ship one adapter per consumer beside its core: api.py
+  # (Litestar wiring) and worker.py. Each depends only on its own mechanism.
+  exclude = ["app/capabilities/*/api.py", "app/capabilities/*/worker.py"]
   forbidden_dependencies = ["app/api/**", "app/workers/**", "litestar"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/capabilities/*/api.py"]
+  forbidden_dependencies = ["app/workers/**", "app/capabilities/*/worker.py"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/capabilities/*/worker.py"]
+  forbidden_dependencies = ["app/api/**", "app/capabilities/*/api.py", "litestar"]
   type_checking = true
 
   [[rule.constraint]]

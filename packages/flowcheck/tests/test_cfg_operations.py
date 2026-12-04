@@ -8,7 +8,7 @@ pytest.importorskip("flowcheck")
 from flowcheck.cfg import ENTRY, EXIT, RAISE, build  # noqa: E402
 from flowcheck.operations import Operations  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
-from test_flowcheck import REPOSITORY  # noqa: E402
+from support import system_repository  # noqa: E402
 
 
 def parsed(source: str) -> nodes.FunctionDef:
@@ -67,7 +67,7 @@ def test_loops_break_continue_and_else():
 
 
 def test_every_app_function_has_a_graph_with_both_ends_reachable_from_entry():
-    project = Project(REPOSITORY)
+    project = Project(system_repository())
     try:
         for function in project.functions.values():
             graph = build(function)
@@ -77,7 +77,7 @@ def test_every_app_function_has_a_graph_with_both_ends_reachable_from_entry():
 
 
 def test_operations_classify_what_calls_do():
-    project = Project(REPOSITORY)
+    project = Project(system_repository())
     try:
         model = Operations(project, project.facts.effects)
         guard = {item.kind for item in model.of("app.api.guards.permissions.guard.PermissionGuard.__call__")}

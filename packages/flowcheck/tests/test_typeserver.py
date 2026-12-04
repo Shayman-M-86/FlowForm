@@ -10,14 +10,16 @@ from astroid import nodes  # noqa: E402
 from flowcheck import typeserver  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from support import SERVICE, append  # noqa: E402
-from test_flowcheck import app_copy as app_copy  # noqa: E402
+from support import app_copy as app_copy  # noqa: E402
 
 SESSION = "sqlalchemy.ext.asyncio.session.AsyncSession"
+pytestmark = pytest.mark.inferred_types
 PROBE = """
 from sqlalchemy.ext.asyncio import AsyncSession
 import httpx
 async def probe(session: AsyncSession, client: httpx.AsyncClient, rows: list[int]):
     alias = session
+    await alias.execute("SELECT 1")
     for item in (session,):
         pass
     maybe = session if rows else None
@@ -39,6 +41,9 @@ def test_inferred_types_resolve_to_vocabulary_names(app_copy):
     project = Project(app_copy)
     try:
         names = returned(project)
+        function = project.functions["app.features.surveys.service.probe"]
+        call = next(node for node in function.nodes_of_class(nodes.Call) if node.func.as_string() == "alias.execute")
+        assert project.operation(call) == "database"
         assert project.types.symbols(names["alias"]) == {SESSION}
         assert project.types.symbols(names["item"]) == {SESSION}
         # Optional members drop None; the union stays visible on the type.

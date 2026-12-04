@@ -1,0 +1,14 @@
+from litestar import Router, get
+from litestar.di import NamedDependency
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.features.health.service import check_databases
+from app.features.health.schemas import HealthStatus
+@get('/live', opt={"exclude_from_auth": True})
+async def liveness() -> HealthStatus:
+    return HealthStatus(status='ok')
+@get('/ready', opt={"exclude_from_auth": True})
+async def readiness(core_session: NamedDependency[AsyncSession], response_session: NamedDependency[AsyncSession]) -> HealthStatus:
+    """Check connectivity to both databases."""
+    await check_databases(core_session, response_session)
+    return HealthStatus(status='ok')
+router = Router('/health', route_handlers=[liveness, readiness])

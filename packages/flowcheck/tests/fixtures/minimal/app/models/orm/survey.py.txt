@@ -1,0 +1,7 @@
+from sqlalchemy.orm import Mapped, mapped_column
+from app.models.orm.base import CoreBase
+from app.models.schema.types import SurveyId, UserId
+class Survey(CoreBase):
+    __tablename__ = 'surveys'
+    id: Mapped[SurveyId] = mapped_column(primary_key=True)
+    created_by_user_id: Mapped[UserId]

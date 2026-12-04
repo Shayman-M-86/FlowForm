@@ -1,6 +1,7 @@
-"""Shared semantic facts against FlowForm's real wiring and controlled changes."""
+"""Semantic execution against explicit composition and controlled source changes."""
 
 import json
+import shutil
 
 import pytest
 
@@ -9,16 +10,25 @@ pytest.importorskip("flowcheck")
 from flowcheck.cli import main, report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
-from support import CONTAINER, KEY_CACHE_DEPENDENCY, append, replace, shared_service  # noqa: E402, F401
+from support import (  # noqa: E402, F401
+    CONTAINER,
+    KEY_CACHE_DEPENDENCY,
+    append,
+    check_rules,  # noqa: E402
+    replace,
+    shared_service,
+    system_repository,  # noqa: E402
+)
 from support import semantic_route as route  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
+from test_flowcheck import git_app as git_app
 
 SERVICE = "app/features/surveys/service.py"
 ROUTES = "app/features/surveys/routes.py"
 
 
 def findings(root, rule):
-    return [finding for finding in analyse(Project(root)) if finding.rule == rule]
+    return [finding for finding in check_rules(root, rule) if finding.rule == rule]
 
 
 @pytest.mark.parametrize(
@@ -42,6 +52,7 @@ def test_comprehension_coverage_uses_the_enclosing_function(app_copy, expression
 
 
 def test_changed_user_guard_loses_its_reviewed_guarantee(app_copy):
+    shutil.copytree(system_repository() / "app", app_copy / "app", dirs_exist_ok=True)
     guard = app_copy / "app/api/guards/user.py"
     guard.write_text(guard.read_text().replace("if connection.user is None:", "if False:"))
     found = findings(app_copy, "FF-R5-009")
@@ -341,7 +352,9 @@ def test_worker_main_is_job_context_without_api_guarantees(app_copy):
     assert any(entry.phase == "worker" and entry.lifetime == "job" for entry in graph.entries)
 
 
-def test_git_regression_and_graph_json_expose_shared_analysis(app_copy, capsys):
+def test_git_regression_and_graph_json_expose_shared_analysis(git_app, capsys, focused_cli):
+    focused_cli("FF-R5-001")
+    app_copy = git_app
     append(
         app_copy,
         SERVICE,
@@ -389,7 +402,7 @@ def test_opaque_callback_registration_withholds_callee_guarantees(app_copy):
     )
     route(app_copy, "return await service.submit(data)")
     project = Project(app_copy)
-    assert not [item for item in analyse(project) if item.rule == "FF-R5-001"]
+    assert not [item for item in analyse(project, {"FF-R5-001"}) if item.rule == "FF-R5-001"]
     assert "app.features.surveys.service.submit" in project.execution().opaque_callbacks
 
 

@@ -13,6 +13,7 @@ from flowcheck.project import Project  # noqa: E402
 from flowcheck.registry import Rule  # noqa: E402
 from flowcheck.sites import FunctionSite  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
+from test_flowcheck import git_app as git_app
 
 
 def test_aggregates_elapsed_time_counts_and_maximum(monkeypatch):
@@ -84,6 +85,7 @@ def test_engine_times_generator_execution_and_accumulates_invocations(tmp_path, 
     assert (check["calls"], check["total_seconds"], check["max_seconds"]) == (2, 4.0, 2.0)
 
 
+@pytest.mark.inferred_types
 def test_check_json_and_text_preserve_findings(app_copy, capsys):
     plain, code = report(app_copy, "check", "HEAD", [])
     assert "timings" not in plain
@@ -102,7 +104,9 @@ def test_check_json_and_text_preserve_findings(app_copy, capsys):
     assert "overlap" in text
 
 
-def test_diff_workers_keep_snapshot_labels_and_remain_concurrent(app_copy, monkeypatch):
+@pytest.mark.inferred_types
+def test_diff_workers_keep_snapshot_labels_and_remain_concurrent(git_app, monkeypatch):
+    app_copy = git_app
     source = app_copy / "app/__init__.py"
     source.write_text(source.read_text() + "\n# changed snapshot\n")
     barrier = Barrier(2, timeout=20)

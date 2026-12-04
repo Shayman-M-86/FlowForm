@@ -1,0 +1,6 @@
+from sqlalchemy.orm import Mapped, mapped_column
+from app.models.orm.base import CoreBase
+from app.models.schema.types import UserId
+class User(CoreBase):
+    __tablename__ = 'users'
+    id: Mapped[UserId] = mapped_column(primary_key=True)

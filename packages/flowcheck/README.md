@@ -1061,16 +1061,49 @@ uv run --group flowcheck python packages/flowcheck/tests/validate_live.py
 uv run --group flowcheck python packages/flowcheck/tests/validate_semantics_live.py
 ```
 
-The tests copy the actual application, preserve its routing and guard
-composition, and initialize an isolated Git repository. Every rule has a case in
-[rule_cases.py](tests/rule_cases.py): a deliberately incorrect implementation
-must introduce the finding through `flowcheck diff`, and its correction and a
-justified variant must not. [test_registry.py](tests/test_registry.py) checks
-the registry, the generated documentation and the engine's rule interactions. Further tests cover
-read invalidation, custom validators, cross-module consumers, line movement,
-existing/resolved findings, staged/unstaged/untracked/deleted/renamed files,
-ignored files, complexity deltas, analysis failures, suppressions and project
-configuration.
+The suite runs serially, including its integration tests. Ordinary tests never
+read the live application's source. They construct small, test-owned source
+specimens; every rule in [rule_cases.py](tests/rule_cases.py) declares the
+context it needs:
+
+| Fixture | What is constructed |
+| --- | --- |
+| `module` | The target module and its local imports, including imports used by its variants |
+| `routes` | One mounted survey route, its service, DTO and path aliases |
+| `failure` | Error categories and the exception-handler/plugin/logging registrations |
+| `application` | The small composition/security/lifetime specimen in `tests/fixtures/minimal` |
+
+Rule cases call the real engine with only their rule and its declared
+interactions. Snippet cases assert findings within the snippet's source span;
+composition edits compare against an immutable baseline. Neither needs CLI
+reports, providers or Git repositories.
+Git/CLI tests opt into a committed route specimen and run only the rules their
+assertions concern. Read-only query and measurement tests share immutable
+indexes and derived facts. Mutation tests always get independent sources.
+
+Unit scenarios model the optional inferred-type boundary as unknown; parsing,
+annotations, name resolution, semantic execution and rule checks remain real.
+Cases that need inferred receiver types declare `inferred_types=True`.
+`@pytest.mark.inferred_types` integration tests run actual Pyrefly processes,
+including alias inference, startup/close/restart, protocol failures and timing.
+Ruff, Pyrefly and Pyright each analyse their incorrect and valid provider
+scenarios together in one real invocation. Provider filtering and worker
+lifecycle tests use explicit adapter boundaries; a real stdio worker test
+still exercises source edits, additions, deletions and restoration.
+
+Specimen security guarantees have separate fixed pins in
+`tests/fixtures/minimal/contracts.json`. The `live_source` integration test
+copies only the seven security modules needed to compare the current app
+against the production contract pins. A separate composition integration
+follows the real factory's local imports once and verifies mounted route
+guarantees and database effects. Both kinds of integration run in the
+ordinary suite; no marker is excluded by default.
+
+[test_registry.py](tests/test_registry.py) checks rule coverage, generated
+documentation and rule interactions. Further tests cover read invalidation,
+custom validators, cross-module consumers, line movement, existing/resolved
+findings, staged/unstaged/untracked/deleted/renamed files, ignored files,
+complexity deltas, analysis failures, suppressions and project configuration.
 
 The live scripts temporarily edit this checkout's application files, run the
 same scenarios through `flowcheck diff`, and restore the original bytes in

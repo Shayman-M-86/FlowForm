@@ -97,7 +97,10 @@ def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnos
 
 
 def _run(project, checks: list[Check] | None) -> list[tuple[Check, Diagnostic]]:
-    project.types.prepare()  # warms up while the semantic model is built
+    if checks is None:
+        # Every rule runs, so some query types: warm the server up while the
+        # semantic model is built. A selection starts it on its first query, if any.
+        project.types.prepare()
     ctx = project.facts
     subscribed: dict[object, list[Check]] = defaultdict(list)
     for check in registry.checks() if checks is None else checks:
@@ -172,6 +175,16 @@ def resolve(reports: list[tuple[Check, Diagnostic]]) -> list[Diagnostic]:
     return ordered([finding for _, finding in kept.values()])
 
 
-def analyse(project) -> list[Diagnostic]:
-    """Every flowcheck finding for the project, before policy is applied."""
-    return resolve(run(project))
+def checks_for(rule_ids) -> list[Check]:
+    """The checks of these rules, and of any rule that supersedes one of them:
+    a superseding finding removes theirs, so it must run alongside."""
+    wanted = set(rule_ids)
+    wanted |= {rule.id for rule in registry.rules().values() if wanted & set(rule.supersedes)}
+    return [check for check in registry.checks() if check.rule.id in wanted]
+
+
+def analyse(project, rule_ids=None) -> list[Diagnostic]:
+    """Flowcheck's findings for the project, before policy is applied: from
+    every rule, or only from ``rule_ids``. Shared analyses (the semantic model,
+    hotspot tables, solvers) are computed only when a running check needs them."""
+    return resolve(run(project, None if rule_ids is None else checks_for(rule_ids)))

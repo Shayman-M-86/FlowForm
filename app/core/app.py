@@ -33,6 +33,8 @@ from app.api.guards.permissions.before_send import attach_permission_token
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.api.routers import routers
+from app.capabilities.email.api import email_lifespan
+from app.capabilities.email.service import EmailService
 from app.capabilities.fake_encryption.encryption import FakeEncryption
 from app.core.factory_functions import cors_config, http_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
@@ -43,7 +45,7 @@ from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
 
 
-# flowcheck: ignore[FF-C-004] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
+# flowcheck: ignore[FF-C-002] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
 def create_app(settings: Settings | None = None) -> Litestar:
     # ── 1. Settings ─────────────────────────────────────────────────────────────
     # BaseSettings reads required fields from the environment at runtime.
@@ -64,6 +66,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # ── 4. Capabilities ─────────────────────────────────────────────────────────
     # Reusable application functionality. Uses: settings, integrations.
     fake_encryption = FakeEncryption(fake_kms)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+    email = EmailService(settings.email_from_address, settings.aws_region)  # SES opens in email_lifespan
 
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
@@ -86,6 +89,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
         lifespan=[
             partial(http_lifespan, http=http),
             partial(key_cache_lifespan, settings=settings),
+            partial(email_lifespan, email=email),
             *telemetry_lifespans,
         ],
         logging_config=logging_config(settings),
