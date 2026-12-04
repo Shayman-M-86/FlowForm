@@ -201,7 +201,7 @@ Litestar integration and permission logic are separate.
 
 Authentication uses the official [Auth0 API SDK](https://github.com/auth0/auth0-api-python). The lockfile currently selects its `1.0.0b11` beta release. The SDK handles OIDC discovery, JWKS caching, RS256 signature verification, and standard access-token claim validation. The SDK's `verify_request()` handles bearer-header parsing and token verification. FlowForm validates the subject and exposes it directly as a string.
 
-Application construction lives in `app/core/`. `app/core/app.py` declares the application. `InstantiationCoordinator` in `app/core/container.py` loads settings and builds the shared HTTP client, the two database configs, the permission guard, and the authentication middleware. The module-level `lifespan` in the same file closes the HTTP client on shutdown. The SQLAlchemy plugin owns the database engines. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
+Application construction lives in `app/core/app.py`, the composition root. `create_app()` reads top to bottom: it loads settings, constructs the shared HTTP client, the two database configs, telemetry and the permission and machine client guards in dependency order, then declares the Litestar app from them. The factory functions in `app/core/factory_functions.py` hold the configuration worth naming (`logging_config()`, `cors_config()`, `openapi_config()`), and `http_lifespan` there closes the HTTP client on shutdown. The SQLAlchemy plugin owns the database engines. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
 
 All database and authentication settings are required. Authentication applies to every route by default. Explicit public routes can declare `opt={"exclude_from_auth": True}`.
 
@@ -245,7 +245,7 @@ Survey and project contracts, the permission query, Auth0 Management API operati
 
 ## Observability
 
-`InstantiationCoordinator` builds logging, plugins and lifespans; `create_app()` declares the app using those products. Ordinary Python logging writes to stderr at `FLOWFORM_LOG_LEVEL`, independently of telemetry.
+`create_app()` builds logging, plugins and lifespans in place and declares the app with them. Ordinary Python logging writes to stderr at `FLOWFORM_LOG_LEVEL`, independently of telemetry.
 
 `configure_observability(settings, engines)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists when `settings.otel_sdk_disabled` is true, which is the default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and both SQLAlchemy engines. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
 

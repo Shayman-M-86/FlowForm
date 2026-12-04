@@ -4,7 +4,7 @@
 from litestar import Router, post
 from litestar.params import JSONBody
 
-from app.api.guards.service import require_service_scope
+from app.api.guards import require_machine_scope
 from app.database.sessions import DbSession
 from app.features.users import service
 from app.features.users.schemas import ProvisionedUser, ProvisionUserRequest
@@ -24,6 +24,6 @@ async def provision_user(
 router = Router(
     path="/users",
     route_handlers=[provision_user],
-    guards=[require_service_scope],
+    guards=[require_machine_scope],
     tags=["Users"],
 )

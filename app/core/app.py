@@ -1,35 +1,94 @@
-"""Application declaration using products built by InstantiationCoordinator."""
+"""The composition root: every long-lived object is constructed here, once.
 
+``create_app`` builds the application in five fixed stages, then assembles it.
+Each stage may use only what earlier stages built, so the function reads top to
+bottom in dependency order:
+
+1. Settings          configuration read from the environment
+2. Integrations      external systems and infrastructure clients
+                     (HTTP, databases, telemetry, providers such as KMS)
+3. Guards            shared authorization instances, stored in app state
+4. Capabilities      reusable application functionality (app/capabilities/)
+5. Feature services  service instances routes receive by injection
+
+Something new goes in the stage matching its layer, never above what it
+depends on. Construction does no network I/O: Auth0 discovery and JWKS are
+fetched on first use, and the HTTP client connects lazily. Configuration worth
+naming (logging, CORS, OpenAPI) and the HTTP client's lifecycle live in
+``app.core.factory_functions``.
+"""
+
+from functools import partial
+
+import httpx
+from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
 from litestar import Litestar
-from litestar.openapi import OpenAPIConfig
-from litestar.openapi.plugins import ScalarRenderPlugin
+from litestar.datastructures import State
+from litestar.di import Provide
+from litestar.middleware import DefineMiddleware
 
 from app.api.errors import EXCEPTION_HANDLERS
+from app.api.guards.machine import MachineClientGuard
 from app.api.guards.permissions.before_send import attach_permission_token
+from app.api.guards.permissions.guard import PermissionGuard
+from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.api.routers import routers
-from app.core.container import InstantiationCoordinator
+from app.capabilities.fake_encryption.encryption import FakeEncryption
+from app.core.factory_functions import cors_config, http_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
+from app.database.config import database_configs
+from app.features.fake_encryption.service import FakeEncryptionService
+from app.integrations.fake_kms import FakeKMSClient
+from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
+from app.integrations.observability import configure_observability
 
 
-# flowcheck: ignore[FF-C-004] the composition root: wiring every product into the app is its one operation
-def create_app(
-    settings: Settings | None = None,
-) -> Litestar:
-    coordinator = InstantiationCoordinator(settings)
+# flowcheck: ignore[FF-C-002] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
+def create_app(settings: Settings | None = None) -> Litestar:
+    # ── 1. Settings ─────────────────────────────────────────────────────────────
+    # BaseSettings reads required fields from the environment at runtime.
+    settings = settings if settings is not None else Settings()
+
+    # ── 2. Integrations ─────────────────────────────────────────────────────────
+    # External systems and infrastructure clients. Uses: settings.
+    http = httpx.AsyncClient(timeout=5, follow_redirects=False)
+    core_db, response_db = database_configs(settings)
+    telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
+    fake_kms = FakeKMSClient(key_id="fake-key-1")  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+
+    # ── 3. Guards ───────────────────────────────────────────────────────────────
+    # Shared instances the route guards delegate to through app state.
+    permission_guard = PermissionGuard(settings.permission_signing_secret, core_db.create_session_maker())
+    machine_client_guard = MachineClientGuard(settings.auth0_provisioning_client_id)
+
+    # ── 4. Capabilities ─────────────────────────────────────────────────────────
+    # Reusable application functionality. Uses: settings, integrations.
+    fake_encryption = FakeEncryption(fake_kms)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+
+    # ── 5. Feature services ─────────────────────────────────────────────────────
+    # One instance per FeatureService subclass.
+    fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+
+    # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
         route_handlers=routers,
-        state=coordinator.build_state(),
-        lifespan=coordinator.build_lifespans(),
-        dependencies=coordinator.build_dependencies(),
-        logging_config=coordinator.build_logging_config(),
-        middleware=coordinator.build_middlewares(),
         exception_handlers=EXCEPTION_HANDLERS,
         before_send=[attach_permission_token],
-        cors_config=coordinator.build_cors_config(),
-        plugins=coordinator.build_plugins(),
-        openapi_config=OpenAPIConfig(
-            title="FlowForm API",
-            version="0.1.0",
-            render_plugins=[ScalarRenderPlugin()],
-        ),
+        state=State({"permission_guard": permission_guard, "machine_client_guard": machine_client_guard}),
+        dependencies={
+            "key_cache": Provide(provide_key_cache, sync_to_thread=False),
+            **provide_services(
+                fake_encryption_service,  # TODO(fake-encryption-demo)
+            ),
+        },
+        middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
+        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), *telemetry_plugins],
+        lifespan=[
+            partial(http_lifespan, http=http),
+            partial(key_cache_lifespan, settings=settings),
+            *telemetry_lifespans,
+        ],
+        logging_config=logging_config(settings),
+        cors_config=cors_config(settings),
+        openapi_config=openapi_config(),
     )

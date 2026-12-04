@@ -19,7 +19,7 @@ app/
 │   ├── before_send/ permission-token response hook
 │   ├── guards/
 │   │   ├── permissions/  permission guard, grant tokens, permission query
-│   │   └── service.py    service guard for machine-to-machine routes
+│   │   └── machine.py    machine client guard for machine-to-machine routes
 │   └── extensions/  (empty)
 ├── features/        business operations (health, projects, bare-bones surveys, user provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
@@ -33,9 +33,9 @@ app/
 
 ## Request flow
 
-1. `app/core/app.py` declares the Litestar app from what `InstantiationCoordinator` (`core/container.py`) builds: settings, HTTP client, database configs, the permission and service guards, and middleware.
+1. `app/core/app.py`, the composition root, constructs settings, the HTTP client, database configs, telemetry and the permission and machine client guards in dependency order, and declares the Litestar app from them.
 2. `Auth0AuthenticationMiddleware` (`api/middleware`) verifies the bearer token and sets `request.user` to the FlowForm user ID from the token's user claim, or None for a machine (client-credentials) token. See [authentication.md](authentication.md). Routes with `opt={"exclude_from_auth": True}` and `/schema` skip it.
-3. Machine-to-machine routers register `require_service_scope` (`api/guards/service.py`) instead. User routers register `require_permission` (`api/guards/permissions`), which delegates to the shared `PermissionGuard` in application state. It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
+3. Machine-to-machine routers register `require_machine_scope` (`api/guards/machine.py`) instead. User routers register `require_permission` (`api/guards/permissions`), which delegates to the shared `PermissionGuard` in application state. It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
 4. The route handler delegates to the feature's service, which uses `core_session` or `response_session`.
 5. Application errors map to Problem Details responses in `app/api/errors.py`. The `attach_permission_token` hook adds a replacement permission token to 2xx responses.
 
@@ -45,9 +45,16 @@ app/
 
 ### `app/core/app.py`: application declaration
 **Responsibility:** Declares the Litestar application.
-**Owns:** `create_app()`. CORS, plugins, OpenAPI, logging, and registration of what the coordinator builds.
+**Responsibility:** The composition root: constructs every shared resource once, in five labelled stages (settings, integrations, guards, capabilities, feature services), and declares the app from them.
+**Owns:** `create_app()` (settings, the shared `httpx` client, the core and response database configs, telemetry, the `PermissionGuard` given the permission secret and the plugin's core session maker, the `MachineClientGuard` given the provisioning client ID, middleware, plugins, lifespans, dependencies), wired from the factory functions in `core/factory_functions.py`.
 **Exposes:** The `create_app` factory, which uvicorn runs with `--factory`.
-**Does not own:** Construction of settings, clients, databases, guards, or middleware (`core/container.py`), the route list (`api/routers.py`), business logic.
+**Contract:** No network I/O during construction. Auth0 discovery and JWKS are fetched on first use. Database engines are disposed of by the SQLAlchemy plugin.
+**Does not own:** The route list (`api/routers.py`), business logic.
+
+### `app/core/factory_functions.py`: application configuration
+**Responsibility:** The Litestar configuration and resource lifecycles `create_app` composes the app from.
+**Owns:** `logging_config(settings)`, `cors_config(settings)` (None when no origins are configured), `openapi_config()` (title, version, Scalar renderer) and `http_lifespan`, which closes the shared HTTP client on shutdown.
+**Consumers:** `core/app.py`.
 
 ### `app/api/routers.py`: router composition
 **Responsibility:** Assembles the routers exposed by each feature.
@@ -82,7 +89,7 @@ app/
 - `repository.py`: `get_project_permissions(session, user_id, project_id)` reads sorted names for current permission inspection. It uses active membership and the project role directly, without constructing a grant or using cached tokens.
 - `permission_set.py`: `PERMISSIONS`, every permission name grouped for routes. The `PermissionName` `Literal` itself lives in `app/models/schema/enums.py`, grouped by project, survey and submission. Routes use `PERMISSIONS.survey.view` and the like, never raw strings.
 
-**Consumers:** Feature-owned routers (currently surveys) register `require_permission`, which delegates to the shared guard in `connection.app.state.permission_guard`. `core/container.py` constructs that guard, and `core/app.py` stores it in application state. `api/before_send/permission_token.py` uses `tokens.HEADER`.
+**Consumers:** Feature-owned routers (currently surveys) register `require_permission`, which delegates to the shared guard in `connection.app.state.permission_guard`. `core/app.py` constructs that guard and stores it in application state. `api/before_send/permission_token.py` uses `tokens.HEADER`.
 **Contract:** The guard trusts `get_grant`, so it must return permissions for exactly the requested user, project, and survey, and check that the survey belongs to the project.
 **Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the session factory and open a second pool. A session is opened only on a token miss. A guarded route without `permission`/`resource` fails with 500.
 
@@ -91,10 +98,10 @@ app/
 **Owns:** `require_user`, a Litestar guard that requires the verified user identity on the connection. Authentication still runs first.
 **Consumers:** The projects router. FlowCheck pins the reviewed guard contract and records its user-identity guarantee.
 
-### `app/api/guards/service.py`: machine-to-machine routes
+### `app/api/guards/machine.py`: machine-to-machine routes
 **Responsibility:** Admits only another service, never a user.
-**Owns:** `ServiceGuard(client_id)`. Passes a client-credentials token whose `azp` is `auth0_provisioning_client_id` and whose `scope` includes the route's `opt["scope"]`; otherwise 403. With no client configured, it refuses everything. A guarded route without `scope` fails with 500.
-**Consumers:** `features/users` registers `require_service_scope`, which delegates to `connection.app.state.service_guard`, built by `core/container.py`.
+**Owns:** `MachineClientGuard(client_id)`. Passes a client-credentials token whose `azp` is `auth0_provisioning_client_id` and whose `scope` includes the route's `opt["scope"]`; otherwise 403. With no client configured, it refuses everything. A guarded route without `scope` fails with 500.
+**Consumers:** `features/users` registers `require_machine_scope`, which delegates to `connection.app.state.machine_client_guard`, built by `core/app.py`.
 
 ### `app/api/execution/`: request execution
 **Status:** Empty package. Reserved for execution coordination such as concurrent request work.
@@ -121,7 +128,7 @@ app/
 
 ### `app/features/users/`: user provisioning
 **Responsibility:** Creates the FlowForm user for an Auth0 user on first sign-in.
-**Owns:** `POST /users/provision` (service guard, scope `users:provision`, left out of OpenAPI), called only by the Auth0 Post-Login Action in `infra/auth0/actions/provision-user.js`. `create_or_get_user`: `INSERT ... ON CONFLICT (auth0_user_id) DO NOTHING RETURNING id`, then a select when the user already existed. Idempotent; an existing row is not updated.
+**Owns:** `POST /users/provision` (machine client guard, scope `users:provision`, left out of OpenAPI), called only by the Auth0 Post-Login Action in `infra/auth0/actions/provision-user.js`. `create_or_get_user`: `INSERT ... ON CONFLICT (auth0_user_id) DO NOTHING RETURNING id`, then a select when the user already existed. Idempotent; an existing row is not updated.
 **Structure:** `routes.py` → `service.py` (owns the transaction) → `repository.py`, with `schemas.py`. The upsert is PostgreSQL-only; `tests/test_user_provisioning_postgres.py` runs it when `FLOWFORM_TEST_POSTGRES_URL` is set.
 
 ### `app/core/settings.py`: configuration
@@ -133,11 +140,6 @@ app/
 ### `app/core/errors.py`: common error base
 **Responsibility:** `ApplicationError`, the base class for expected application failures.
 **Does not own:** HTTP status mapping (`api/errors.py`).
-
-### `app/core/container.py`: instantiation
-**Responsibility:** Builds settings and every long-lived product the app consumes, once.
-**Owns:** `InstantiationCoordinator`: `settings`, the shared `httpx` client (`build_clients`), the core and response database configs, `build_guards()` (the `PermissionGuard`, given the permission secret and the plugin's core session maker, and the `ServiceGuard`, given the provisioning client ID), and `build_middlewares()`. `build_services()` is a placeholder. Also the module-level `lifespan`, which closes the HTTP client on shutdown.
-**Contract:** No network I/O during construction. Auth0 discovery and JWKS are fetched on first use. Database engines are disposed of by the SQLAlchemy plugin.
 
 ### `app/database/config.py`: engines and sessions
 **Responsibility:** Configures the two databases and their sessions for Litestar.
@@ -193,10 +195,10 @@ app/
 ### `app/integrations/observability.py`: logs and traces, correlated
 **Responsibility:** Configure the OpenTelemetry SDK and official instrumentors in one module.
 **Owns:** `configure_observability(settings, engines)`, returning plugin and lifespan lists (both empty when disabled). Enabled workers get a shared resource, global trace and log providers, batch OTLP/gRPC exporters, Litestar's `OpenTelemetryPlugin`, and one lifespan for SQLAlchemy, HTTPX and `LoggingInstrumentor`. Shutdown removes instrumentors and flushes providers. `audit_log` is a standard named Python logger.
-**Configuration:** `InstantiationCoordinator` passes `Settings` directly to the configurator and builds the app's plugin and lifespan lists. It configures ordinary stderr logging separately using `FLOWFORM_LOG_LEVEL`. `core/app.py` consumes these products without telemetry branching. `OTEL_SDK_DISABLED` defaults to true; service naming, exporters, sampling and limits use standard SDK environment variables. See `.env.example`.
+**Configuration:** `create_app()` passes `Settings` directly to the configurator and adds its plugins and lifespan to the app's. It configures ordinary stderr logging separately using `FLOWFORM_LOG_LEVEL`. `core/app.py` consumes these products without telemetry branching. `OTEL_SDK_DISABLED` defaults to true; service naming, exporters, sampling and limits use standard SDK environment variables. See `.env.example`.
 **Request tracing:** Method-only names avoid IDs in span names. Health/metrics paths and send/receive spans are excluded; readiness queries suppress instrumentation. There is no custom route-naming middleware.
 **Privacy:** Export is opt-in and has no application sanitization filter. URLs, client addresses, log messages, nested attributes, SQL literals and exception details may contain sensitive data. A privacy policy and reliable sanitization boundary are required before exporting real traffic.
-**Consumers:** `core/container.py`. Features use standard Python logging and `trace.get_tracer(__name__)`; the permission guard records `authorization.check`.
+**Consumers:** `core/app.py`. Features use standard Python logging and `trace.get_tracer(__name__)`; the permission guard records `authorization.check`.
 **Deployment:** Alloy forwards OTLP logs to Loki and traces to Tempo. Exclude this app from Docker-log collection into Loki to avoid duplicates; Alloy configuration is outside this repository.
 **Lifecycle:** One initialization per worker, without another owner of global providers or instrumentors. Shutdown does not reset SDK globals; tests reset trace and logging globals explicitly. The SQLAlchemy instrumentor uses `skip_dep_check=True` because it declares `sqlalchemy < 2.1`; integration tests cover the locked 2.1 release.
 

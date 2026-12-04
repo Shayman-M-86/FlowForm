@@ -55,7 +55,7 @@ checks as any user token.
 
 - The middleware gives a machine token no user (`request.user` is None).
   The permission guard refuses it (403).
-- The service guard (`app/api/guards/service.py`) admits only a machine token
+- The machine client guard (`app/api/guards/machine.py`) admits only a machine token
   whose `azp` equals `FLOWFORM_AUTH0_PROVISIONING_CLIENT_ID` and whose `scope`
   includes the route's scope (`users:provision`). With no client configured,
   it refuses every request.

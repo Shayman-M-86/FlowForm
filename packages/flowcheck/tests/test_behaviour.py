@@ -8,7 +8,7 @@ from astroid import extract_node
 pytest.importorskip("flowcheck")
 
 from flowcheck import architecture as a  # noqa: E402
-from flowcheck import codemetrics  # noqa: E402
+from flowcheck import codemetrics, explain  # noqa: E402
 from flowcheck.behaviour import paths  # noqa: E402
 from flowcheck.cfg import build  # noqa: E402
 from flowcheck.cli import report  # noqa: E402
@@ -177,7 +177,7 @@ def test_hotspots_command_combines_every_measurement():
     assert code == 0
     functions = {row["name"]: row for row in result["functions"]}
     root = functions["app.core.app.create_app"]
-    assert {"reach", "fan_out"} <= set(root["over"])
+    assert "fan_out" in root["over"]  # the composition root calls into every layer
     probe = functions["app.features.health.service.check_databases"]
     assert "shape" in probe["over"]
     # The probe's stacked loop in fixtures/frozen/health_service.py.
@@ -204,7 +204,9 @@ def test_hotspot_explanations_say_what_a_measurement_is_made_of():
     text = grant["explanations"]["inputs"]
     assert "4 parameters (project_id, session, survey_id, user_id)" in text
     assert "ProjectMembership.{project_id, status, user_id}" in text
-    assert "Coordinator.__init__" in functions["app.core.app.create_app"]["explanations"]["fan_out"]
+    # Methods are named with their class in explanations.
+    assert explain.label("app.api.guards.permissions.guard.PermissionGuard.__init__") == "PermissionGuard.__init__"
+    assert explain.label("app.api.errors.log_failure") == "log_failure"
 
 
 def test_maintainability_is_graded_lower_is_worse():
@@ -220,7 +222,7 @@ def test_visual_studio_metrics():
         assert 0 < found.index <= 100 and found.lines > 0
         depth, chain = codemetrics.depth(project, "app.features.health.errors.DatabaseUnavailableError")
         assert depth == 3 and chain[-1].endswith("Exception")
-        coupled = codemetrics.coupled(project, project.classes["app.core.container.InstantiationCoordinator"])
+        coupled = codemetrics.coupled(project, project.classes["app.api.middleware.authentication.Auth0AuthenticationMiddleware"])
         assert "app.core.settings.Settings" in coupled
         assert not any(name.startswith("typing.") for name in coupled)
     finally:

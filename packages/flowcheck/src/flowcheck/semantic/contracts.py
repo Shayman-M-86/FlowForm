@@ -18,13 +18,13 @@ SECURITY_CONTRACTS = {
     f"{a.AUTH}.user_id": "e6a69166ed1385f102d49c31d77bcea8063ec3aa2fcc4e1f196f1aacf54d1e79",
     a.AUTH0_CLIENT: "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
     f"{a.GUARD}.__init__": "5fdd0b3a96cbd5970edeed466986414a0e274189950817510ea38bf9727afdf1",
-    f"{a.GUARD}.__call__": "9f3b99304696e8bd3bf5fa8394bd090b694d82161a98a5a330fb758d69ff4797",
+    f"{a.GUARD}.__call__": "1036770a48f1c5dd25d32f7b2838eca09f7f44aee8787ad21be8ffa1511e443c",
     a.TOKENS_READ: "dde41b86fc8f5b0330a73ca24cc878dcb132bc8b433b27fbff655b2396c82ae4",
     f"{a.GRANT}.applies_to": "e85a3cc6a4e7197bb135f699ff9e6cea49982c8b384151839757919598ad4f24",
     a.GET_GRANT: "4240a63507a7cba4e627398beaddbfc3c7e80dbc94d2796d4ed472c25594c49d",
-    a.SERVICE_GUARD_ENTRY: "378c34bf899d8c33b40a3b91984583a0b8a1e671c86a06f7473974890bf5d26a",
-    f"{a.SERVICE_GUARD}.__init__": "4aca3bb222c51c4db1242edccc106fa61859c373cc24fa29930bb8e31903c8ee",
-    f"{a.SERVICE_GUARD}.__call__": "82c477ccbda2dc24ab1b9c4830cea5a96bb9b611d0b6e863b5b4b0c6f730c1ec",
+    a.MACHINE_GUARD_ENTRY: "060539b6a8642df44de4606858f852d9fd34f76eff8b88d91054d17e1b32173b",
+    f"{a.MACHINE_GUARD}.__init__": "4aca3bb222c51c4db1242edccc106fa61859c373cc24fa29930bb8e31903c8ee",
+    f"{a.MACHINE_GUARD}.__call__": "6cff7b0eba075f7f69f58ab2b116e8f1715ddb3646d7e064eb686370cd8a8ee3",
 }
 
 # The reviewed symbols each modeled guarantee depends on.
@@ -42,10 +42,10 @@ GUARD = (
     f"{a.GRANT}.applies_to",
     a.GET_GRANT,
 )
-SERVICE_GUARD_DELEGATE = (a.SERVICE_GUARD_ENTRY,)
-SERVICE_GUARD = (
-    f"{a.SERVICE_GUARD}.__init__",
-    f"{a.SERVICE_GUARD}.__call__",
+MACHINE_GUARD_DELEGATE = (a.MACHINE_GUARD_ENTRY,)
+MACHINE_GUARD = (
+    f"{a.MACHINE_GUARD}.__init__",
+    f"{a.MACHINE_GUARD}.__call__",
 )
 USER_GUARD = (a.USER_GUARD_ENTRY,)
 
@@ -56,7 +56,7 @@ USER_GUARD = (a.USER_GUARD_ENTRY,)
 UNITS = {
     "authentication": AUTHENTICATION,
     "permission guard": GUARD_DELEGATE + GUARD,
-    "service guard": SERVICE_GUARD_DELEGATE + SERVICE_GUARD,
+    "machine client guard": MACHINE_GUARD_DELEGATE + MACHINE_GUARD,
     "user guard": USER_GUARD,
 }
 

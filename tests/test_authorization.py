@@ -19,10 +19,10 @@ from litestar.testing import TestClient
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.api.guards.machine import MachineClientGuard, require_machine_scope
 from app.api.guards.permissions import tokens
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
-from app.api.guards.service import ServiceGuard, require_service_scope
 from app.core.app import create_app
 from app.core.settings import Settings
 from app.integrations.auth0.auth0 import create_auth0_client
@@ -160,7 +160,7 @@ def configured_client(monkeypatch, key):
     def client_factory(**kwargs):
         return original_client(**kwargs, transport=httpx.MockTransport(respond))
 
-    monkeypatch.setattr("app.core.container.httpx.AsyncClient", client_factory)
+    monkeypatch.setattr("app.core.app.httpx.AsyncClient", client_factory)
 
     class Lookup:
         """Stands in for ``repository.get_grant``."""
@@ -483,7 +483,7 @@ def test_machine_token_has_no_user_and_is_refused_by_the_permission_guard(config
     assert not calls
 
 
-def test_service_guard_admits_only_the_configured_client_with_the_scope(configured_client, key):
+def test_machine_client_guard_admits_only_the_configured_client_with_the_scope(configured_client, key):
     client, lookup, calls = configured_client
 
     @post("/check", status_code=200, opt={"scope": "users:provision"})
@@ -494,9 +494,9 @@ def test_service_guard_admits_only_the_configured_client_with_the_scope(configur
     async def undeclared() -> None:
         calls.append("undeclared")
 
-    client.app.register(Router("/service-probe", route_handlers=[check, undeclared], guards=[require_service_scope]))
+    client.app.register(Router("/machine-probe", route_handlers=[check, undeclared], guards=[require_machine_scope]))
 
-    def status(token: str | None, path: str = "/service-probe/check") -> int:
+    def status(token: str | None, path: str = "/machine-probe/check") -> int:
         headers = {"Authorization": "Bearer " + token} if token else {}
         return client.post(path, headers=headers).status_code
 
@@ -512,12 +512,12 @@ def test_service_guard_admits_only_the_configured_client_with_the_scope(configur
         machine_token(key, gty=None),  # then it is a user token without a user claim
     ):
         assert status(token) in (401, 403)
-    assert status(machine_token(key), "/service-probe/undeclared") == 500
+    assert status(machine_token(key), "/machine-probe/undeclared") == 500
     assert calls == ["service", "service"]
 
 
-def test_service_guard_without_a_configured_client_refuses_everything():
-    guard = ServiceGuard(None)
+def test_machine_client_guard_without_a_configured_client_refuses_everything():
+    guard = MachineClientGuard(None)
     connection: Any = SimpleNamespace(auth={"gty": "client-credentials", "azp": None, "scope": "users:provision"})
     handler: Any = SimpleNamespace(opt={"scope": "users:provision"})
     with pytest.raises(PermissionDeniedException):

@@ -326,8 +326,8 @@ class FlowFormApplication:
                 if authenticated and self.contract(contracts.USER_GUARD, function):
                     self.entry(a.USER_GUARD_ENTRY, frame.context.name, "request", "authorization", function, path, ("user identity",))
                 continue
-            if guard_type == a.SERVICE_GUARD_ENTRY:
-                authorized = self.authorize_service(function, path, opt, app, authenticated, state, frame) or authorized
+            if guard_type == a.MACHINE_GUARD_ENTRY:
+                authorized = self.authorize_machine(function, path, opt, app, authenticated, state, frame) or authorized
                 continue
             if guard_type == a.GUARD_ENTRY:
                 if not self.contract(contracts.GUARD_DELEGATE, function):
@@ -406,28 +406,28 @@ class FlowFormApplication:
             authorized = True
         return authorized
 
-    def authorize_service(self, function, path, opt, app, authenticated, state, frame):
+    def authorize_machine(self, function, path, opt, app, authenticated, state, frame):
         """Admit only the configured machine client with the route's scope."""
-        if not self.contract(contracts.SERVICE_GUARD_DELEGATE, function):
+        if not self.contract(contracts.MACHINE_GUARD_DELEGATE, function):
             return False
-        guard = self.fields(self.fields(app, state).get("state", UNKNOWN), state).get(a.SERVICE_GUARD_STATE, UNKNOWN)
-        if self.symbol(guard, state) != a.SERVICE_GUARD:
+        guard = self.fields(self.fields(app, state).get("state", UNKNOWN), state).get(a.MACHINE_GUARD_STATE, UNKNOWN)
+        if self.symbol(guard, state) != a.MACHINE_GUARD:
             self.e.note(
                 function,
-                a.SERVICE_GUARD_ENTRY,
-                f"Application state {a.SERVICE_GUARD_STATE} does not resolve to the configured ServiceGuard",
+                a.MACHINE_GUARD_ENTRY,
+                f"Application state {a.MACHINE_GUARD_STATE} does not resolve to the configured MachineClientGuard",
             )
             return False
         scope = opt.get("scope", UNKNOWN)
-        if not (authenticated and scope.known and self.contract(contracts.SERVICE_GUARD, function)):
+        if not (authenticated and scope.known and self.contract(contracts.MACHINE_GUARD, function)):
             self.e.note(
                 function,
-                a.SERVICE_GUARD,
-                "Service authorization requires a modeled identity, a declared scope and a reviewed guard contract",
+                a.MACHINE_GUARD,
+                "Machine-client authorization requires a modeled identity, a declared scope and a reviewed guard contract",
             )
             return False
         self.entry(
-            a.SERVICE_GUARD_ENTRY,
+            a.MACHINE_GUARD_ENTRY,
             frame.context.name,
             "request",
             "authorization",
@@ -538,8 +538,10 @@ class FlowFormApplication:
                 proof=(f"Advanced Alchemy {name}; database={fields.get('database', UNKNOWN).constant}",),
                 fields={"database": fields.get("database", UNKNOWN)},
             )
+        elif "thunk" in self.e.facts(target := fields.get("target", registration), state).kinds:
+            # Provide(lambda: surveys): the instance built at startup, as is.
+            value = self.fields(target, state).get("value", UNKNOWN)
         else:
-            target = fields.get("target", registration)
             function = self.project.functions.get(target.symbol)
             if not function:
                 self.e.note(frame.node, target.symbol, "Dependency provider is unresolved")

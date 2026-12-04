@@ -70,10 +70,10 @@ lifetime = "request"
 established_by = ["app.api.guards.permissions.guard.require_permission"]
 lifetime = "request"
 
-[guarantees.service_authorized]
+[guarantees.machine_authorized]
 # A machine token from the configured client carrying the scope the route
 # declares (opt["scope"]); never a user (docs/architecture/authentication.md).
-established_by = ["app.api.guards.service.require_service_scope"]
+established_by = ["app.api.guards.machine.require_machine_scope"]
 lifetime = "request"
 
 [guarantees.user_authenticated]
@@ -101,9 +101,18 @@ requires = ["authenticated", "authorized"]
 effects = []  # the survey service is still a stub
 produces = ["SurveyId", "ProjectId"]
 
+# TODO(fake-encryption-demo): TEMPORARY AND FAKE endpoints; delete with the demo.
+[operations."POST /fake-encryption/encrypt"]
+requires = ["authenticated", "user_authenticated"]
+effects = []
+
+[operations."POST /fake-encryption/decrypt"]
+requires = ["authenticated", "user_authenticated"]
+effects = []
+
 [operations."POST /users/provision"]
 # Called only by the Auth0 Post-Login Action.
-requires = ["authenticated", "service_authorized"]
+requires = ["authenticated", "machine_authorized"]
 effects = ["write:users", "read:users"]
 produces = ["UserId"]
 

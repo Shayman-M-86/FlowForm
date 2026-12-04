@@ -32,7 +32,7 @@ def check(root):
 def test_core_raised_errors_and_enums_are_not_startup_dependencies(app_copy):
     append(
         app_copy,
-        "app/core/container.py",
+        "app/core/app.py",
         """
         import enum
         from app.core.errors import ApplicationError
@@ -48,7 +48,7 @@ def test_core_raised_errors_and_enums_are_not_startup_dependencies(app_copy):
         app_copy,
         SERVICE,
         """
-        from app.core.container import Mode
+        from app.core.app import Mode
         from app.core.errors import ApplicationError
         def probe(value):
             if not value:

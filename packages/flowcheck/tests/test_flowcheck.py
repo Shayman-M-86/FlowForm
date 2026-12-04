@@ -41,7 +41,7 @@ def app_copy(tmp_path):
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     (tmp_path / "app/features/surveys/repository.py").write_text(dedent(REPO_SOURCE))
-    container = tmp_path / "app/core/container.py"
+    container = tmp_path / "app/core/app.py"
     container.write_text(
         container.read_text() + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
     )

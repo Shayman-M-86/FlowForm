@@ -56,6 +56,12 @@ ENTRY_MODULES = ("app.database.migrations.env", "app.database.seed_permissions")
 # FlowForm-owned symbols ---------------------------------------------------------
 
 APP_FACTORY = "app.core.app.create_app"
+# Feature services create_app constructs once: the base class, the class
+# attribute naming the route parameter that receives the instance, and the
+# function that registers instances as dependencies.
+FEATURE_SERVICE = "app.api.services.FeatureService"
+FEATURE_SERVICE_KEY = "dependency_key"
+PROVIDE_SERVICES = "app.core.factory_functions.provide_services"
 SETTINGS = "app.core.settings.Settings"
 DATABASE_CONFIG = "app.database.config.DatabaseConfig"
 CORE_DATABASE = "core"
@@ -69,10 +75,10 @@ GET_GRANT = "app.api.guards.permissions.repository.get_grant"
 GET_GRANT_PARAMETERS = ("session", "user_id", "project_id", "survey_id")
 # Application-state key holding the PermissionGuard instance.
 PERMISSION_GUARD_STATE = "permission_guard"
-# Machine-to-machine routes: the service guard and its application-state key.
-SERVICE_GUARD = "app.api.guards.service.ServiceGuard"
-SERVICE_GUARD_ENTRY = "app.api.guards.service.require_service_scope"
-SERVICE_GUARD_STATE = "service_guard"
+# Machine-to-machine routes: the machine client guard and its application-state key.
+MACHINE_GUARD = "app.api.guards.machine.MachineClientGuard"
+MACHINE_GUARD_ENTRY = "app.api.guards.machine.require_machine_scope"
+MACHINE_GUARD_STATE = "machine_client_guard"
 USER_GUARD_ENTRY = "app.api.guards.user.require_user"
 # Path parameters the reviewed guard reads to scope a grant.
 GUARD_RESOURCE_PARAMETERS = ("project_id", "survey_id")

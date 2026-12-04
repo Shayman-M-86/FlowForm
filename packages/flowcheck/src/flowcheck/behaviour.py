@@ -16,7 +16,7 @@ and the framework hand-offs between them. ``flowcheck complexity`` measures:
     findings      FlowCheck findings inside those functions
 
 A reviewed security contract (semantic/contracts.py: authentication, the
-permission guard, the service guard) counts as one function in one file and
+permission guard, the machine client guard) counts as one function in one file and
 one mechanism, not as everything it runs: a route relies on its guarantee the way it relies on a
 library call. This holds only while every symbol of the contract is reviewed;
 what a behaviour reaches of a changed contract counts as its own code (and the

@@ -14,7 +14,10 @@ REPOSITORY = Path(__file__).resolve().parents[3]
 
 SERVICE = "app/features/surveys/service.py"
 ROUTES = "app/features/surveys/routes.py"
-CONTAINER = "app/core/container.py"
+CONTAINER = "app/core/app.py"  # the composition root
+# The key cache entry in create_app's dependencies: scenarios register
+# another dependency by appending to it.
+KEY_CACHE_DEPENDENCY = '"key_cache": Provide(provide_key_cache, sync_to_thread=False),'
 
 
 def replace(root, path, old, new, extra=""):
@@ -57,28 +60,55 @@ def semantic_route(root, body, parameters="data: SurveyRead", extra=""):
 def shared_service(root, source):
     """Add a service class core constructs and provides to routes."""
     append(root, SERVICE, source)
-    container = root / "app/core/container.py"
+    container = root / "app/core/app.py"
     text = container.read_text()
     edits = (
         (
-            "self.http = self.build_clients()",
-            "self.http = self.build_clients()\n        self.surveys = SurveyService()",
+            "http = httpx.AsyncClient(timeout=5, follow_redirects=False)",
+            "http = httpx.AsyncClient(timeout=5, follow_redirects=False)\n    surveys = SurveyService()",
         ),
         (
-            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(self.provide_surveys, sync_to_thread=False)}',
-        ),
-        (
-            "    def build_clients(self)",
-            "    def provide_surveys(self):\n        return self.surveys\n\n    def build_clients(self)",
+            KEY_CACHE_DEPENDENCY,
+            KEY_CACHE_DEPENDENCY + ' "surveys": Provide(lambda: surveys, sync_to_thread=False),',
         ),
     )
     for old, new in edits:
-        # Fail loudly if the container changes shape, rather than silently
+        # Fail loudly if the composition root changes shape, rather than silently
         # building a scenario that is never wired in.
-        assert old in text, f"update shared_service: container lacks {old!r}"
+        assert old in text, f"update shared_service: the composition root lacks {old!r}"
         text = text.replace(old, new, 1)
     container.write_text(text + "\nfrom app.features.surveys.service import SurveyService\n")
+
+
+def feature_service(root, variable="survey_service", key="survey_service", register=True):
+    """Add a FeatureService to the surveys service and wire it in create_app:
+    constructed into ``variable`` and, when ``register``, passed to
+    provide_services. Defaults are the correct wiring."""
+    append(
+        root,
+        SERVICE,
+        f"""
+        from app.api.services import FeatureService
+        class SurveyService(FeatureService):
+            dependency_key = "{key}"
+        """,
+    )
+    replace(
+        root,
+        CONTAINER,
+        "http = httpx.AsyncClient(timeout=5, follow_redirects=False)",
+        f"http = httpx.AsyncClient(timeout=5, follow_redirects=False)\n    {variable} = SurveyService()",
+    )
+    if register:
+        replace(root, CONTAINER, KEY_CACHE_DEPENDENCY, KEY_CACHE_DEPENDENCY + f" **provide_services({variable}),")
+    append(
+        root,
+        CONTAINER,
+        """
+        from app.core.factory_functions import provide_services
+        from app.features.surveys.service import SurveyService
+        """,
+    )
 
 
 def validation_route(
@@ -133,22 +163,22 @@ def install_frozen(root: Path) -> None:
     (root / "app/features/health/service.py").write_text((FROZEN / "health_service.py").read_text())
     replace(root, "app/core/app.py", "from app.api.errors import EXCEPTION_HANDLERS", "from app.api.errors import exception_handlers")
     replace(root, "app/core/app.py", "exception_handlers=EXCEPTION_HANDLERS,", "exception_handlers=exception_handlers(),")
-    container = "app/core/container.py"
+    composition = "app/core/app.py"
     replace(
         root,
-        container,
-        "            SQLAlchemyPlugin(config=[self.core_db, self.response_db]),\n",
-        "            SQLAlchemyPlugin(config=[self.core_db, self.response_db]),\n            problem_details_plugin(),\n",
+        composition,
+        "plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), *telemetry_plugins],",
+        "plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), problem_details_plugin(), *telemetry_plugins],",
     )
     replace(
         root,
-        container,
-        '            # The exception handlers log failures themselves (see app/api/errors.py).\n            log_exceptions="never",\n',
-        '            log_exceptions="always",\n            exception_logging_handler=log_exception,\n',
+        composition,
+        '        # The exception handlers log failures themselves (see app/api/errors.py).\n        log_exceptions="never",\n',
+        '        log_exceptions="always",\n        exception_logging_handler=log_exception,\n',
     )
     replace(
         root,
-        container,
+        composition,
         "from app.core.settings import Settings\n",
         "from app.api.errors import log_exception, problem_details_plugin\nfrom app.core.settings import Settings\n",
     )

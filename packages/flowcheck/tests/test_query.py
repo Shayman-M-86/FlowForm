@@ -65,7 +65,7 @@ def test_graph_returns_nodes_and_located_edges(capsys):
 
 
 def test_files_imports_consumers_outline_and_constraints(capsys):
-    _, data = ask(capsys, "imports", "app/core/container.py")
+    _, data = ask(capsys, "imports", "app/core/app.py")
     assert any(row["file"] == "app/api/errors.py" and row["cross_domain"] for row in data["imports"])
     assert "litestar" in data["third_party"] and "functools" in data["standard_library"]
     _, data = ask(capsys, "consumers", "app/models/schema/types.py")

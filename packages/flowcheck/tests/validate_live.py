@@ -20,7 +20,7 @@ APPENDED = [case for case in CASES if isinstance(case.bad, str)]
 def main():
     root = REPOSITORY
     touched = {case.target for case in APPENDED} | {
-        "app/core/container.py",
+        "app/core/app.py",
         "app/features/surveys/repository.py",
     }
     originals = {path: (root / path).read_bytes() if (root / path).exists() else None for path in touched}
@@ -28,7 +28,7 @@ def main():
     results = []
     try:
         (root / "app/features/surveys/repository.py").write_text(dedent(REPO_SOURCE))
-        container = root / "app/core/container.py"
+        container = root / "app/core/app.py"
         container.write_text(
             container.read_text() + "\nfrom app.features.surveys.service import ProbeService\n\ndef build_probe():\n    return ProbeService()\n"
         )

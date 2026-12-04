@@ -4,6 +4,7 @@ import json
 
 from flowcheck import git
 from flowcheck.cli import report
+from support import KEY_CACHE_DEPENDENCY
 from test_flowcheck import REPO_SOURCE, REPOSITORY
 from test_semantics import ROUTES, SERVICE, append, route, shared_service
 
@@ -44,22 +45,24 @@ def setup(root, kind, variant):
             SERVICE,
             "class RequestService:\n    def __init__(self, session):\n        self.session = session\ndef provide_request_service(core_session):\n    return RequestService(core_session)\n",
         )
-        container = root / "app/core/container.py"
+        container = root / "app/core/app.py"
         cached = variant != "corrected"
         target = "provide_request_service" if variant != "necessary" else "provide_key_cache"
-        text = container.read_text().replace(
-            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-            f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide({target}, use_cache={cached}, sync_to_thread=False)}}',
+        text = container.read_text()
+        assert KEY_CACHE_DEPENDENCY in text, "update validate_semantics_live: create_app lost the key cache dependency"
+        text = text.replace(
+            KEY_CACHE_DEPENDENCY,
+            KEY_CACHE_DEPENDENCY + f' "surveys": Provide({target}, use_cache={cached}, sync_to_thread=False),',
         )
         container.write_text(text + "\nfrom app.features.surveys.service import provide_request_service\n")
         route(root, "return None", "surveys: NamedDependency[object]")
     elif kind == "fork":
         if variant == "incorrect":
-            container = root / "app/core/container.py"
+            container = root / "app/core/app.py"
             container.write_text(
                 container.read_text().replace(
-                    "self.http = self.build_clients()",
-                    "self.http = self.build_clients()\n        self.cache = SharedKeyCache('probe', 64)",
+                    "http = httpx.AsyncClient(timeout=5, follow_redirects=False)",
+                    "http = httpx.AsyncClient(timeout=5, follow_redirects=False)\n    cache = SharedKeyCache('probe', 64)",
                 )
                 + "\nfrom flowform_cache import SharedKeyCache\n"
             )
@@ -116,7 +119,7 @@ def main():
     touched = [
         SERVICE,
         ROUTES,
-        "app/core/container.py",
+        "app/core/app.py",
         "app/features/surveys/repository.py",
     ]
     originals = {name: (root / name).read_bytes() if (root / name).exists() else None for name in touched}

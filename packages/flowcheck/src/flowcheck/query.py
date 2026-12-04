@@ -828,7 +828,7 @@ QUESTIONS: dict[str, dict[str, Any]] = {
     "imports": {
         "run": imports,
         "help": "the app files a file imports (line, directory distance, cross-domain) and its external packages",
-        "examples": ["imports app/core/container.py"],
+        "examples": ["imports app/core/app.py"],
     },
     "consumers": {
         "run": consumers,
@@ -898,7 +898,7 @@ QUESTIONS: dict[str, dict[str, Any]] = {
     "metrics": {
         "run": metrics,
         "help": "a function's, class's or file's measurements against their limits, with explanations (and dimensions, for a function)",
-        "examples": ["metrics get_grant", "metrics InstantiationCoordinator", "metrics app/core/container.py"],
+        "examples": ["metrics get_grant", "metrics PermissionGuard", "metrics app/core/app.py"],
     },
     "findings": {
         "run": findings,

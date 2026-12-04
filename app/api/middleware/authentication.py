@@ -7,7 +7,7 @@
 # - User token: ``request.user`` is the ``UserId`` from the configured claim. A
 #   user token without a valid claim is refused (401).
 # - Machine token (client credentials): ``request.user`` is None. Only routes
-#   behind the service guard accept these.
+#   behind the machine client guard accept these.
 #
 # The verified claims are on ``request.auth`` either way.
 

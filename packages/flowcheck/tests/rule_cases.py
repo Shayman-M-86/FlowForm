@@ -13,9 +13,11 @@ from textwrap import dedent
 
 from support import (
     CONTAINER,
+    KEY_CACHE_DEPENDENCY,
     ROUTES,
     SERVICE,
     append,
+    feature_service,
     install_frozen,
     path_route,
     replace,
@@ -71,8 +73,8 @@ def cached_provider(provider, cached):
         replace(
             root,
             CONTAINER,
-            'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-            f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide({provider}, use_cache={cached}, sync_to_thread=False)}}',
+            KEY_CACHE_DEPENDENCY,
+            KEY_CACHE_DEPENDENCY + f' "surveys": Provide({provider}, use_cache={cached}, sync_to_thread=False),',
             "\nfrom app.features.surveys.service import provide_request_service\n",
         )
         semantic_route(root, "return None", "surveys: NamedDependency[object]")
@@ -84,8 +86,8 @@ def cache_in_constructor(root):
     replace(
         root,
         CONTAINER,
-        "self.http = self.build_clients()",
-        "self.http = self.build_clients()\n        self.cache = SharedKeyCache('probe', 64)",
+        "http = httpx.AsyncClient(timeout=5, follow_redirects=False)",
+        "http = httpx.AsyncClient(timeout=5, follow_redirects=False)\n    cache = SharedKeyCache('probe', 64)",
         "\nfrom flowform_cache import SharedKeyCache\n",
     )
 
@@ -1044,6 +1046,21 @@ CASES = [
         def probe():
             return limits(True)["surveys"]
     """,
+        ),
+    ),
+    Case(
+        "FF-R3-018",
+        SERVICE,
+        # A service class that is not a FeatureService: routes cannot receive it.
+        bad="""
+        class SurveyService:
+            def __init__(self, cipher):
+                self.cipher = cipher
+    """,
+        clean=(
+            unchanged,
+            # Subclassed, keyed, constructed into a variable of that name, registered.
+            feature_service,
         ),
     ),
     Case(

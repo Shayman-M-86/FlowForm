@@ -112,10 +112,10 @@ This distinction already matters in FlowForm:
 
 | Resource | Current origin and ownership | Evidence |
 | --- | --- | --- |
-| HTTP client | Created during application construction and closed through the registered lifespan | `InstantiationCoordinator.build_clients`, `build_lifespans`, `lifespan` |
+| HTTP client | Created during application construction and closed through the registered lifespan | `create_app` constructs `http`; `http_lifespan` closes it |
 | Key-cache handle | Opened in each worker's application lifespan and retained on app state | `key_cache_lifespan` assigns `app.state.key_cache` |
-| Injected key cache | The provider runs per request but returns the existing app-state handle | `build_dependencies` uses uncached `Provide(provide_key_cache)`; provider returns `state.key_cache` |
-| Core/response engines and session factories | Application infrastructure owned by the SQLAlchemy plugin | `database_configs`, coordinator engine setup, plugin lifecycle |
+| Injected key cache | The provider runs per request but returns the existing app-state handle | `create_app` registers uncached `Provide(provide_key_cache)`; provider returns `state.key_cache` |
+| Core/response engines and session factories | Application infrastructure owned by the SQLAlchemy plugin | `database_configs`, engine setup in `create_app`, plugin lifecycle |
 | Core/response sessions | Request-owned sessions retained in the connection scope and cleaned up by the plugin | Named plugin dependency keys and installed `SQLAlchemyAsyncConfig.provide_session` |
 | Guard's own database session | Opened inside the permission lookup branch and closed at context exit | `PermissionGuard.__call__` uses `async with self.sessions()` |
 | Authenticated identity and authorization context | Specific to the current authenticated request | Authentication middleware and permission guard state assignments |

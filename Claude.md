@@ -1,4 +1,4 @@
-## Before reading code: ask a question, then query
+# Before reading code: ask a question, then query
 
 Every lookup should answer a question the task raises ("what does `create_project` write?", "who calls `get_grant`?"), not survey a directory. FlowCheck answers most of them without reading whole files; the full list is under "Finding your way around" below, and `flowcheck query -h` shows every question.
 
@@ -13,6 +13,7 @@ FlowForm uses a feature-based modular monolith built with Litestar.
 The application is organized around API features, independent worker workflows, and reusable components. Each component owns its functionality, with shared abstractions introduced only when justified.
 
 The architecture prioritizes:
+
 - Local ownership: Keep functionality close to its primary consumer.
 - Minimal abstraction: Introduce classes, factories, and additional layers only when useful.
 - Explicit data access: Database operations and returned data structures should be predictable.
@@ -24,13 +25,13 @@ Location: app/features/
 Features represent functional areas of the API. For example, surveys manages survey operations, while projects manages project operations.
 
 Each feature owns the components necessary to implement its functionality.
-Component	Responsibility
-routes.py	Declares Litestar endpoints and delegates to services.
-schemas.py	Defines endpoint-specific request and response models.
-service.py	Implements business logic and coordinates operations.
-repository.py	Defines database queries and persistence operations.
-errors.py	Defines feature-specific application errors.
-dependencies.py	Provides feature-specific dependency wiring when needed.
+Component Responsibility
+routes.py Declares Litestar endpoints and delegates to services.
+schemas.py Defines endpoint-specific request and response models.
+service.py Implements business logic and coordinates operations.
+repository.py Defines database queries and persistence operations.
+errors.py Defines feature-specific application errors.
+dependencies.py Provides feature-specific dependency wiring when needed.
 Complex features may split services and repositories into subpackages.
 
 Features may reuse shared models and capabilities rather than duplicating functionality.
@@ -54,7 +55,8 @@ Reusable HTTP-specific functionality belongs within the API boundary, even when 
 An API extension may contain its own services, repositories, caching, and dependency providers.
 
 For example:
-```
+
+```ascii-tree
 api/
 ├── guards/
 │   └── permissions.py
@@ -68,6 +70,7 @@ api/
         ├── tokens.py
         └── dependencies.py
 ```
+
 The permission guard integrates with Litestar. The authorization extension handles permission resolution, token verification, and caching. The execution coordinator handles concurrent request execution where required.
 
 API extensions may use shared capabilities and integrations without becoming capabilities themselves.
@@ -97,6 +100,7 @@ Locations: app/models/, app/core/errors.py, and feature-local schemas and errors
 Shared models represent reusable data structures rather than endpoint-specific API contracts.
 
 For example, a shared SurveyDefinition may be incorporated into multiple request or response schemas without duplicating its definition.
+
 - app/models/ contains shared, transport-independent data structures.
 - Feature schemas.py defines request and response contracts.
 - app/database/models/ contains database table mappings.
@@ -117,6 +121,7 @@ Repositories return predictable, typed data structures and avoid implicit databa
 
 Repositories receive database sessions rather than constructing database infrastructure.
 app/database/ manages database engines, session factories, transaction utilities, ORM mappings, and migrations.
+
 - Engines and session factories are initialized at application startup.
 - Database sessions are scoped to individual requests, jobs, or units of work.
 - Feature services and worker workflows own transaction decisions by default.
@@ -141,16 +146,21 @@ Location: app/core/
 
 Core owns application configuration, dependency construction, and resource lifecycle management.
 FlowForm uses centralized dependency construction with Litestar dependency injection.
+
 - Core constructs long-lived services, capabilities, and infrastructure clients at startup.
-- Feature services receive shared dependencies through their constructors and are reused across requests.
+- `create_app` constructs in five fixed, labelled stages, each using only earlier ones: settings, integrations (external systems and infrastructure clients), guards, capabilities, feature services. It then assembles the Litestar app from them without constructing anything new.
+- Feature services receive shared dependencies through their constructors and are reused across requests. A service instance subclasses `FeatureService` (`app/api/services.py`) and sets `dependency_key`, the route parameter name that receives it; `create_app` holds it in a variable of that name and passes it to `provide_services`, which refuses it at startup if no variable of that name holds it.
 - Litestar injects existing service instances and request-scoped resources into routes.
 - Request-specific resources, such as database sessions and authorization contexts, are passed to service methods rather than stored on shared instances.
 - Workers reuse shared infrastructure but manage their own execution-scoped resources.
 Shared instances must be safe for concurrent use. Simple functionality may remain ordinary functions.
-```
-# core/container.py
+
+```python
+# core/app.py (create_app): construct in dependency order, register once
 encryption = Encryption(kms_client)
 surveys = SurveyService(encryption)
+...
+dependencies={"surveys": Provide(lambda: surveys, sync_to_thread=False), ...}
 
 # features/surveys/service.py
 class SurveyService:
@@ -169,6 +179,7 @@ async def create_survey(
 ):
     return await surveys.create(data, db)
 ```
+
 The surveys dependency resolves to the existing service instance through a registered Litestar provider, while db is request-scoped.
 
 Configured dependencies are constructed once rather than repeatedly passed through unrelated layers.
@@ -182,19 +193,19 @@ Features, capabilities, and workers may emit structured events or custom traces.
 
 Sensitive information, including credentials, encryption keys, and private survey responses, must not be exposed through telemetry.
 When adding functionality, place it according to its ownership and intended consumers.
-Functionality	Location
-API business operation	features/
-Shared HTTP functionality	api/
-Complex reusable API behaviour	api/extensions/
-Background workflow	workers/
-Reusable application functionality	capabilities/
-Feature-specific database query	Feature repository
-Shared database query	repositories/
-Shared data structure	models/
-External provider communication	integrations/
-Database infrastructure	database/
-Dependency construction and configuration	core/
-Application instrumentation	observability/
+Functionality Location
+API business operation features/
+Shared HTTP functionality api/
+Complex reusable API behaviour api/extensions/
+Background workflow workers/
+Reusable application functionality capabilities/
+Feature-specific database query Feature repository
+Shared database query repositories/
+Shared data structure models/
+External provider communication integrations/
+Database infrastructure database/
+Dependency construction and configuration core/
+Application instrumentation observability/
 Final convention: Organize code by responsibility and ownership. Keep implementation local by default, share functionality when justified, and avoid abstractions that do not provide practical value.
 
 ## Equivalent components, equivalent contracts

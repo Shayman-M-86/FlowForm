@@ -44,7 +44,6 @@ from that checkout's root, on its `.venv` (FlowCheck's providers need the
 app's interpreter), and syncs the venv through uv if FlowCheck is missing.
 `flowcheck` is a default uv group, so a plain `uv sync` keeps it installed.
 
-
 `visualize` writes one HTML page (choose the file with `--output`). Its
 **Execution** view shows, per route, startup, lifespan hook or worker, the
 functions that run, the libraries they call and the semantic events they
@@ -167,6 +166,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R3-015` | R3 | A call passes a value with one declared identity (from its parameter or field annotation) to a parameter or field declared with another: a survey id where a project id is expected | all of `app/` | Error |
 | `FF-R3-016` | R3 | An ORM column holds an identity that system.toml does not allow in that model's store (a person's id in the response database) | all of `app/` | Error |
 | `FF-R3-017` | R3 | A route handler calls app code other than its own feature's service (module functions, or methods on an injected service instance) or a capability, constructs app classes other than schemas and errors, or performs a database operation or transaction itself | all of `app/` | Error |
+| `FF-R3-018` | R3 | A class in a feature service module that does not subclass FeatureService with a dependency_key, or that create_app does not hold in a variable named after that key and pass to provide_services | all of `app/` | Error |
 | `FF-R4-001` | R4 | A normalization, formatting, serialization or parsing helper discards a database/external-operation result, directly or through resolved local calls | all of `app/` | Warning |
 | `FF-R4-002` | R4 | A function reads an input from interpreter or thread state (the active exception, the current frame, thread-locals, a copied context) instead of receiving it | all of `app/` | Warning |
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |

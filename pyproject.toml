@@ -134,6 +134,8 @@ files = { cross_domain = 8 }
 # Measurements not graded for these files (still shown by `flowcheck hotspots`).
 # The shared enums are vocabulary every layer imports: many consumers is their purpose.
 "app/models/schema/enums.py" = ["consumers"]
+# The composition root constructs and wires every layer: importing them all is its job.
+"app/core/app.py" = ["imports", "cross_domain"]
 
 [tool.pytest.ini_options]
 # The application's tests only. FlowCheck's suite (packages/flowcheck/tests)

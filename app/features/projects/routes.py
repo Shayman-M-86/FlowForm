@@ -7,9 +7,7 @@ from litestar import Request, Router, delete, get, patch, post
 from litestar.datastructures import State
 from litestar.params import JSONBody
 
-from app.api.guards.permissions.guard import require_permission
-from app.api.guards.permissions.permission_set import PERMISSIONS
-from app.api.guards.user import require_user
+from app.api.guards import PERMISSIONS, require_permission, require_user
 from app.database.sessions import DbSession
 from app.features.projects import service
 from app.features.projects.schemas import CreateProjectRequest, ProjectPermissions, ProjectRead, UpdateProjectRequest

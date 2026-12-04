@@ -2,8 +2,7 @@
 
 from litestar import Router, get
 
-from app.api.guards.permissions.guard import require_permission
-from app.api.guards.permissions.permission_set import PERMISSIONS
+from app.api.guards import PERMISSIONS, require_permission
 from app.features.surveys import service
 from app.features.surveys.schemas import SurveyRead
 from app.models.schema.types import PathProjectId, PathSurveyId

@@ -335,6 +335,11 @@ class Execution:
             return self.attribute(self.eval(node.expr, state, frame), node.attrname, state, frame, node)
         if isinstance(node, nodes.Await):
             return self.eval(node.value, state, frame)
+        if type(node) is nodes.Lambda and not node.args.arguments and isinstance(node.body, (nodes.Name, nodes.Attribute, nodes.Const)):
+            # `lambda: surveys`: a value handed over unevaluated. Its body has no
+            # effects, so it is evaluated here and returned when called
+            # (a dependency provider: Provide(lambda: surveys)).
+            return self.fresh(state, node, frame, kind="thunk", fields={"value": self.eval(node.body, state, frame)})
         if isinstance(node, (nodes.List, nodes.Tuple, nodes.Set)):
             values = []
             for item in node.elts:

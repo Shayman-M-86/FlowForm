@@ -9,7 +9,7 @@ pytest.importorskip("flowcheck")
 from flowcheck.cli import main, report  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.rules import analyse  # noqa: E402
-from support import append, shared_service  # noqa: E402, F401
+from support import CONTAINER, KEY_CACHE_DEPENDENCY, append, replace, shared_service  # noqa: E402, F401
 from support import semantic_route as route  # noqa: E402
 from test_flowcheck import app_copy as app_copy  # noqa: E402
 
@@ -209,12 +209,13 @@ def test_nested_provider_caching_does_not_confuse_visibility_and_lifetime(app_co
             return RequestService(core_session)
     """,
     )
-    container = app_copy / "app/core/container.py"
-    text = container.read_text().replace(
-        'return {"key_cache": Provide(provide_key_cache, sync_to_thread=False)}',
-        f'return {{"key_cache": Provide(provide_key_cache, sync_to_thread=False), "surveys": Provide(provide_request_service, use_cache={cached}, sync_to_thread=False)}}',
+    replace(
+        app_copy,
+        CONTAINER,
+        KEY_CACHE_DEPENDENCY,
+        KEY_CACHE_DEPENDENCY + f' "surveys": Provide(provide_request_service, use_cache={cached}, sync_to_thread=False),',
+        "\nfrom app.features.surveys.service import provide_request_service\n",
     )
-    container.write_text(text + "\nfrom app.features.surveys.service import provide_request_service\n")
     route(app_copy, "return None", "surveys: NamedDependency[service.RequestService]")
     assert bool(findings(app_copy, "FF-R2-004")) is cached
 
@@ -314,7 +315,7 @@ def test_permission_delegate_requires_reviewed_code_and_configured_state(app_cop
         source = app_copy / "app/core/app.py"
         source.write_text(
             source.read_text().replace(
-                "state=coordinator.build_state(),",
+                'state=State({"permission_guard": permission_guard, "machine_client_guard": machine_client_guard}),',
                 "state={},",
             )
         )
@@ -451,8 +452,8 @@ def test_key_cache_injection_exposes_resource_lifetime_separately(app_copy):
 
 
 def test_custom_auth_exclusion_withholds_identity_and_authorization(app_copy):
-    container = app_copy / "app/core/container.py"
-    container.write_text(container.read_text().replace("async_client=self.http,", "async_client=self.http, exclude='^/projects',"))
+    container = app_copy / "app/core/app.py"
+    container.write_text(container.read_text().replace("async_client=http)", "async_client=http, exclude='^/projects')"))
     graph = Project(app_copy).execution()
     survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ()
@@ -657,9 +658,9 @@ def test_factory_lifetime_comes_from_its_real_caller(app_copy):
             return httpx.AsyncClient()
     """,
     )
-    container = app_copy / "app/core/container.py"
+    container = app_copy / "app/core/app.py"
     container.write_text(
-        container.read_text().replace("self.http = self.build_clients()", "self.http = make_http()")
+        container.read_text().replace("http = httpx.AsyncClient(timeout=5, follow_redirects=False)", "http = make_http()")
         + "\nfrom app.features.surveys.service import make_http\n"
     )
     assert not findings(app_copy, "FF-R2-001")
