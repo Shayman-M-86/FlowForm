@@ -21,6 +21,8 @@ ROLES = 3
 
 CAPTURED_CLOSURE = rule(
     "FF-C-008",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="warning",
     detection=f"A nested function reads {CAPTURES} or more of its definer's locals without receiving them, and is handed out of its definer (returned, passed or stored) to run later",
@@ -30,6 +32,8 @@ CAPTURED_CLOSURE = rule(
 
 EMBEDDED_BEHAVIOUR = rule(
     "FF-C-009",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="warning",
     detection="A lambda containing a decision (conditional, comparison, boolean operator or comprehension) passed as an argument to an object being constructed",
@@ -39,6 +43,8 @@ EMBEDDED_BEHAVIOUR = rule(
 
 MIXED_RESPONSIBILITIES = rule(
     "FF-C-010",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="warning",
     detection=f"A function with {ROLES} or more distinct roles: constructing objects, installing process-wide state, defining behaviour that runs later, owning a resource lifecycle",

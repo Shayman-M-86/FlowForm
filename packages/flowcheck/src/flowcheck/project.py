@@ -39,9 +39,10 @@ def source_path(root: Path):
 
 class Project:
     @timing.timed("project.build")
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, model=None):
         inference.reset()
         self.root = root
+        self.repository_model = model
         self.modules: dict[str, nodes.Module] = {}
         self.paths: dict[str, str] = {}
         self.sources: dict[str, str] = {}
@@ -60,8 +61,12 @@ class Project:
             self.modules[module] = tree
             self.paths[module] = relative
             self.sources[module] = source
-        with timing.measure("project.import_graph"), source_path(root):
-            self.graph = grimp.build_graph("app", include_external_packages=True, cache_dir=None)
+        restored = model.import_graph() if model is not None else None
+        if restored is not None:
+            self.graph = restored
+        else:
+            with timing.measure("project.import_graph"), source_path(root):
+                self.graph = grimp.build_graph("app", include_external_packages=True, cache_dir=None)
         self.module_of = {path: module for module, path in self.paths.items()}
         self.complete_namespace_modules()
         self.functions = {function.qname(): function for tree in self.modules.values() for function in tree.nodes_of_class(FUNCTION)}

@@ -1,0 +1,15 @@
+from litestar import Router, delete, get, post
+from litestar.di import NamedDependency
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.schema.types import PathProjectId
+from app.features.project_invitations import repository
+@get('/invitations')
+async def list_invitations(project_id: PathProjectId, core_session: NamedDependency[AsyncSession]) -> None:
+    await repository.list_pending(core_session, project_id)
+@post('/invitations')
+async def send_invitation(project_id: PathProjectId, core_session: NamedDependency[AsyncSession]) -> None:
+    await repository.insert_invitation(core_session, project_id)
+@delete('/invitations/{invitation_id:int}')
+async def revoke_invitation(project_id: PathProjectId, invitation_id: int, core_session: NamedDependency[AsyncSession]) -> None:
+    await repository.revoke_pending(core_session, project_id, invitation_id)
+router = Router('/projects/{project_id:int}', route_handlers=[list_invitations, send_invitation, revoke_invitation])

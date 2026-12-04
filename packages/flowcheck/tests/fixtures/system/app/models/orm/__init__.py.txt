@@ -3,3 +3,4 @@ from app.models.orm.survey import Survey
 from app.models.orm.project import Project, ProjectMembership, ProjectRole, project_role_permissions
 from app.models.orm.permission import Permission
 from app.models.orm.user import User
+from app.models.orm.invitation import ProjectInvitation

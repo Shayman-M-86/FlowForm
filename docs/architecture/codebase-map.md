@@ -21,7 +21,7 @@ app/
 │   │   ├── permissions/  permission guard, grant tokens, permission query
 │   │   └── machine.py    machine client guard for machine-to-machine routes
 │   └── extensions/  (empty)
-├── features/        business operations (health, projects, bare-bones surveys, user provisioning)
+├── features/        business operations (health, projects, project roles, members and invitations, bare-bones surveys, user provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
 ├── database/        engine/session config, migrations
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
@@ -120,6 +120,13 @@ app/
 **Wiring:** Core constructs one `ProjectService` from the response-store reference setting and places it in application state. `dependencies.py` exposes that instance through a provider scoped to this feature's router. Request sessions and user IDs are passed to methods.
 **Permission inspection:** The route calls the API-owned permission query, returns sorted names (or an empty list), bypasses permission tokens, and disables response caching.
 **Validation:** Mocked HTTP tests cover the boundary and user guard. Database execution for this implementation slice is deferred.
+
+### `app/features/project_invitations/`: inviting members by email
+**Responsibility:** Lists, sends and revokes a project's invitations. Accepting and declining are not built yet.
+**Owns:** `GET`, `POST /projects/{project_id:int}/invitations` and `DELETE .../{invitation_id:int}`, all requiring `project:manage_members`. `InvitationRead` (pending invitations only, so no status or project fields).
+**Rules:** An invitation is refused for an address that belongs to a member, or that already has a pending invitation (compared case-insensitively), and for the Owner role. Sending is two statements in one transaction: `get_send_facts` reads what the rules need (key-share locking the project, share-locking the role), the service enforces the rules in Python, then `insert_invitation` inserts with `ON CONFLICT DO NOTHING` against the partial unique index `uq_project_invitations_pending_email`, so concurrent sends to one address cannot both insert. Revoking updates a pending invitation to `revoked` and reads existence only when nothing changed (404 vs 409). `tests/test_project_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
+**Email:** The invitee is emailed (`project_member_invite`) before the transaction commits, so an invitation that could not be sent is rolled back. The link is `{site_url}/invitations/{token}`; only the token's SHA-256 hash is stored.
+**Wiring:** `InvitationService` is a `FeatureService` built in `create_app` from `EmailService` and `settings.site_url`; routes receive it as `invitation_service`.
 
 ### `app/features/surveys/`: surveys (bare-bones)
 **Responsibility:** Survey operations within a project.

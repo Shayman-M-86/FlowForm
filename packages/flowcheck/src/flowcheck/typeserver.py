@@ -90,6 +90,7 @@ class TypeServer:
         self._closer = None
         self._starting: threading.Thread | None = None
         self._failure: Exception | None = None
+        self.dependency_files: set[Path] = set()
 
     # Queries -------------------------------------------------------------------
 
@@ -350,6 +351,8 @@ class TypeServer:
         if not uri:
             return declaration["name"]
         path = file_path(uri)
+        if not path.is_relative_to(self.project.root / "app"):
+            self.dependency_files.add(path)
         module = next(
             (module_name(path.relative_to(root)) for root in self._search if path.is_relative_to(root)),
             "",

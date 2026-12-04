@@ -14,6 +14,7 @@ From anywhere in the repository (see the install note below):
 ```sh
 uv sync --locked --group flowcheck
 flowcheck check                 # every finding in app/
+flowcheck check --full          # rebuild the persistent model and check from scratch
 flowcheck diff                  # only what this change introduces
 flowcheck diff --base main --format json
 flowcheck graph --format json   # semantic execution graph
@@ -58,8 +59,10 @@ Python files) against HEAD or `--base`. `--base main` uses that commit's tree,
 not an implicit merge base; ignored files are excluded. Use `--root
 /absolute/path/to/FlowForm-New-API` when running elsewhere.
 
-Astroid, Grimp and Complexipy always run. Ruff, Pyrefly and Pyright run by
-default, in parallel, restricted to the [provider allowlist](#provider-allowlist).
+When analysis is needed, Astroid, Grimp and Complexipy supply project facts.
+Ruff, Pyrefly and Pyright run by default, in parallel, restricted to the
+[provider allowlist](#provider-allowlist). An unchanged indexed check restores
+the previous complete result without starting those tools again.
 For focused investigation pass a subset such as `--providers pyrefly`, or
 `--providers none` for flowcheck's own rules only.
 
@@ -67,6 +70,74 @@ Pyrefly and Pyright use the Python environment running flowcheck for both
 snapshots, so install the API dependencies there. The Pyright distribution needs Node.js and
 may download it when unavailable; after that, analysis needs no network access.
 JSON output records the provider versions used.
+
+## Persistent repository model
+
+`flowcheck check` maintains `.flowcheck/index.sqlite`, a local derived index
+ignored by Git. The editor worker uses the same indexed check. It requires no
+database server or additional background process. `diff` continues to analyse
+its two isolated Git snapshots and never publishes either into the working
+repository's index.
+
+The analysis layer (`project.py` and semantic execution) supplies facts, the
+repository model (`repository.py`) persists them, and the rule engine
+(`engine.py`) evaluates or restores rule results. The index stores content
+fingerprints, symbol locations and signatures, import and call relationships,
+execution events/guarantees, complexity measurements, and findings. It stores
+neither source-file copies nor serialized ASTs. Import labels and diagnostic
+evidence are retained with their relationships/findings.
+
+Each check fingerprints every application file independently of Git and
+extracts file summaries only for changed/new inputs. Deleted and renamed
+files remove their old symbols and findings. Updated relationships replace
+the previous graph rather than accumulating obsolete edges. With unchanged
+inputs, the complete report is restored without constructing a `Project`,
+parsing application ASTs, evaluating rules, or launching providers.
+
+Rules declare `inputs` and `scope` in their registry metadata. Audited local
+syntax rules use `inputs=("source",), scope="file"`, so an edit reruns them
+only for that file and retains findings elsewhere. Eight rules currently
+have this contract: `FF-C-001`, `FF-C-008`–`010`, `FF-M-001`, `FF-M-101`,
+`FF-M-104`, and `FF-M-105`. Other rules default to repository-wide invalidation.
+Available input families are source, imports, symbols, execution, contracts,
+complexity, and the entire repository. Unknown dependencies must retain the
+conservative default; changing the subject type alone does not make a rule
+local.
+
+This is the file-level foundation. Repository-wide rules still construct the
+current AST-backed project and derive shared execution facts after an edit.
+The stored semantic fingerprint does **not** yet implement function-level
+invalidation or stop propagation when an intermediate function's semantics
+remain unchanged. That requires more rules to consume independently versioned
+model facts. Cached reports never substitute an import-only neighbourhood for
+the whole-project rules that need broader context.
+
+The index also fingerprints analyzer implementation/registry contracts,
+configuration, interpreter/search paths and installed package records, and
+tracks dependency sources consulted by Astroid, hierarchy lookup and type
+declarations. Changes invalidate the relevant revision. Different provider
+and rule selections have separate completed reports. Raw rule reports are
+cached before rule interactions and suppression policy are applied.
+
+Publication is one SQLite transaction. Readers see the previous complete
+revision until the next one commits; syntax errors, failed providers and
+cancelled analyses roll back. Inputs are checked again before publication to
+avoid blessing a result computed while files changed. Concurrent writers
+serialize through SQLite. `check --full` bypasses cached facts/results and
+rebuilds the index; it also recovers a damaged derived database. The test suite
+compares incremental and full output across mutations and failure recovery.
+
+JSON check output adds `repository_model` with changed/deleted file counts,
+evaluated rules, evaluated file/repository units, reused results and whether
+the completed report was restored. Findings, metrics and exit status preserve
+the full-analysis contract. `--timings` includes index scanning, extraction,
+restoration and publication; timings themselves are never cached.
+
+The dependency design draws on [Salsa's input/output validation algorithm](https://salsa-rs.github.io/salsa/reference/algorithm.html)
+and [mypy's fine-grained dependency tracking](https://mypy.readthedocs.io/en/stable/mypy_daemon.html).
+Neither is a dependency. Grimp's own [file cache](https://grimp.readthedocs.io/en/stable/caching.html)
+is not enabled: FlowCheck restores its import relationships from the single
+SQLite revision instead of coordinating a second cache.
 
 ## Timing Flow Check
 
@@ -125,7 +196,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-C-003` | — | A file at or over its limit in several hotspot categories at once (complexity, structure, functions, imports, consumers, external packages, import distance, cross-domain imports, length; 3 by default) | all of `app/` | Warning |
 | `FF-C-004` | — | A function at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-002 reports those) | all of `app/` | Warning |
 | `FF-C-005` | — | A file at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-003 reports those) | all of `app/` | Warning |
-| `FF-C-006` | — | A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: functions, files, cognitive complexity, conditions, framework mechanisms, how often one exception's class is decided on, and the wiring it needs (3 by default) | all of `app/` | Warning |
+| `FF-C-006` | — | A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: effective function score, visible-entry cognitive complexity and paths, working depth across boundaries, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default) | all of `app/` | Warning |
 | `FF-C-007` | — | A behaviour at or over its limit in one or more categories, but fewer than make it a hotspot (FF-C-006 reports those) | all of `app/` | Warning |
 | `FF-C-008` | — | A nested function reads 3 or more of its definer's locals without receiving them, and is handed out of its definer (returned, passed or stored) to run later | all of `app/` | Warning |
 | `FF-C-009` | — | A lambda containing a decision (conditional, comparison, boolean operator or comprehension) passed as an argument to an object being constructed | all of `app/` | Warning |
@@ -401,11 +472,53 @@ handler), startup, each lifespan, and the handling of a raised exception (every
 callback Litestar runs for it). For each it counts the app functions the
 behaviour runs, their files, summed cognitive complexity, conditions, the
 longest call chain, the separate entry points the framework calls, and the
-FlowCheck findings inside, then combines them: `cplx + cond + 2*(fns-1) +
+FlowCheck findings inside, then combines them: `cplx + cond + 2*(fnscore-1) +
 3*(files-1) + 4*(mech-1) + 2*depth + 5*find`. It scores every function the same
 way, by everything calling it causes to run. The weights are a heuristic: use
 the score to compare behaviours and watch a change move it, not as a
 threshold.
+
+`fns` retains the number of functions reached. `fnscore` rewards automatically
+inferred boundaries: when every known path to a set of helpers passes through
+one entry point, callers count that entry point once. Several callers can
+share it. Another consumer calling a helper directly exposes that helper as a
+separate entry point. Function references and framework callbacks also count
+as consumers. Unresolved dynamic consumers remain a limitation of this
+inference; it describes the known graph.
+No package declarations or naming conventions are required, and methods and
+free functions follow the same rules.
+
+The function score is **entry-point count + delegation-depth penalty**. One
+flat fan-out from an entry point to its helpers has no penalty. Each further
+layer on the deepest internal chain adds a point, summed across boundaries;
+recursive components conservatively count their members. An endpoint calling
+one operation with ten leaf helpers therefore has 12 functions but a function
+score of 2. Putting those ten helpers in a chain gives a score of 11. Adding
+forwarding wrappers cannot earn a lower score: when a wrapper itself is
+inspected, its target is expanded too. Framework entry points such as route
+handlers retain their normal hand-off to the implementation.
+
+The JSON report includes `function_score`, `boundary_count`, `nesting_penalty`
+and `function_groups` with their members and depth. A function's private leaf
+helpers stay in its own group; its complete implementation remains listed
+when inspected in its own row. Grouping changes the function-count
+term only; cognitive complexity, database effects, findings and the complete
+`runs` list remain available. This is a measure of the known call graph's
+encapsulation, not a proof that an abstraction has a good contract.
+
+Endpoint hotspot limits use `function_score` (default 10), rather than placing
+a limit on raw functions:
+
+```toml
+[tool.flowcheck.hotspots.behaviours]
+function_score = 10
+```
+
+Individual functions' hotspot `reach` uses the same
+score excluding the function itself; `raw_reach` preserves their actual
+downstream function count. Hotspot `fan_out` counts distinct interfaces crossed,
+so fanning out into private leaf helpers is free; `raw_fan_out` retains the
+actual number of direct calls. Raw fan-out is not a reason to raise a limit.
 
 Each function also gets a structural profile ([structure.py](src/flowcheck/structure.py)),
 shown as `shape`: how many execution mechanisms it stacks. Cognitive complexity
@@ -448,21 +561,35 @@ exception; startup is the composition root, covered by `create_app`'s row), by
 what a reader must hold to follow one rather than by how many functions it
 runs: five named steps in a row read like a checklist, and inlining them would
 lower a function count while making the code worse. The measures are its
-decisions (cognitive complexity), its `paths` (ways a request can go through
-it: one plus each extra way through each function, from the control-flow
-graph, counting branches and explicit raises but not every exception a call
-may raise), its `indirection` (the longest chain of calls in which every hop
-does work, a decision or an effect, so one-line hand-offs, dependency providers
-and pure vocabulary are not hops), the tables it `writes`, the architectural
+decisions at visible entry points (cognitive complexity), its `paths` (one
+plus each extra way through those entry points, from the control-flow graph,
+counting branches and explicit raises but not every exception a call may
+raise), its `indirection` (the longest working chain across inferred boundaries;
+an operation is working when its implementation decides or performs an
+effect, and one-line hand-offs and pure vocabulary are not working hops),
+the tables it `writes`, the architectural
 `domains` it reaches (a feature laid out as routes, service and repository is
 one; the layers designed for sharing, repositories, capabilities, models,
 integrations and database, are listed but not counted, so reusing a shared
 query is free while reaching into another feature is not) and its framework `mechanisms` (the handler and its own guards). Failure
 handling adds the failure model's `decisions` (most times one exception's class
 is decided on) and `setup` (registering and building functions, class-keyed
-tables). Functions run and conditions are shown, not graded. A route is
+tables). The effective function score is graded; raw functions run and
+conditions are shown without count limits. A route is
 measured by what is its own: middleware and guards that two or more routes run
 are measured once, in a `shared: ... (N routes)` row.
+
+Private helper branches and calls do not accumulate into their caller's
+reading limits. Their full measurements remain in `raw_cognitive`, `raw_paths`,
+`raw_indirection`, `raw_paths_detail` and `raw_indirection_detail`; each
+function's own checks still apply. The function score's delegation penalty
+still detects deep forwarding chains. Written tables, architectural domains
+and other effects keep their full scope across boundaries.
+
+The app factory (`app.core.app.create_app`) assembles the application and grows
+with its configuration. Its function length is measured but ungraded
+(`ungraded: ["lines"]` in JSON). Its other function measurements still apply,
+and other functions in the same file retain their length limit.
 
 FF-R2-008 checks the writes themselves: FlowForm commits nothing per request
 (no SQLAlchemy autocommit handler; services open `session.begin()`), so a
@@ -524,6 +651,12 @@ navigates, such as `selectinload(Role.permissions)` and its secondary table) and
 sends, nested schemas included. Identities are resolved through annotations and
 aliases: `PathSurveyId` and `Mapped[SurveyId | None]` are both the survey
 identity.
+
+SQL effects follow local and module-level statement parts, including typed
+assignments, imported column lists and qualified builder calls. Builders are
+followed through their return expressions, up to two calls deep. Constructing
+an unrelated SQL expression or defining a nested builder does not make it
+part of the executed statement; data-modifying CTEs remain writes.
 
 [system.toml](src/flowcheck/system.toml) declares what code cannot say: which
 base is which store; what each id type identifies, which stores may hold it,

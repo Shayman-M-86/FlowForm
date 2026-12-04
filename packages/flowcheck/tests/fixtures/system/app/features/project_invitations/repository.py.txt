@@ -1,0 +1,16 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import exists, insert, select, true, update
+from app.models.orm import Project, ProjectInvitation, ProjectMembership, User
+COLUMNS = (ProjectInvitation.id, select(User.id).where(User.id == ProjectInvitation.id).scalar_subquery())
+async def list_pending(session: AsyncSession, project_id):
+    return await session.execute(select(*COLUMNS).where(ProjectInvitation.project_id == project_id))
+def insert_allowed(facts, project_id):
+    return insert(ProjectInvitation).from_select(['project_id'], select(facts.c.id).where(~facts.c.is_member)).returning(ProjectInvitation.id).cte('inserted')
+async def insert_invitation(session: AsyncSession, project_id):
+    is_member = exists().where(ProjectMembership.project_id == project_id)
+    facts = select(Project.id, is_member.label('is_member')).where(Project.id == project_id).cte('facts')
+    inserted = insert_allowed(facts, project_id)
+    return await session.execute(select(facts, inserted).select_from(facts.outerjoin(inserted, true())))
+async def revoke_pending(session: AsyncSession, project_id, invitation_id):
+    revoked = update(ProjectInvitation).where(ProjectInvitation.id == invitation_id).values(status='revoked').returning(ProjectInvitation.id).cte('revoked')
+    return await session.scalar(select(exists(select(revoked.c.id))))

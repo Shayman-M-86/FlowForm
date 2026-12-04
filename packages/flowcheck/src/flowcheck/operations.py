@@ -132,6 +132,55 @@ def owner(node, module: str) -> str:
     return module
 
 
+def statement_parts(project, statement, depth: int = 2):
+    """The nodes a database statement is built from: the expression itself,
+    the values of the local and module-level names it uses (``inserted =
+    insert(T)...cte()`` executed as ``select(facts, inserted)``; a shared
+    ``COLUMNS`` tuple), including typed assignments and imports. Follow the
+    returned expressions of app builders, ``depth`` calls deep: an unused
+    expression or nested function does not become part of the executed SQL."""
+    pending, seen = [(statement, depth)], {}
+    while pending:
+        node, remaining = pending.pop()
+        if seen.get(id(node), -1) >= remaining:
+            continue
+        seen[id(node)] = remaining
+        yield node
+        for expression in node.nodes_of_class((nodes.Name, nodes.Attribute)):
+            resolved = project.resolve(expression)
+            if isinstance(expression, nodes.Name):
+                _, definitions = expression.lookup(expression.name)
+            else:
+                definitions = []
+            if not definitions or isinstance(definitions[0], (nodes.Import, nodes.ImportFrom)):
+                module, _, name = resolved.rpartition(".")
+                tree = project.modules.get(module)
+                definitions = tree.locals.get(name, []) if tree is not None else []
+            if len(definitions) == 1 and isinstance(definitions[0], nodes.AssignName):
+                definition = definitions[0]
+                assignment = definition.parent
+                if (
+                    isinstance(assignment, (nodes.Assign, nodes.AnnAssign))
+                    and assignment.value is not None
+                    and isinstance(definition.scope(), (*FUNCTION, nodes.Module))
+                ):
+                    pending.append((assignment.value, remaining))
+            builder = project.functions.get(resolved)
+            if builder is not None and remaining and isinstance(expression.parent, nodes.Call) and expression.parent.func is expression:
+                pending.extend((returned.value, remaining - 1) for returned in project.own_nodes(builder, nodes.Return) if returned.value is not None)
+
+
+def writes_with(project, node) -> list:
+    """The insert/update/delete calls in ``node`` (itself included)."""
+    found = []
+    for call in [node, *node.nodes_of_class(nodes.Call)]:
+        if isinstance(call, nodes.Call) and isinstance(call.func, (nodes.Name, nodes.Attribute)):
+            resolved = project.resolve(call.func) or call.func.as_string()
+            if resolved.rsplit(".", 1)[-1] in STATEMENT_WRITES:
+                found.append(call)
+    return found
+
+
 def method_name(call) -> str:
     return call.func.attrname if isinstance(call.func, nodes.Attribute) else ""
 
@@ -242,13 +291,7 @@ class Operations:
         return "write" if name in HTTP_WRITES or name.startswith(WRITE_PREFIXES) else "read"
 
     def modifies(self, statement) -> bool:
-        for node in [statement, *statement.nodes_of_class(nodes.Call)]:
-            if not isinstance(node, nodes.Call) or not isinstance(node.func, (nodes.Name, nodes.Attribute)):
-                continue
-            resolved = self.project.resolve(node.func) or node.func.as_string()
-            if resolved.rsplit(".", 1)[-1] in STATEMENT_WRITES:
-                return True
-        return False
+        return any(writes_with(self.project, part) for part in statement_parts(self.project, statement))
 
     def global_write(self, call) -> bool:
         func = call.func

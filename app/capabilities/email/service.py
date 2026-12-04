@@ -56,7 +56,6 @@ class EmailService:
             finally:
                 self.ses = None
 
-    # flowcheck: ignore[FF-R8-001] no feature sends email yet; remove with the first caller
     async def send(self, *, to: str, subject: str, template: str, **context: object) -> str | None:
         """Render ``templates/{template}.html`` and ``.txt`` with ``context`` and submit them to ``to``."""
         if self.sender is None:

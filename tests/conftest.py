@@ -25,6 +25,7 @@ def health_settings():
         "auth0_issuer": "https://tenant.auth0.com/",
         "auth0_audience": "https://api.flowform.test",
         "permission_signing_secret": "test-only-permission-signing-key-32-bytes",
+        "site_url": "https://app.flowform.test",
     }
 
 

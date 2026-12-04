@@ -36,7 +36,7 @@ def findings(root, rule):
     [
         ("[item for item in values]", "ListComp"),
         ("{item for item in values}", "SetComp"),
-        ("{item: item for item in values}", "DictComp"),
+        ("{item: item for item in values if item}", "DictComp"),
         ("(item for item in values)", "GeneratorExp"),
     ],
 )

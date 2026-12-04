@@ -177,7 +177,7 @@ def test_hotspots_command_combines_every_measurement():
     result = measurements(frozen_repository(), "hotspots")
     functions = {row["name"]: row for row in result["functions"]}
     root = functions["app.core.app.create_app"]
-    assert root["metrics"]["fan_out"] > 0
+    assert root["raw_fan_out"] > 0
     probe = functions["app.features.health.service.check_databases"]
     assert "shape" in probe["over"]
     # The probe's stacked loop in fixtures/frozen/health_service.py.
@@ -283,8 +283,9 @@ def test_route_reading_measures_ignore_hand_offs():
     result = measurements(system_repository(), "hotspots")
     rows = {row["name"]: row for row in result["behaviours"]}
     create = rows["POST /projects"]
-    # route -> service -> repository: the route only hands off, so 2 working hops.
-    assert create["metrics"]["indirection"] == 2
+    # The service and its private repository form one working boundary.
+    assert create["metrics"]["indirection"] == 1
+    assert create["raw_indirection"] == 2
     assert create["metrics"]["writes"] == 5 and "projects" in create["writes_detail"]
     assert "functions" not in result["limits"]["behaviours"]  # shown, not graded
     assert not create["over"]

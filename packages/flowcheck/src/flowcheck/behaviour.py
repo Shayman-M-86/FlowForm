@@ -7,6 +7,8 @@ and the framework hand-offs between them. ``flowcheck complexity`` measures:
 
     functions     app functions the behaviour runs (its entry points and
                   everything they call, await, bind or inject)
+    function_score  entry points plus a penalty for deeper delegation behind
+                  them; a flat fan-out of exclusively owned helpers is free
     files         files those functions live in
     cognitive     their summed cognitive complexity (Complexipy)
     conditions    conditions in them (if, while, match, except, assert, loops)
@@ -27,13 +29,14 @@ and hotspots), so its complexity is measured once, where it lives.
 and combines them into one score (``shape``, reported alongside, is the
 highest structural execution complexity among them: see structure.py):
 
-    cognitive + conditions + 2*(functions-1) + 3*(files-1)
+    cognitive + conditions + 2*(function_score-1) + 3*(files-1)
               + 4*(mechanisms-1) + 2*depth + 5*findings
 
 The weights are a heuristic, not a measurement of human effort: use the score
 to compare behaviours and to see a change move it, never as a threshold. It
 also scores each function by everything it reaches (``reach``): the effort of
-understanding all that calling it causes.
+understanding all that calling it causes. Grouping changes the function-count
+term only: decisions, effects and findings in helpers remain visible.
 """
 
 from collections import Counter
@@ -42,6 +45,7 @@ from typing import Any
 
 import networkx as nx
 
+from flowcheck.counting import FunctionCounter, forwarding
 from flowcheck.failures import Pipeline
 from flowcheck.graphs import RUNS, Graphs
 from flowcheck.semantic import contracts
@@ -84,6 +88,18 @@ def runs(graphs: Graphs) -> nx.DiGraph:
             if call.symbol in functions and callee in functions:
                 graph.add_edge(call.symbol, callee)
     return graph
+
+
+def counter(graphs: Graphs) -> FunctionCounter:
+    def build():
+        graph = runs(graphs)
+        references = [
+            (source, target) for source, target, data in graphs.calls.edges(data=True) if data.get("via") == "reference" and target in graph
+        ]
+        forwarders = [name for name, function in graphs.project.functions.items() if forwarding(function)]
+        return FunctionCounter(graph, graphs.roots, references, forwarders)
+
+    return graphs.project.facts.memo("function-counts", build)
 
 
 def behaviours(project, graphs: Graphs, pipeline: Pipeline) -> list[Behaviour]:
@@ -170,15 +186,19 @@ def measure(project, findings) -> dict:
             located[f"{module}.{finding.symbol}"] += 1
 
     units = contracts.reviewed_units(project)
+    counts = counter(graphs)
 
     def score(roots, units=None) -> dict:
         parts = extent(project, graph, complexity, conditions, roots, units)
         functions = parts.pop("runs")
+        parts.update(counts.measure(set(functions), roots))
+        parts["function_score"] += len(parts["contracts"])
+        parts["boundary_count"] += len(parts["contracts"])
         parts["findings"] = sum(located[f] for f in functions)
         parts["score"] = (
             parts["cognitive"]
             + parts["conditions"]
-            + WEIGHTS["functions"] * (parts["functions"] - 1)
+            + WEIGHTS["functions"] * (parts["function_score"] - 1)
             + WEIGHTS["files"] * (parts["files"] - 1)
             + WEIGHTS["mechanisms"] * (parts["mechanisms"] - 1)
             + WEIGHTS["depth"] * parts["depth"]

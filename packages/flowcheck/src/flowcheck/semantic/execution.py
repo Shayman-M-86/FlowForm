@@ -263,6 +263,15 @@ class Execution:
                 continue
             if attr in obj.fields:
                 results.append(obj.fields[attr])
+            elif (cls := self.project.classes.get(obj.type_name)) is not None and (
+                len(definitions := cls.locals.get(attr, ())) == 1
+                and isinstance(definitions[0], nodes.AssignName)
+                and isinstance(definitions[0].parent, (nodes.Assign, nodes.AnnAssign))
+                and isinstance(default := definitions[0].parent.value, nodes.Const)
+            ):
+                # Literal class metadata (e.g. FeatureService.dependency_key)
+                # is read from the class, never invented as an instance field.
+                results.append(self.eval(default, state, frame))
             elif f"{obj.type_name}.{attr}" in self.project.functions:
                 function = self.project.functions[f"{obj.type_name}.{attr}"]
                 decorators = function.decorators.nodes if function.decorators else []
@@ -377,6 +386,29 @@ class Execution:
                             "Dynamic configuration key is unresolved",
                         )
             return self.fresh(state, node, frame, kind="dict", fields=fields)
+        if isinstance(node, nodes.DictComp) and len(node.generators) == 1:
+            generator = node.generators[0]
+            if not generator.is_async and not generator.ifs:
+                iterable = self.eval(generator.iter, state, frame)
+                if set(self.facts(iterable, state).kinds) & {"list", "tuple"}:
+                    values = self.contents(iterable, state)
+                    if len(values) <= 32:
+                        # A lambda directly capturing the generator variable
+                        # is late-bound by Python, unlike a closure returned
+                        # by a per-instance factory. Do not invent identities.
+                        if len(values) > 1 and any(node.value.nodes_of_class(nodes.Lambda)):
+                            self.note(node, "DictComp", "Comprehension callback captures are unresolved")
+                            return UNKNOWN
+                        fields = {}
+                        for value in values:
+                            local = replace(frame, env=frame.env.copy())
+                            self.store(generator.target, value, state, local)
+                            key = self.eval(node.key, state, local)
+                            if not key.known:
+                                self.note(node, "DictComp", "Comprehension key is unresolved")
+                                return UNKNOWN
+                            fields[str(key.constant)] = self.eval(node.value, state, local)
+                        return self.fresh(state, node, frame, kind="dict", fields=fields)
         if isinstance(node, nodes.Subscript):
             container, key = (
                 self.eval(node.value, state, frame),
@@ -717,8 +749,17 @@ class Execution:
         parameters = [*positional, *signature.kwonlyargs]
         env = {
             **dict(captures),
-            **{argument.name: args[index] if index < len(args) else kwargs.get(argument.name, UNKNOWN) for index, argument in enumerate(parameters)},
+            **{argument.name: args[index] if index < len(args) else kwargs.get(argument.name, UNKNOWN) for index, argument in enumerate(positional)},
+            **{argument.name: kwargs.get(argument.name, UNKNOWN) for argument in signature.kwonlyargs},
         }
+        if signature.vararg:
+            env[signature.vararg] = self.fresh(
+                state,
+                function,
+                caller,
+                kind="tuple",
+                fields={str(index): value for index, value in enumerate(args[len(positional) :])},
+            )
         # Defaults are evaluated only for omitted, supported named parameters.
         for argument, default in zip(positional[len(positional) - len(defaults) :], defaults, strict=True):
             if argument.name not in kwargs and positional.index(argument) >= len(args):

@@ -15,6 +15,8 @@ STACKED = 4  # distinct mechanisms on one nesting path
 
 STACKED_MECHANISMS = rule(
     "FF-C-001",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="warning",
     detection=f"A function nests {STACKED} or more different execution mechanisms (loop, try, with, async with, branch, match) on one path",
@@ -78,9 +80,9 @@ BEHAVIOUR_HOTSPOT = rule(
     "FF-C-006",
     root_cause=None,
     severity="warning",
-    detection="A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: functions, files, cognitive complexity, conditions, framework mechanisms, how often one exception's class is decided on, and the wiring it needs (3 by default)",
+    detection="A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: effective function score, visible-entry cognitive complexity and paths, working depth across boundaries, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default)",
     message="This behaviour is a hotspot: following it means holding many pieces at once, even though each piece is small.",
-    suggestion="Fold the pieces together: one place that decides once and does everything that decision needs (for a failure, a single exception handler that classifies, renders and logs), instead of several callbacks and tables that each decide again.",
+    suggestion="Give each operation a clear entry point with a flat fan-out of private helpers; keep decisions local and reduce repeated dispatch across callbacks.",
 )
 
 BEHAVIOUR_OVER_LIMIT = rule(
@@ -89,7 +91,7 @@ BEHAVIOUR_OVER_LIMIT = rule(
     severity="warning",
     detection="A behaviour at or over its limit in one or more categories, but fewer than make it a hotspot (FF-C-006 reports those)",
     message="This behaviour is over its limit in some measurements.",
-    suggestion="Reduce the pieces it needs, raise the limit under [tool.flowcheck.hotspots.behaviours], or suppress with the reason.",
+    suggestion="Reduce decisions at visible entry points or simplify calls across boundaries. Keep private branching in the operation that owns it and use the raw details to inspect its implementation.",
 )
 
 CLASS_HOTSPOT = rule(
@@ -169,14 +171,18 @@ def file_over_limit(site, ctx):
 
 def behaviour_evidence(name: str, row: dict, limits: dict) -> list[str]:
     found = [f"{name}: " + ", ".join(f"{metric} {row['metrics'][metric]} (limit {limits[metric]})" for metric in row["over"])]
+    if "function_score" in row["over"]:
+        found.append(
+            f"{row['metrics']['functions']} functions reached; score = {row['boundary_count']} entry points + {row['nesting_penalty']} deeper delegation layers"
+        )
     if row.get("decisions_detail") and "decisions" in row["over"]:
         found.append(
             f"{row['decided'].rsplit('.', 1)[-1]}'s class is decided {len(row['decisions_detail'])} times: " + "; ".join(row["decisions_detail"])
         )
     if row.get("paths_detail") and "paths" in row["over"]:
-        found.append("Ways through each function: " + ", ".join(row["paths_detail"]))
+        found.append("Ways through each visible entry point: " + ", ".join(row["paths_detail"]))
     if row.get("indirection_detail") and "indirection" in row["over"]:
-        found.append("Longest working chain: " + " -> ".join(row["indirection_detail"]))
+        found.append("Longest working chain across boundaries: " + " -> ".join(row["indirection_detail"]))
     if row.get("writes_detail") and "writes" in row["over"]:
         found.append("Writes " + ", ".join(row["writes_detail"]))
     if row.get("domains_detail") and "domains" in row["over"]:

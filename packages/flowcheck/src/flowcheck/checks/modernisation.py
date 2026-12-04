@@ -25,6 +25,8 @@ from flowcheck.sites import FunctionSite, ModuleSite
 
 FUTURE_ANNOTATIONS = rule(
     "FF-M-001",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="warning",
     detection="A module imports `annotations` from `__future__`, which Python 3.14 makes unnecessary: annotations are evaluated lazily by default (PEP 649, PEP 749)",
@@ -34,6 +36,8 @@ FUTURE_ANNOTATIONS = rule(
 
 MATCH_OPPORTUNITY = rule(
     "FF-M-101",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="suggestion",
     detection="An if/elif chain of three or more mutually exclusive branches that each compare the same subject: against literals or constants (value patterns) or with isinstance (class patterns)",
@@ -61,6 +65,8 @@ STRUCTURED_CONCURRENCY = rule(
 
 MANUAL_BATCHING = rule(
     "FF-M-104",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="suggestion",
     detection="A loop over `range(0, len(items), size)` slicing `items[start:start + size]`",
@@ -70,6 +76,8 @@ MANUAL_BATCHING = rule(
 
 SELF_RETURN = rule(
     "FF-M-105",
+    inputs=("source",),
+    scope="file",
     root_cause=None,
     severity="suggestion",
     detection="A method (not a staticmethod) annotated as returning its own class by name",

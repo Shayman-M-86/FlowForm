@@ -255,7 +255,7 @@ SCORING_REORDERED = """def tally(responses, scales):
 """
 
 
-def chained_route(count: int, *, decisions: bool):
+def chained_route(count: int, *, decisions: bool, exposed: bool = False):
     """A route running a chain of ``count`` service steps, each deciding
     (``if value and value.title``) or not."""
 
@@ -268,7 +268,24 @@ def chained_route(count: int, *, decisions: bool):
             else:
                 steps.append(f"def step{index}(value):\n    return {following}\n")
         append(root, SERVICE, "\n".join(steps))
+        if exposed:
+            # Independent consumers bypass the outer operation, so these
+            # steps are interfaces rather than its private implementation.
+            calls = ", ".join(f"step{index}(value)" for index in range(count))
+            append(root, SERVICE, f"def other_consumer(value):\n    return ({calls})\n")
         semantic_route(root, "return service.step0(data)")
+
+    return apply
+
+
+def fanned_route(count: int):
+    """One implementation entry with independent leaf helpers."""
+
+    def apply(root):
+        helpers = "\n".join(f"def leaf{index}(value):\n    return value\n" for index in range(count))
+        calls = ", ".join(f"leaf{index}(value)" for index in range(count))
+        append(root, SERVICE, helpers + f"\ndef operation(value):\n    return ({calls})[-1]\n")
+        semantic_route(root, "return service.operation(data)")
 
     return apply
 
@@ -1487,11 +1504,11 @@ CASES = [
         ROUTES,
         # Ten nested deciding steps: 20 points of cognitive complexity, 11 ways
         # through, a working chain 10 calls deep.
-        bad=chained_route(10, decisions=True),
+        bad=chained_route(10, decisions=True, exposed=True),
         clean=(
             chained_route(2, decisions=True),
             # Deep but not branching much: over in indirection only (FF-C-007).
-            chained_route(5, decisions=True),
+            chained_route(5, decisions=True, exposed=True),
         ),
         fixture="routes",
     ),
@@ -1499,12 +1516,12 @@ CASES = [
         "FF-C-007",
         ROUTES,
         # Five deciding steps, each calling the next: indirection 5.
-        bad=chained_route(5, decisions=True),
+        bad=chained_route(5, decisions=True, exposed=True),
         clean=(
-            # Many functions, but each only hands off: nothing to follow.
-            chained_route(10, decisions=False),
+            # Many functions behind one flat entry, without forwarding layers.
+            fanned_route(10),
             # Over in many: reported once, as a hotspot (FF-C-006).
-            chained_route(10, decisions=True),
+            chained_route(10, decisions=True, exposed=True),
         ),
         fixture="routes",
     ),

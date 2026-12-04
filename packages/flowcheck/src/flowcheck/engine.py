@@ -91,12 +91,12 @@ def diagnostic(project, check: Check, hit: Hit) -> Diagnostic:
 
 
 @timing.timed("rules.run")
-def run(project, checks: list[Check] | None = None) -> list[tuple[Check, Diagnostic]]:
+def run(project, checks: list[Check] | None = None, paths: dict[str, set[str]] | None = None) -> list[tuple[Check, Diagnostic]]:
     with project.activate():
-        return _run(project, checks)
+        return _run(project, checks, paths)
 
 
-def _run(project, checks: list[Check] | None) -> list[tuple[Check, Diagnostic]]:
+def _run(project, checks: list[Check] | None, paths=None) -> list[tuple[Check, Diagnostic]]:
     if checks is None:
         # Every rule runs, so some query types: warm the server up while the
         # semantic model is built. A selection starts it on its first query, if any.
@@ -110,10 +110,12 @@ def _run(project, checks: list[Check] | None) -> list[tuple[Check, Diagnostic]]:
 
     def applies(check: Check, item) -> bool:
         """Whether the subject's file is within the rule's declared paths."""
+        path = located(project, item)
+        if paths is not None and check.rule.scope == "file" and path not in paths.get(check.rule.id, set()):
+            return False
         patterns = check.rule.paths
         if not patterns:
             return True
-        path = located(project, item)
         key = (check.rule.id, path)
         if key not in in_scope:
             in_scope[key] = bool(path) and a.matches(path, patterns)
@@ -187,4 +189,28 @@ def analyse(project, rule_ids=None) -> list[Diagnostic]:
     """Flowcheck's findings for the project, before policy is applied: from
     every rule, or only from ``rule_ids``. Shared analyses (the semantic model,
     hotspot tables, solvers) are computed only when a running check needs them."""
-    return resolve(run(project, None if rule_ids is None else checks_for(rule_ids)))
+    model = getattr(project, "repository_model", None)
+    if model is None:
+        return resolve(run(project, None if rule_ids is None else checks_for(rule_ids)))
+    checks = registry.checks() if rule_ids is None else checks_for(rule_ids)
+    wanted = {check.rule.id: check.rule for check in checks}
+    cached = []
+    work = {}
+    for rule in wanted.values():
+        owners = project.paths.values() if rule.scope == "file" else ("",)
+        for owner in owners:
+            reports = model.reports(rule, owner)
+            if reports is None:
+                work.setdefault(rule.id, set()).add(owner)
+            else:
+                cached.extend((rule.checks[index], finding) for index, finding in reports)
+                model.reused += 1
+    fresh = run(project, [check for check in checks if check.rule.id in work], work) if work else []
+    for id, owners in work.items():
+        rule = wanted[id]
+        model.evaluated += 1
+        for owner in owners:
+            reports = [(check, finding) for check, finding in fresh if check.rule.id == id and (not owner or finding.path == owner)]
+            model.save_reports(rule, owner, reports)
+            model.units_evaluated += 1
+    return resolve([*cached, *fresh])

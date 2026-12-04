@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # Email (app/capabilities/email), e.g. "FlowForm <notifications@flow-form.com.au>".
     # Unset: sending is disabled and no SES client is created. AWS credentials
     # come from the SDK's provider chain, not from here.
+    # The web app's origin, e.g. "https://app.flow-form.com.au". Emailed links
+    # (such as project invitations) point at pages under it.
+    site_url: HttpUrl
     email_from_address: str | None = Field(default=None, min_length=3)
     aws_region: str = "ap-southeast-2"
     # The standard OpenTelemetry switch, unprefixed. Other OTEL_* variables are

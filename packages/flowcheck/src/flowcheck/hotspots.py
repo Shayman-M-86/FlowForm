@@ -14,8 +14,10 @@ Functions
                   equivalent after equality saturation (egraph.py): repeated
                   and reducible computation
     conditions    conditions it contains (flows.py)
-    reach         app functions calling it runs, directly or not (behaviour.py)
-    fan_out       app functions it calls directly
+    reach         effective function count below it: helpers behind one entry
+                  point count together (raw_reach retains the actual count)
+    fan_out       distinct interfaces it calls directly; private leaf helpers
+                  in its own boundary are free (raw_fan_out retains the count)
     fan_in        app functions that call it directly
     inputs        values from outside its body its result depends on: its
                   parameters, the globals, fields and classes it reads, and the
@@ -44,13 +46,15 @@ Files
 
 Behaviours (each route, lifespan and the handling of a raised exception;
 startup is the composition root and is left to create_app's own row)
-    cognitive     decisions in its own code, weighted by nesting
+    function_score  inferred entry points plus deeper delegation behind them;
+                  raw functions run remain visible without a count limit
+    cognitive     decisions at visible entry points, weighted by nesting
     paths         ways a request can go through it: one, plus each extra way
-                  through each function it runs (branches and explicit
+                  through each visible entry point (branches and explicit
                   raises; not every exception a call may raise)
-    indirection   the longest chain of calls in which every hop does work (a
-                  decision or an effect); one-line hand-offs, dependency
-                  providers and pure vocabulary are not hops
+    indirection   the longest working chain across inferred boundaries;
+                  private implementation hops stay in raw_indirection;
+                  one-line hand-offs and pure vocabulary are not working hops
     writes        tables it writes
     domains       architectural domains that code lives in, other than the
                   layers designed for sharing (repositories, capabilities,
@@ -69,8 +73,8 @@ startup is the composition root and is left to create_app's own row)
 
 A behaviour's complexity is spread over small pieces, so no function or file
 measurement sees it: three tidy callbacks can still decide one exception's
-class four times. Functions run and conditions are shown but not graded:
-counting functions penalises decomposition (five named steps read like a
+class four times. Raw functions run and conditions are shown but not graded:
+counting raw functions penalises decomposition (five named steps read like a
 checklist, and inlining them would lower the count while making the code
 worse).
 
@@ -146,7 +150,9 @@ LIMITS: dict[str, dict[str, float]] = {
         # decisions, its ways through, the longest chain of calls that each do
         # work, the tables it writes, the domains it reaches and the framework
         # hand-offs it adds. A route is measured without the middleware and
-        # guards other routes share. Functions run are reported, not graded.
+        # guards other routes share. The function score is graded; raw
+        # functions run are reported without a limit.
+        "function_score": 10,
         "cognitive": 15,
         "paths": 10,
         "indirection": 4,
@@ -211,18 +217,18 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
     flows = graphs.flows
     effects = effects or project.facts.effects
     graph = behaviour.runs(graphs)
+    counts = behaviour.counter(graphs)
     complexity = behaviour.function_complexity(project)
     metrics = {}
     for name, function in project.functions.items():
-        reached = set(nx.descendants(graph, name)) - {name}
         metrics[name] = {
             "cognitive": complexity.get(name, 0),
             "shape": project.facts.shape(function).score,
             "concentration": region.score if (region := found[name]) else 0.0,
             "overhead": project.facts.saturated(function, effects.is_pure).overhead(),
             "conditions": len(flows.within(name, "guard")),
-            "reach": len(reached),
-            "fan_out": graph.out_degree(name),
+            "reach": counts.function(name)["function_score"] - 1,
+            "fan_out": counts.function(name)["fan_out"],
             "fan_in": graph.in_degree(name),
             "inputs": len(flows.inputs(name)),
             "lines": (function.tolineno or 0) - (function.fromlineno or 0) + 1,
@@ -295,12 +301,15 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
     row. Dependency providers count as its functions but not as mechanisms:
     injection is how every handler receives its services, not an extra hand-off.
     Spread is counted in architectural domains, not files, so a feature laid
-    out as routes, service, repository and dependencies is one domain."""
+    out as routes, service, repository and dependencies is one domain.
+    Reading limits use visible interfaces; raw reading measurements retain the
+    full implementation. Effects such as written tables retain their scope."""
     pipeline = project.facts.pipeline
     graph = behaviour.runs(graphs)
     complexity = {name: values["cognitive"] for name, values in functions.items()}
     conditions = {name: values["conditions"] for name, values in functions.items()}
     units = contracts.reviewed_units(project)
+    counts = behaviour.counter(graphs)
     phases = {entry.symbol: entry.phase for entry in graphs.execution.entries if entry.context.startswith("request:")}
     items = [item for item in behaviour.behaviours(project, graphs, pipeline) if not item.name.startswith("startup:")]
     shared = shared_entries(graphs, items)
@@ -308,17 +317,32 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
 
     def measured(roots, mechanisms: int) -> tuple[dict, dict]:
         parts = behaviour.extent(project, graph, complexity, conditions, roots, units)
+        parts.update(counts.measure(set(parts["runs"]), roots))
+        parts["function_score"] += len(parts["contracts"])
+        parts["boundary_count"] += len(parts["contracts"])
         own = set(parts["runs"])
         ways = {name: behaviour.paths(project.facts.cfg(project.functions[name])) for name in own if name in project.functions}
         working = {name for name in own if behaviour.does_work(project, name, complexity)}
-        depth, chain = behaviour.indirection(graph, [root for root in roots if root in own], own, working)
+        raw_depth, raw_chain = behaviour.indirection(graph, [root for root in roots if root in own], own, working)
+        owners = {name: group["entry_point"] for group in parts["function_groups"] for name in group["functions"]}
+        interfaces = nx.DiGraph()
+        interfaces.add_nodes_from(owners.values())
+        interfaces.add_edges_from(
+            (owners[source], owners[target])
+            for source, target in graph.edges
+            if source in owners and target in owners and owners[source] != owners[target]
+        )
+        visible = set(interfaces)
+        depth, chain = behaviour.indirection(
+            interfaces, [owners[root] for root in roots if root in owners], visible, {owners[name] for name in working}
+        )
         writes = behaviour.written(project, own)
         values: dict[str, Any] = {
-            "cognitive": parts["cognitive"],
-            # Ways through the behaviour: one, plus every extra way through
-            # each of its functions (branches add up across calls, as in
-            # cyclomatic complexity, rather than multiply).
-            "paths": 1 + sum(count - 1 for count in ways.values()),
+            "function_score": parts["function_score"],
+            "cognitive": sum(complexity.get(name, 0) for name in visible),
+            # Callers read the interfaces' decisions. Private helper branches
+            # are measured at their definitions and retained as raw detail.
+            "paths": 1 + sum(ways[name] - 1 for name in visible),
             "indirection": depth,
             "writes": len(writes),
             # Shared layers are where the architecture puts code to be shared:
@@ -332,7 +356,17 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
             "conditions": parts["conditions"],
         }
         parts["detail"] = {
-            "paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
+            "function_groups": parts["function_groups"],
+            "boundary_count": parts["boundary_count"],
+            "nesting_penalty": parts["nesting_penalty"],
+            "raw_cognitive": parts["cognitive"],
+            "raw_paths": 1 + sum(count - 1 for count in ways.values()),
+            "raw_indirection": raw_depth,
+            "raw_paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
+            "raw_indirection_detail": [explain.label(name) for name in raw_chain],
+            "paths_detail": [
+                f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if name in visible and count > 1
+            ],
             "indirection_detail": [explain.label(name) for name in chain],
             "writes_detail": sorted(writes),
         }
@@ -413,7 +447,11 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
     runs = behaviour.runs(graphs)
 
     def graded(values, unit, describe, ungraded: frozenset[str] | set[str] = frozenset()):
-        row = {"metrics": values, **grade(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded})}
+        row = {
+            "metrics": values,
+            "ungraded": sorted(ungraded),
+            **grade(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded}),
+        }
         row["explanations"] = {metric: describe(metric) for metric in [*row["over"], *row["near"]]}
         return row
 
@@ -426,8 +464,12 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
                     values,
                     "functions",
                     lambda metric, name=name, values=values: explain.function(project, graphs, name, metric, values[metric], runs, effects),
+                    {"lines"} if name == architecture.APP_FACTORY else frozenset(),
                 ),
                 "region": region.to_dict() if (region := found[name]) else None,
+                "raw_reach": len(nx.descendants(runs, name)),
+                "raw_fan_out": runs.out_degree(name),
+                "function_groups": behaviour.counter(graphs).function(name)["function_groups"],
             }
             for name, values in functions.items()
         },

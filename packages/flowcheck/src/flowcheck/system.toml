@@ -162,6 +162,24 @@ produces = ["MembershipId", "UserId", "ProjectRoleId"]
 requires = ["authenticated", "authorized"]
 effects = ["read:project_memberships", "read:project_roles", "read:users", "write:project_memberships"]
 
+[operations."GET /projects/{project_id}/invitations"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_invitations", "read:users"]
+produces = ["InvitationId", "UserId", "ProjectRoleId"]
+
+[operations."POST /projects/{project_id}/invitations"]
+# Refused for a member's address, an address with a pending invitation, and the Owner role.
+# Emails the invitee before committing; only the token's hash is stored.
+requires = ["authenticated", "authorized"]
+effects = ["read:projects", "read:project_memberships", "read:users", "read:project_roles", "write:project_invitations"]
+produces = ["InvitationId", "UserId", "ProjectRoleId"]
+
+[operations."DELETE /projects/{project_id}/invitations/{invitation_id}"]
+# Only a pending invitation is revoked; it is kept with status 'revoked'.
+# Existence is read only when nothing was revoked, to tell 404 from 409.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_invitations", "write:project_invitations"]
+
 [operations."GET /projects/{project_id}/roles"]
 requires = ["authenticated", "authorized"]
 effects = ["read:project_roles", "read:permissions", "read:project_role_permissions"]

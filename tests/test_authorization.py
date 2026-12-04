@@ -116,6 +116,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
             "core_database_url": "sqlite+aiosqlite:///:memory:",
             "response_database_url": "sqlite+aiosqlite:///:memory:",
             "auth0_issuer": ISSUER,
+            "site_url": "https://app.flowform.test",
         }
         settings = Settings(
             **values,
@@ -186,6 +187,7 @@ def configured_client(monkeypatch, key):
     values: dict[str, Any] = {
         "_env_file": None,
         "auth0_issuer": ISSUER,
+        "site_url": "https://app.flowform.test",
         "core_database_url": "sqlite+aiosqlite:///:memory:",
         "response_database_url": "sqlite+aiosqlite:///:memory:",
     }

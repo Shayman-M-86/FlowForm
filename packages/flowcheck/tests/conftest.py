@@ -42,8 +42,8 @@ def focused_cli(monkeypatch):
     original = cli.analyse_all
 
     def select(*rule_ids):
-        def analyse(roots, selected, labels=None, suggestions=False, only=None):
-            return original(roots, selected, labels, suggestions, only=frozenset(rule_ids) if only is None else only)
+        def analyse(roots, selected, labels=None, suggestions=False, only=None, model=None):
+            return original(roots, selected, labels, suggestions, only=frozenset(rule_ids) if only is None else only, model=model)
 
         monkeypatch.setattr(cli, "analyse_all", analyse)
 

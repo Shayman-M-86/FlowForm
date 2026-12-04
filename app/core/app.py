@@ -40,12 +40,12 @@ from app.core.factory_functions import cors_config, http_lifespan, logging_confi
 from app.core.settings import Settings
 from app.database.config import database_configs
 from app.features.fake_encryption.service import FakeEncryptionService
+from app.features.project_invitations.service import InvitationService
 from app.integrations.fake_kms import FakeKMSClient
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
 
 
-# flowcheck: ignore[FF-C-002] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
 def create_app(settings: Settings | None = None) -> Litestar:
     # ── 1. Settings ─────────────────────────────────────────────────────────────
     # BaseSettings reads required fields from the environment at runtime.
@@ -71,6 +71,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
     fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+    invitation_service = InvitationService(email, str(settings.site_url))
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
             **provide_services(
                 fake_encryption_service,  # TODO(fake-encryption-demo)
+                invitation_service,
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],

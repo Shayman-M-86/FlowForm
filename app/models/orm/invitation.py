@@ -6,6 +6,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
+    Index,
     Text,
     Uuid,
     func,
@@ -67,6 +68,15 @@ class ProjectInvitation(CoreBase, kw_only=True):
             ["project_roles.project_id", "project_roles.id"],
             ondelete="SET NULL (role_id)",
             name="fk_project_invitations_role_same_project",
+        ),
+        # One pending invitation per address and project, whatever the case of
+        # the address. Sending relies on it: ON CONFLICT DO NOTHING against it.
+        Index(
+            "uq_project_invitations_pending_email",
+            "project_id",
+            func.lower(text("invited_email")),
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
         ),
     )
 

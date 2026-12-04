@@ -60,6 +60,22 @@ def test_a_statement_built_by_an_app_function_reads_the_tables_it_names(model):
     assert set(effects) == {"read:project_memberships", "read:users", "read:project_roles"}
 
 
+def test_a_write_assembled_from_data_modifying_ctes_is_a_write(model):
+    # insert_invitation executes select(facts, inserted): the insert is a CTE
+    # built by insert_allowed() and held in a local name, as is facts' read.
+    sent = model.effects(model.endpoints["POST /projects/{project_id}/invitations"])
+    assert set(sent) == {"read:projects", "read:project_memberships", "write:project_invitations"}
+    # revoke_pending executes select(exists(select(revoked.c.id))) over an update CTE.
+    revoked = model.effects(model.endpoints["DELETE /projects/{project_id}/invitations/{invitation_id}"])
+    assert set(revoked) == {"write:project_invitations"}
+
+
+def test_a_read_through_a_module_level_column_list_reads_its_tables(model):
+    # list_pending executes select(*COLUMNS): COLUMNS correlates users.
+    listed = model.effects(model.endpoints["GET /projects/{project_id}/invitations"])
+    assert set(listed) == {"read:project_invitations", "read:users"}
+
+
 def test_effects_and_lifecycle(model):
     assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
     uses = model.uses_of("SurveyId")

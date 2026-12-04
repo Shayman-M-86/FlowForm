@@ -31,6 +31,7 @@ class Hierarchy:
         self._modules: dict[str, tuple[dict[str, list], bool] | None] = {}
         self._classes: dict[str, Class | None] = {}
         self._negative: dict[str, bool | None] = {}
+        self.dependency_files: set[Path] = set()
 
     def non_exception(self, name: str, seen: frozenset[str] = frozenset()) -> bool | None:
         if name in seen:
@@ -137,7 +138,9 @@ class Hierarchy:
                             return None
                     if spec is None or not spec.origin or not spec.origin.endswith((".py", ".pyi")):
                         return None
-                    source = Path(spec.origin).read_text(encoding="utf-8-sig")
+                    path = Path(spec.origin)
+                    source = path.read_text(encoding="utf-8-sig")
+                    self.dependency_files.add(path)
                     package = spec.submodule_search_locations is not None
                 except OSError, ImportError, ValueError:
                     return None

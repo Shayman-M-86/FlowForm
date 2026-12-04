@@ -121,6 +121,7 @@ project_invitations
   token_hash           text
   created_at           timestamptz  = now()
   (project_id, role_id) -> project_roles.(project_id, id)       on delete set null (role_id)
+  unique (project_id, lower(invited_email)) where status = 'pending'
 
 survey_roles
   id           bigint       pk

@@ -137,9 +137,9 @@ def function(project, graphs, name: str, metric: str, value, runs: nx.DiGraph, e
         return f"conditions at lines {listed(map(str, lines), 8)}"
     if metric == "reach":
         reached = sorted(set(nx.descendants(runs, name)) - {name})
-        return f"calling it runs {listed(map(label, reached))}"
+        return f"effective reach score {value} across {len(reached)} functions (entry points plus deeper delegation): {listed(map(label, reached))}"
     if metric == "fan_out":
-        return f"it calls {listed(sorted(map(label, runs.successors(name))))}"
+        return f"it calls {value} distinct interfaces; raw callees: {listed(sorted(map(label, runs.successors(name))))}"
     if metric == "fan_in":
         return f"called by {listed(sorted(map(label, runs.predecessors(name))))}"
     if metric == "inputs":

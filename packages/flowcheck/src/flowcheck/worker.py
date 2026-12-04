@@ -91,7 +91,8 @@ def serve(root: Path, selected: list[str], max_requests: int = MAX_REQUESTS, idl
                 print(json.dumps({"protocol_version": PROTOCOL_VERSION, "id": identifier, "restart": True}), flush=True)
                 return
             with redirect_stdout(sys.stderr):
-                result, code = report(root, "check", "HEAD", selected, timings=request.get("timings", False))
+                result, code = report(root, "check", "HEAD", selected, timings=request.get("timings", False), incremental_check=True)
+                result.pop("repository_model", None)  # the editor protocol carries findings, not CLI cache statistics
         except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
             result, code = {"schema_version": 1, "error": str(exc)}, 2
         print(

@@ -42,6 +42,7 @@ import networkx as nx
 from astroid import nodes
 
 from flowcheck import behaviour
+from flowcheck.operations import statement_parts, writes_with
 
 DECLARATIONS_FILE = "system.toml"
 LIFETIMES = ("request", "transaction", "persistent", "time-limited")
@@ -300,10 +301,11 @@ class System:
         return found
 
     def named(self, node) -> list[Table]:
-        """Tables a statement names: models and tables directly, the tables
-        behind each relationship it navigates (``selectinload(Role.permissions)``
-        reads ``permissions`` through its ``secondary`` table), and the tables
-        named by an app function it calls to build the statement."""
+        """Tables an expression names directly or through relationships.
+
+        Statement parts and builder return values are followed centrally by
+        statement_parts; unrelated builder statements do not name SQL tables.
+        """
         tables = []
 
         def add(table):
@@ -314,12 +316,6 @@ class System:
             if isinstance(item, nodes.Name):
                 resolved = self.project.resolve(item)
                 add(self.tables.get(resolved))
-                # A statement built by an app function (``members(project_id).where(...)``):
-                # the tables that function names, one level deep.
-                builder = self.project.functions.get(resolved)
-                if builder is not None and isinstance(item.parent, nodes.Call) and item.parent.func is item:
-                    for table in self.tables_named_in(builder):
-                        add(table)
             elif isinstance(item, nodes.Attribute) and isinstance(item.expr, nodes.Name):
                 for table in self.relationship_tables(self.project.resolve(item.expr), item.attrname):
                     add(table)
@@ -367,16 +363,19 @@ class System:
         call = operation.node
         if not isinstance(call, nodes.Call):
             return [], []
-        everything = [table for argument in call.args for table in self.named(argument)]
+        # A statement can be assembled from parts (names holding CTEs or shared
+        # column lists, app functions that build it): its tables come from all of them.
+        parts = [part for argument in call.args for part in statement_parts(self.project, argument)]
+        everything: list[Table] = []
+        for part in parts:
+            everything += [table for table in self.named(part) if table not in everything]
         if operation.kind != "write":
             return everything, []
         written: list[Table] = []
-        for argument in call.args:
-            for node in [argument, *argument.nodes_of_class(nodes.Call)]:
-                if isinstance(node, nodes.Call) and isinstance(node.func, (nodes.Name, nodes.Attribute)):
-                    resolved = self.project.resolve(node.func) or node.func.as_string()
-                    if resolved.rsplit(".", 1)[-1] in {"insert", "update", "delete"} and node.args:
-                        written += [table for table in self.named(node.args[0]) if table not in written]
+        for part in parts:
+            for write in writes_with(self.project, part):
+                if write.args:
+                    written += [table for table in self.named(write.args[0]) if table not in written]
         if not written:
             written = everything  # session.add(Model(...)), session.delete(row)
         return [table for table in everything if table not in written], written

@@ -32,6 +32,7 @@ Severity = Literal["error", "warning", "suggestion"]
 # (complexity), M (modernisation), N (convention).
 CATEGORIES = {"R": "root-cause", "S": "suppression", "C": "complexity", "M": "modernisation", "N": "convention"}
 Kind = Literal["analysis", "policy", "provider"]
+Input = Literal["source", "imports", "symbols", "execution", "contracts", "complexity", "repository"]
 
 # Supplementary counts in check/diff output, keyed by the root causes they sum.
 METRICS: dict[str, tuple[str, ...]] = {
@@ -95,6 +96,16 @@ class Rule:
     paths: tuple[str, ...] = ()
     kind: Kind = "analysis"
     checks: list[Check] = field(default_factory=list)
+    # Opt into narrower invalidation only when every check has that contract.
+    inputs: tuple[Input, ...] = ("repository",)
+    scope: Literal["file", "repository"] = "repository"
+
+    def __post_init__(self):
+        allowed = {"source", "imports", "symbols", "execution", "contracts", "complexity", "repository"}
+        if not self.inputs or set(self.inputs) - allowed:
+            raise ValueError(f"{self.id}: invalid rule inputs {self.inputs}")
+        if self.scope not in {"file", "repository"} or (self.scope == "repository" and "source" in self.inputs):
+            raise ValueError(f"{self.id}: source inputs require file scope")
 
     def check(self, subject, *, fallback: bool = False):
         def register(function):
@@ -122,6 +133,8 @@ class Rule:
             "suggestion": self.suggestion,
             "supersedes": list(self.supersedes),
             "paths": list(self.paths),
+            "inputs": list(self.inputs),
+            "scope": self.scope,
         }
 
     def applies_to(self) -> str:

@@ -19,6 +19,7 @@ from flowcheck import (
     flows,
     git,
     hotspots,
+    incremental,
     locality,
     policy,
     providers,
@@ -46,6 +47,7 @@ def analyse_all(
     labels: list[str] | None = None,
     suggestions: bool = False,
     only: frozenset[str] | None = None,
+    model=None,
 ) -> list[tuple[Project, list[Diagnostic], list[Diagnostic]]]:
     """Start providers immediately; construct and analyse snapshots sequentially.
     ``only`` limits flowcheck's own rules to these ids (providers still run).
@@ -67,9 +69,9 @@ def analyse_all(
         projects = []
         for root, label in zip(roots, labels, strict=True):
             with timing.snapshot(label):
-                project = Project(root)
+                project = Project(root, model=model) if model is not None else Project(root)
                 cleanup.callback(project.close)
-                if only is None:  # a selection of rules starts the type server only if one queries it
+                if only is None and model is None:  # planned rules start the type server on demand
                     project.types.prepare()
                 projects.append(project)
         results = []
@@ -111,15 +113,34 @@ def report(
     category: str = "",
     confidence: str = "",
     suggestions: bool = False,
+    incremental_check: bool = False,
+    full: bool = False,
 ) -> tuple[dict, int]:
     with timing.collect(timings) as measured:
-        if command == "suggest":
+        if command == "check" and incremental_check:
+            result, code = incremental.check(root, selected, analyse_all, check_result, full=full)
+        elif command == "suggest":
             result, code = suggest(root, selected, category, confidence)
         else:
             result, code = _report(root, command, base, selected, output, sort, location, suggestions)
     if measured is not None:
         result["timings"] = measured.to_dict()
     return result, code
+
+
+def check_result(project, findings, suppressed, selected):
+    result: dict[str, Any] = {
+        "schema_version": 1,
+        "command": "check",
+        "providers": {name: version(name) for name in ["astroid", "grimp", "complexipy", *selected]},
+        "diagnostics": [finding.to_dict() for finding in findings],
+        "suppressed": len(suppressed),
+        "scope": sorted(project.paths.values()),
+    }
+    with timing.measure("report.metrics"):
+        result["metrics"] = providers.metrics(project, findings, set(result["scope"]))
+    result["semantic_analysis"] = project.execution().summary()
+    return result, int(any(finding.severity == "error" for finding in findings))
 
 
 CONFIDENCE = ("high", "medium", "low")
@@ -270,13 +291,7 @@ def _report(
     }
     if command == "check":
         [(project, findings, suppressed)] = analyse_all([root], selected)
-        result["diagnostics"] = [finding.to_dict() for finding in findings]
-        result["suppressed"] = len(suppressed)
-        result["scope"] = sorted(project.paths.values())
-        with timing.measure("report.metrics"):
-            result["metrics"] = providers.metrics(project, findings, set(result["scope"]))
-        result["semantic_analysis"] = project.execution().summary()
-        return result, int(any(finding.severity == "error" for finding in findings))
+        return check_result(project, findings, suppressed, selected)
     with timing.measure("git.resolve_base"):
         revision = git.resolve_base(root, base)
     with tempfile.TemporaryDirectory(prefix="flowcheck-baseline-") as temporary:
@@ -459,6 +474,7 @@ def display_complexity(result: dict) -> None:
     columns = (
         ("score", "score"),
         ("functions", "fns"),
+        ("function_score", "fnscore"),
         ("files", "files"),
         ("cognitive", "cplx"),
         ("conditions", "cond"),
@@ -482,7 +498,9 @@ def display_complexity(result: dict) -> None:
                 print(f"{'':{width}}  relies on reviewed: {', '.join(row['contracts'])} (one function, file and mechanism each)")
         print()
     print(
-        "score = cplx + cond + 2*(fns-1) + 3*(files-1) + 4*(mech-1) + 2*depth + 5*find. "
+        "score = cplx + cond + 2*(fnscore-1) + 3*(files-1) + 4*(mech-1) + 2*depth + 5*find. "
+        "fns is the raw count; fnscore groups exclusively owned helpers behind entry points, "
+        "then adds a penalty for deeper delegation. Flat fan-outs earn the credit; forwarding chains do not. "
         "A reviewed security contract counts as one function, file and mechanism, not what it runs "
         "(flowcheck contracts). "
         "shape: the densest stacking of execution mechanisms (loop, try, with, async "
@@ -562,6 +580,13 @@ def display(result: dict) -> None:
 
 
 def _display(result: dict) -> None:
+    if model := result.get("repository_model"):
+        state = "restored" if model["report_reused"] else "rebuilt" if model["rebuilt"] else "updated"
+        print(f"Repository model {state}: {model['tracked_files']} tracked files, {model['changed_files']} changed, {model['deleted_files']} deleted")
+        if model["report_reused"]:
+            print("Previous findings restored; no rules or providers rerun")
+        else:
+            print(f"Rules evaluated: {model['rules_evaluated']}; cached rule results reused: {model['results_reused']}")
     if result["command"] == "rules":
         for line in (*TABLE_HEADER, *registry.documentation_table()):
             print(line)
@@ -686,6 +711,7 @@ def main(argv=None) -> int:
     parser.add_argument("--confidence", default="", choices=["", *CONFIDENCE], help="suggest: the least confidence to show (high shows only high)")
     parser.add_argument("--suggestions", action="store_true", help="diff: compare suggestions instead of findings")
     parser.add_argument("--timings", action="store_true", help="Include wall-clock timings for stages and individual checks, slowest first")
+    parser.add_argument("--full", action="store_true", help="check: rebuild the persistent repository model and evaluate every rule")
     parser.add_argument(
         "--sort",
         choices=files.NUMERIC,
@@ -704,6 +730,8 @@ def main(argv=None) -> int:
         help=f"Allowlisted provider diagnostics: {','.join(providers.PROVIDERS)} or a subset (none for flowcheck rules only)",
     )
     arguments = parser.parse_args(argv)
+    if arguments.full and arguments.command != "check":
+        parser.error("--full is only supported by check")
     selected = list(dict.fromkeys(arguments.providers.split(",")))
     if selected == ["none"]:
         selected = []
@@ -722,6 +750,8 @@ def main(argv=None) -> int:
             category=arguments.category,
             confidence=arguments.confidence,
             suggestions=arguments.suggestions,
+            incremental_check=arguments.command == "check",
+            full=arguments.full,
         )
     except (ValueError, OSError, subprocess.SubprocessError, RuntimeError) as exc:
         if arguments.format == "json":

@@ -91,6 +91,7 @@ def test_check_json_and_text_preserve_findings(app_copy, capsys):
     assert "timings" not in plain
     assert main(["check", "--root", str(app_copy), "--providers", "none", "--timings", "--format", "json"]) == code
     timed = json.loads(capsys.readouterr().out)
+    timed.pop("repository_model")
     measured = timed.pop("timings")
     assert timed == json.loads(json.dumps(plain))
     assert measured["total_seconds"] > 0
