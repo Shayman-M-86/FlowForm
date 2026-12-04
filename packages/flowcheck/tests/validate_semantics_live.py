@@ -92,7 +92,7 @@ def setup(root, kind, variant):
             routes = root / ROUTES
             routes.write_text(
                 routes.read_text().replace(
-                    'opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},',
+                    'opt={"permission": PERMISSIONS.survey.view},',
                     "",
                 )
             )

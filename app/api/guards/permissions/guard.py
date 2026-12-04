@@ -2,7 +2,7 @@
 
 Routes declare what they need through ``opt``::
 
-    @get("/{survey_id:int}", opt={"permission": PERMISSIONS.survey.view, "resource": "survey"})
+    @get("/{survey_id:int}", opt={"permission": PERMISSIONS.survey.view})
 
 Everything request-specific comes from Litestar at call time:
 
@@ -11,7 +11,9 @@ Everything request-specific comes from Litestar at call time:
   no user and is refused (403).
 - project and survey IDs: ``connection.path_params``
 - cached grant: the ``FlowForm-Permission-Token`` header
-- required permission and resource: ``handler.opt``
+- required permission: ``handler.opt``. Its name says the resource it
+  applies to (``project:edit``, ``survey:view``), so a ``survey:`` permission
+  also reads ``survey_id``.
 
 A guarded route without ``permission`` or ``resource`` fails with a server
 error instead of becoming public. ``"fresh": True`` ignores the cached token.
@@ -25,7 +27,6 @@ was reused).
 """
 
 from collections.abc import Callable
-from typing import Literal
 
 from litestar.connection import ASGIConnection
 from litestar.exceptions import PermissionDeniedException
@@ -37,8 +38,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.guards.permissions import repository, tokens
 from app.api.guards.permissions.permission_set import PermissionName
 from app.models.schema.types import UserId
-
-type Resource = Literal["project", "survey"]
 
 AUTHZ = "flowform.authorization"
 
@@ -68,7 +67,8 @@ class PermissionGuard:
     )
     async def __call__(self, connection: ASGIConnection, handler: BaseRouteHandler) -> None:
         permission: PermissionName = handler.opt["permission"]
-        resource: Resource = handler.opt["resource"]
+        # A permission names its resource: "project:edit", "survey:view".
+        resource = permission.partition(":")[0]
         # The FlowForm user ID from the access token, set by
         # Auth0AuthenticationMiddleware; None for a machine token.
         user_id: UserId | None = connection.user

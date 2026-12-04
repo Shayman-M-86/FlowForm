@@ -210,12 +210,12 @@ Each feature exports its own `Router` instance, including its URL prefix and tag
 ```python
 @get(
     "/{survey_id:int}",
-    opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
+    opt={"permission": PERMISSIONS.survey.view},
 )
 async def get_survey(project_id: DatabaseId, survey_id: DatabaseId) -> SurveyRead: ...
 ```
 
-For each request the guard reads the subject from `request.user`, the IDs from the path, the permission token from the `FlowForm-Permission-Token` header, and the permission and resource from `opt`. `resource="project"` requires `{project_id:int}` in the path, and `resource="survey"` requires `{project_id:int}` and `{survey_id:int}`. A guarded route that does not declare `permission` and `resource` fails with HTTP 500 rather than becoming public. `"fresh": True` forces a database lookup for sensitive operations. The authenticated subject string is available as `request.user`, verified access claims as the `request.auth` dictionary, and the `Grant` as `request.state.permission`.
+For each request the guard reads the subject from `request.user`, the IDs from the path, the permission token from the `FlowForm-Permission-Token` header, and the permission from `opt`. The permission's name says what it applies to: a `project:` permission requires `{project_id:int}` in the path, and a `survey:` permission requires `{project_id:int}` and `{survey_id:int}`. A guarded route that does not declare `permission` fails with HTTP 500 rather than becoming public. `"fresh": True` forces a database lookup for sensitive operations. The authenticated subject string is available as `request.user`, verified access claims as the `request.auth` dictionary, and the `Grant` as `request.state.permission`.
 
 The guard first tries the permission token. If it is missing, invalid, or bound to another user or resource, the guard opens a session from the core session factory and calls `repository.get_grant(session, subject, project_id, survey_id)`. That returns the user's complete `Grant` or `None` for denied access. The guard trusts that grant, so the query must return permissions for exactly the requested user, project, and survey, and must check that the survey belongs to the project. It is one query returning `(user_id, permission name)` rows: the permissions of the user's role in an active project membership, plus, for a survey, the permissions of their survey role on that survey. The survey must belong to the project.
 

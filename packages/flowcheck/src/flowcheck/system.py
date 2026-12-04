@@ -300,9 +300,10 @@ class System:
         return found
 
     def named(self, node) -> list[Table]:
-        """Tables a statement names: models and tables directly, and the tables
+        """Tables a statement names: models and tables directly, the tables
         behind each relationship it navigates (``selectinload(Role.permissions)``
-        reads ``permissions`` through its ``secondary`` table)."""
+        reads ``permissions`` through its ``secondary`` table), and the tables
+        named by an app function it calls to build the statement."""
         tables = []
 
         def add(table):
@@ -311,7 +312,14 @@ class System:
 
         for item in [node, *node.nodes_of_class((nodes.Name, nodes.Attribute))]:
             if isinstance(item, nodes.Name):
-                add(self.tables.get(self.project.resolve(item)))
+                resolved = self.project.resolve(item)
+                add(self.tables.get(resolved))
+                # A statement built by an app function (``members(project_id).where(...)``):
+                # the tables that function names, one level deep.
+                builder = self.project.functions.get(resolved)
+                if builder is not None and isinstance(item.parent, nodes.Call) and item.parent.func is item:
+                    for table in self.tables_named_in(builder):
+                        add(table)
             elif isinstance(item, nodes.Attribute) and isinstance(item.expr, nodes.Name):
                 for table in self.relationship_tables(self.project.resolve(item.expr), item.attrname):
                     add(table)

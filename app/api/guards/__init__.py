@@ -7,7 +7,7 @@
   the route's ``opt`` scope (``machine.py``).
 
 ``PERMISSIONS`` is the permission catalogue routes name in ``opt``, e.g.
-``opt={"permission": PERMISSIONS.project.edit, "resource": "project"}``.
+``opt={"permission": PERMISSIONS.project.edit}``.
 """
 
 from app.api.guards.machine import require_machine_scope

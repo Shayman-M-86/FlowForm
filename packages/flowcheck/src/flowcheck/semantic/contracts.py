@@ -18,7 +18,7 @@ SECURITY_CONTRACTS = {
     f"{a.AUTH}.user_id": "e6a69166ed1385f102d49c31d77bcea8063ec3aa2fcc4e1f196f1aacf54d1e79",
     a.AUTH0_CLIENT: "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
     f"{a.GUARD}.__init__": "5fdd0b3a96cbd5970edeed466986414a0e274189950817510ea38bf9727afdf1",
-    f"{a.GUARD}.__call__": "1036770a48f1c5dd25d32f7b2838eca09f7f44aee8787ad21be8ffa1511e443c",
+    f"{a.GUARD}.__call__": "7784d0c39a5eeaec8fcdbb1bfec34e91a5ccd78d03a94868235aee0593217deb",
     a.TOKENS_READ: "dde41b86fc8f5b0330a73ca24cc878dcb132bc8b433b27fbff655b2396c82ae4",
     f"{a.GRANT}.applies_to": "e85a3cc6a4e7197bb135f699ff9e6cea49982c8b384151839757919598ad4f24",
     a.GET_GRANT: "4240a63507a7cba4e627398beaddbfc3c7e80dbc94d2796d4ed472c25594c49d",

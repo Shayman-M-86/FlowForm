@@ -52,7 +52,7 @@ async def get_my_permissions(
 @patch(
     "/{project_id:int}",
     guards=[require_permission],
-    opt={"permission": PERMISSIONS.project.edit, "resource": "project"},
+    opt={"permission": PERMISSIONS.project.edit},
 )
 async def update_project(
     project_id: PathProjectId,
@@ -65,7 +65,7 @@ async def update_project(
 @delete(
     "/{project_id:int}",
     guards=[require_permission],
-    opt={"permission": PERMISSIONS.project.delete, "resource": "project"},
+    opt={"permission": PERMISSIONS.project.delete},
 )
 async def delete_project(
     project_id: PathProjectId,

@@ -9,7 +9,7 @@ from app.features.project_roles import service
 from app.features.project_roles.schemas import CreateRoleRequest, RoleRead, UpdateRoleRequest
 from app.models.schema.types import PathProjectId, PathProjectRoleId
 
-MANAGE_ROLES = {"permission": PERMISSIONS.project.manage_roles, "resource": "project"}
+MANAGE_ROLES = {"permission": PERMISSIONS.project.manage_roles}
 
 
 @get(opt=MANAGE_ROLES)

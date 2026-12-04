@@ -10,7 +10,7 @@ from app.models.schema.types import PathProjectId, PathSurveyId
 
 @get(
     "/{survey_id:int}",
-    opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},
+    opt={"permission": PERMISSIONS.survey.view},
 )
 async def get_survey(project_id: PathProjectId, survey_id: PathSurveyId) -> SurveyRead:
     return await service.get_survey(project_id, survey_id)

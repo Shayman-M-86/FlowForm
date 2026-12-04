@@ -2,7 +2,7 @@
 
 Routes reference permissions through ``PERMISSIONS`` rather than raw strings::
 
-    @get("/{survey_id:int}", opt={"permission": PERMISSIONS.survey.view, "resource": "survey"})
+    @get("/{survey_id:int}", opt={"permission": PERMISSIONS.survey.view})
 """
 
 from dataclasses import dataclass, fields

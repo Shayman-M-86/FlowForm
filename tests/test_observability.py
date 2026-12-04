@@ -291,7 +291,7 @@ def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, ex
     monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
     guard = PermissionGuard(SecretStr("test-only-permission-signing-key-32-bytes"), async_sessionmaker())
     # Duck-typed stand-ins for the Litestar handler and connection.
-    handler: Any = SimpleNamespace(opt={"permission": "survey:view", "resource": "survey"})
+    handler: Any = SimpleNamespace(opt={"permission": "survey:view"})
 
     def connection() -> Any:
         return SimpleNamespace(

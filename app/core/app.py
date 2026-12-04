@@ -43,7 +43,7 @@ from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
 
 
-# flowcheck: ignore[FF-C-002] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
+# flowcheck: ignore[FF-C-004] the composition root: it constructs every long-lived object in five labelled stages and assembles the app, so its length, fan-out and reach grow with the app by design
 def create_app(settings: Settings | None = None) -> Litestar:
     # ── 1. Settings ─────────────────────────────────────────────────────────────
     # BaseSettings reads required fields from the environment at runtime.

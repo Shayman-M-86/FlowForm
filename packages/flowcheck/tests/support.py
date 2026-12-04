@@ -44,7 +44,7 @@ def semantic_route(root, body, parameters="data: SurveyRead", extra=""):
         from app.features.surveys import service
         from app.api.guards.permissions.permission_set import PERMISSIONS
         {extra}
-        @post("/{{survey_id:int}}", opt={{"permission": PERMISSIONS.survey.view, "resource": "survey"}})
+        @post("/{{survey_id:int}}", opt={{"permission": PERMISSIONS.survey.view}})
         async def semantic_route({parameters}):
             {body}
         router = Router(

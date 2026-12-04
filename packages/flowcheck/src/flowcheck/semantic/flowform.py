@@ -353,29 +353,28 @@ class FlowFormApplication:
                 self.e.note(function, guard_type, "Guard postconditions are unresolved")
                 self.e.invalidate([connection], state)
                 continue
-            permission, resource = (
-                opt.get("permission", UNKNOWN),
-                opt.get("resource", UNKNOWN),
-            )
-            if not (authenticated and permission.known and resource.known and self.contract(contracts.GUARD, function)):
+            permission = opt.get("permission", UNKNOWN)
+            if not (authenticated and permission.known and self.contract(contracts.GUARD, function)):
                 self.e.note(
                     function,
                     a.GUARD,
-                    "Authorization requires a modeled identity, resource and reviewed guard contract",
+                    "Authorization requires a modeled identity, permission and reviewed guard contract",
                 )
                 continue
+            # The guard reads the resource from the permission's name ("survey:view").
+            resource = str(permission.constant).partition(":")[0]
             subject = self.fields(connection, state).get("user", UNKNOWN)
             params = self.fields(path_params, state)
             project_parameter, survey_parameter = a.GUARD_RESOURCE_PARAMETERS
             project = params.get(project_parameter, UNKNOWN)
-            survey = params.get(survey_parameter, UNKNOWN) if resource.constant == "survey" else self.e.constant(None)
+            survey = params.get(survey_parameter, UNKNOWN) if resource == "survey" else self.e.constant(None)
             if project == UNKNOWN or survey == UNKNOWN:
                 self.e.note(function, a.GUARD, "Guard resource parameters are unresolved")
                 continue
             fresh = opt.get("fresh", UNKNOWN).constant is True
             proof = (
                 *self.e.facts(subject, state).proof,
-                f"{a.GUARD} authorizes {permission.constant} on this {resource.constant}",
+                f"{a.GUARD} authorizes {permission.constant} on this {resource}",
                 "Fresh database grant required" if fresh else "Guard's cached-grant freshness policy applies",
             )
             grant = self.e.fresh(
@@ -401,7 +400,7 @@ class FlowFormApplication:
                 "authorization",
                 function,
                 path,
-                (str(permission.constant), str(resource.constant)),
+                (str(permission.constant), resource),
             )
             authorized = True
         return authorized

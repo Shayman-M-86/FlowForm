@@ -53,6 +53,13 @@ def test_listing_projects_is_a_read(model):
     assert set(effects) == {"read:projects", "read:project_memberships"}
 
 
+def test_a_statement_built_by_an_app_function_reads_the_tables_it_names(model):
+    # list_members executes members(project_id).order_by(...): members() joins
+    # users and project_roles, which the executed expression never names.
+    effects = model.effects(model.endpoints["GET /projects/{project_id}/members"])
+    assert set(effects) == {"read:project_memberships", "read:users", "read:project_roles"}
+
+
 def test_effects_and_lifecycle(model):
     assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
     uses = model.uses_of("SurveyId")

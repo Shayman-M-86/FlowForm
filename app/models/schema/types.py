@@ -69,6 +69,7 @@ POSITIVE = {"exclusiveMinimum": 0}
 PathProjectId = Annotated[ProjectId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathSurveyId = Annotated[SurveyId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathProjectRoleId = Annotated[ProjectRoleId, PathParameter(gt=0, schema_extra=POSITIVE)]
+PathMembershipId = Annotated[MembershipId, PathParameter(gt=0, schema_extra=POSITIVE)]
 # A positive id with no entity of its own: reviewed security code (contracts.py) uses it until re-reviewed.
 type DatabaseId = Annotated[int, Field(gt=0)]
 type Auth0UserId = Annotated[str, str_cons(MEDIUM_TEXT)]

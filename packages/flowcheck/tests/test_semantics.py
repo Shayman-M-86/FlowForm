@@ -146,7 +146,7 @@ def test_same_service_called_by_raw_route_does_not_assume_global_guarantee(app_c
         app_copy,
         ROUTES,
         """
-        @post("/raw", opt={"permission": PERMISSIONS.survey.view, "resource": "survey"})
+        @post("/raw", opt={"permission": PERMISSIONS.survey.view})
         async def raw_route(data: dict):
             return await service.submit(data)
         routes.append(raw_route)

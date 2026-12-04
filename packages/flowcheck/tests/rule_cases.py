@@ -117,7 +117,7 @@ def unguarded_without_permission(root):
     replace(
         root,
         ROUTES,
-        'opt={"permission": PERMISSIONS.survey.view, "resource": "survey"},',
+        'opt={"permission": PERMISSIONS.survey.view},',
         "",
     )
 
@@ -327,7 +327,7 @@ def summary_route(root):
         root,
         ROUTES,
         "router = Router(",
-        '@get("/{survey_id:int}/summary", opt={"permission": PERMISSIONS.survey.view, "resource": "survey"})\n'
+        '@get("/{survey_id:int}/summary", opt={"permission": PERMISSIONS.survey.view})\n'
         "async def survey_summary(project_id: PathProjectId, survey_id: PathSurveyId) -> SurveyRead:\n"
         "    return await service.get_survey(project_id, survey_id)\n\n\nrouter = Router(",
     )

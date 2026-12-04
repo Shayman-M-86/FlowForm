@@ -146,6 +146,22 @@ produces = ["ProjectId", "UserId"]
 requires = ["authenticated", "user_authenticated", "authorized"]
 effects = ["read:projects", "read:submission_sessions", "write:projects"]
 
+[operations."GET /projects/{project_id}/members"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:users", "read:project_roles"]
+produces = ["MembershipId", "UserId", "ProjectRoleId"]
+
+[operations."PATCH /projects/{project_id}/members/{membership_id}"]
+# The acting user's own membership and the owner's are refused; the Owner role is never assigned.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:project_roles", "write:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "ProjectRoleId"]
+
+[operations."DELETE /projects/{project_id}/members/{membership_id}"]
+# The acting user's own membership and the owner's are refused; survey roles go with the membership.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:project_roles", "read:users", "write:project_memberships"]
+
 [operations."GET /projects/{project_id}/roles"]
 requires = ["authenticated", "authorized"]
 effects = ["read:project_roles", "read:permissions", "read:project_role_permissions"]

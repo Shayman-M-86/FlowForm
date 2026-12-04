@@ -198,7 +198,7 @@ def configured_client(monkeypatch, key):
     )
     calls: list[int | str] = []
 
-    survey = {"permission": "survey:view", "resource": "survey"}
+    survey = {"permission": "survey:view"}
 
     @get("/projects/{project_id:int}/surveys/{survey_id:int}", opt=survey)
     async def protected(project_id: FromPath[int], survey_id: FromPath[int]) -> dict[str, bool]:
@@ -218,7 +218,7 @@ def configured_client(monkeypatch, key):
 
     @get(
         "/projects/{project_id:int}",
-        opt={"permission": "project:edit", "resource": "project"},
+        opt={"permission": "project:edit"},
     )
     async def project(project_id: FromPath[int], request: Request) -> dict[str, str | None]:
         permission = request.state.permission
