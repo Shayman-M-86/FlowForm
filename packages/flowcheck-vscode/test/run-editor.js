@@ -17,6 +17,7 @@ async function main() {
     fs.writeFileSync(path.join(fixture, '.vscode/settings.json'), JSON.stringify({
       'flowcheck.pythonPath': python, 'files.autoSave': 'off',
       'workbench.startupEditor': 'none', 'extensions.ignoreRecommendations': true,
+      'editor.minimap.enabled': false, 'editor.fontSize': 15, 'workbench.colorTheme': 'Default Dark Modern',
     }));
     const tasks = JSON.parse(fs.readFileSync(path.join(repository, '.vscode/tasks.json')));
     tasks.tasks[0].command = python;
@@ -25,7 +26,7 @@ async function main() {
     await runTests({
       extensionDevelopmentPath: extension,
       extensionTestsPath: path.join(__dirname, 'editor-suite.js'),
-      extensionTestsEnv: { FLOWCHECK_EDITOR_FIXTURE: fixture },
+      extensionTestsEnv: { FLOWCHECK_EDITOR_FIXTURE: fixture, FLOWCHECK_SCREENSHOT: process.env.FLOWCHECK_SCREENSHOT || '' },
       vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH || undefined,
       launchArgs: [fixture, '--disable-extensions', '--disable-workspace-trust', '--no-sandbox',
         '--user-data-dir', path.join(temporary, 'user'), '--skip-welcome', '--skip-release-notes'],

@@ -222,3 +222,41 @@ test('skips the inline fix after a line continuation and ignores other tools', a
   const other = await quickFixes(t, 'value = 1\n', 0, 'F401', 'Ruff');
   assert.deepEqual(other.actions, []);
 });
+
+test('route hover renders cached paths and disappears after edits without executing Python', async t => {
+  const root = fixture(t), h = harness(root);
+  const route = { file: 'app/service.py', start_line: 1, end_line: 1, symbol: 'app.service.create', route: 'GET /example', complete: false, notes: [], paths: [{ database: 1, external: 1, exit: 'EXIT', conditions: [], steps: [{ resource: 'database', target: 'repository.read' }, { resource: 'external', target: 'integration.send' }] }],
+    text: 'GET /example\n+- path 1 [1 DB, 1 external]\n| -> DB: read\n| -> API/external: send',
+    scope: 'Counts are recognized boundary calls.' };
+  let calls = 0;
+  createExtension(h.vscode, h.context, async () => { calls++; return report({ route_paths: [route] }); });
+  t.after(h.dispose);
+  const document = await h.vscode.workspace.openTextDocument(h.vscode.Uri.file(path.join(root, route.file)));
+  assert.equal(h.hover.provideHover(document, { line: 0 }), undefined);
+  await h.check();
+  const hover = h.hover.provideHover(document, { line: 0 });
+  assert.match(hover.contents[0].value, /Call-path graph/);
+  assert.match(hover.contents[0].value, /View full graph/);
+  assert.doesNotMatch(hover.contents[0].value, /```|Counts are recognized/);
+  const files = fs.readdirSync(path.join(h.context.globalStorageUri.fsPath, 'route-hovers'));
+  assert.match(fs.readFileSync(path.join(h.context.globalStorageUri.fsPath, 'route-hovers', files[0]), 'utf8'), /DATABASE/);
+  h.commands.get('flowcheck.showRoutePaths')(root, route.symbol, route.route);
+  assert.match(h.panel.webview.html, /repository.read/);
+  assert.match(h.panel.webview.html, /Counts are recognized/);
+  assert.equal(h.hover.provideHover(document, { line: 1 }), undefined);
+  assert.equal(h.hover.provideHover(document, { line: 0 }, { isCancellationRequested: true }), undefined);
+  h.vscode.workspace.isTrusted = false;
+  assert.equal(h.hover.provideHover(document, { line: 0 }), undefined);
+  h.vscode.workspace.isTrusted = true;
+  await h.edit('app/service.py');
+  assert.equal(h.hover.provideHover(document, { line: 0 }), undefined);
+  assert.equal(calls, 1);
+});
+
+test('route hover input validation rejects invalid locations', t => {
+  const root = fixture(t);
+  const row = { file: 'app/service.py', start_line: 1, end_line: 1, text: 'paths', scope: 'handler', paths: [], complete: true };
+  assert.equal(parseReport(root, JSON.stringify(report({ route_paths: [row] })), 0).route_paths.length, 1);
+  assert.throws(() => parseReport(root, JSON.stringify(report({ route_paths: [{ ...row, file: '../escape.py' }] })), 0), /outside/);
+  assert.throws(() => parseReport(root, JSON.stringify(report({ route_paths: [{ ...row, end_line: 0 }] })), 0), /route hover/);
+});

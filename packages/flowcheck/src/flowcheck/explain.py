@@ -13,38 +13,40 @@ from astroid import nodes
 
 from flowcheck import codemetrics, locality
 from flowcheck.flows import Point
+from flowcheck.size import measure
 
 SHOWN = 5  # names listed before "and N more"
 
 FUNCTION_ADVICE = {
-    "cognitive": "move the most nested decisions (the lines listed) into a named helper, or return early instead of nesting",
-    "shape": "move one mechanism layer (the loop, the transaction, the error translation) into its own function",
-    "concentration": "extract the concentrated lines into a function named for what they do",
+    "cognitive": "simplify nested decisions or return early; extract only a cohesive check or operation that makes the caller easier to follow",
+    "shape": "simplify stacked mechanisms; keep ordinary transaction and await steps together unless a helper owns a substantial operation",
+    "concentration": "simplify the concentrated region, or name it separately when it has a complete responsibility",
     "overhead": "write the simpler forms, or compute a repeated value once",
-    "conditions": "replace a chain of conditions with a lookup, or split the cases into separate functions",
+    "conditions": "remove redundant decisions or use a lookup for equivalent cases; moving checks into helpers does not remove their workload",
     "reach": "check that everything calling it sets off belongs to one operation",
     "fan_out": "group calls that serve one purpose behind one step",
     "fan_in": "keep a widely used function small and stable: it is a contract",
+    "delegation": "inline isolated one-off checks or expressions where that clarifies the operation; retain helpers that encapsulate substantial work or reuse",
     "inputs": "build the result in steps that each depend on fewer of these values (one per query part, say), so each step can be read on its own",
-    "lines": "extract the longest statement or block into a function named for what it builds",
-    "maintainability": "shorten the function and reduce its branches and distinct operations: the index falls with length, cyclomatic complexity and Halstead volume",
+    "tokens": "remove unnecessary syntax; retain descriptive names and readable layout, and extract only substantial or reusable work",
+    "maintainability": "simplify the operation's branches and vocabulary; splitting the same work across definitions is not itself a simplification",
 }
 CLASS_ADVICE = {
     "depth": "flatten the hierarchy: inherit from the class that provides the behaviour, or compose instead of inheriting",
     "coupling": "split the class by the groups of types each part uses",
     "methods": "split the class along the groups of methods that share state",
-    "lines": "split the class by responsibility",
+    "tokens": "simplify the class or split it by responsibility, retaining descriptive names and readable layout",
 }
 FILE_ADVICE = {
-    "complexity": "split the most complex functions listed",
-    "shape": "split the functions with stacked mechanisms",
+    "complexity": "simplify the decisions in the functions listed; extract only substantial or reusable work",
+    "shape": "simplify stacked mechanisms in the functions listed; keep cohesive transactions and guards together rather than extracting tiny helpers",
     "functions": "move groups of related functions into their own module",
     "imports": "check that one file needs all of these; split it by what each part depends on",
     "consumers": "keep a widely imported file small and stable, or split it so consumers import only what they use",
     "external": "keep third-party packages behind the integration that owns them",
     "distance": "move the code nearer to what it imports, or the import nearer to its consumers",
     "cross_domain": "depend on another feature or layer through its public interface, or move the shared code",
-    "lines": "split the file by responsibility",
+    "tokens": "simplify the file or split it by responsibility, retaining descriptive names and readable layout",
 }
 
 
@@ -100,11 +102,11 @@ def describe_inputs(points: list[Point]) -> str:
     return "; ".join(parts)
 
 
-def longest_statement(function) -> tuple[int, int, int]:
+def largest_statement(function) -> tuple[int, int, int]:
     best = (0, function.fromlineno or 0, function.fromlineno or 0)
     for node in function.body:
         if isinstance(node, (nodes.Expr, nodes.Assign, nodes.Return, nodes.AnnAssign, nodes.If, nodes.With, nodes.AsyncWith, nodes.For, nodes.Try)):
-            span = (node.tolineno or 0) - (node.fromlineno or 0) + 1
+            span = measure(node.as_string()).tokens
             if span > best[0]:
                 best = (span, node.fromlineno or 0, node.tolineno or 0)
     return best
@@ -142,17 +144,28 @@ def function(project, graphs, name: str, metric: str, value, runs: nx.DiGraph, e
         return f"it calls {value} distinct interfaces; raw callees: {listed(sorted(map(label, runs.successors(name))))}"
     if metric == "fan_in":
         return f"called by {listed(sorted(map(label, runs.predecessors(name))))}"
+    if metric == "delegation":
+        contributions = project.facts.contributions
+        targets = sorted(
+            (target for target in runs.successors(name) if project.functions[target].root() is node.root()),
+            key=lambda target: -contributions[target].delegation_cost,
+        )
+        return "same-module helper reading cost, reduced by body size, steps and reuse: " + listed(
+            f"{label(target)} ({contributions[target].body_tokens} body tokens, {contributions[target].steps} steps, "
+            f"{len(contributions[target].callers)} uses; cost {contributions[target].delegation_cost:.2f})"
+            for target in targets
+        )
     if metric == "inputs":
         return f"its result depends on {describe_inputs(flows.inputs(name))}"
     if metric == "maintainability":
-        found = codemetrics.maintainability(project, node)
+        found = codemetrics.maintainability(node)
         return (
-            f"{found.lines} source lines, cyclomatic complexity {found.cyclomatic}, Halstead volume {found.volume} "
-            f"(difficulty {found.difficulty}); Visual Studio rates 20+ maintainable, 10-19 moderate, below 10 poor"
+            f"{found.tokens} syntax tokens, cyclomatic complexity {found.cyclomatic}, Halstead volume {found.volume} "
+            f"(difficulty {found.difficulty}); token-based maintainability, lower is worse"
         )
-    if metric == "lines":
-        span, start, end = longest_statement(node)
-        return f"lines {node.fromlineno}-{node.tolineno}; the longest statement spans lines {start}-{end} ({span} lines)"
+    if metric == "tokens":
+        span, start, end = largest_statement(node)
+        return f"{value} syntax tokens; the largest statement is at lines {start}-{end} ({span} tokens); layout, comments and docstrings excluded"
     return ""
 
 
@@ -165,8 +178,8 @@ def cls(project, name: str, metric: str) -> str:
         return f"it refers to {listed(map(short, codemetrics.coupled(project, node)), 10)}"
     if metric == "methods":
         return f"methods: {listed((item.name for item in node.body if isinstance(item, (nodes.FunctionDef, nodes.AsyncFunctionDef))), 10)}"
-    if metric == "lines":
-        return f"lines {node.lineno}-{node.tolineno}"
+    if metric == "tokens":
+        return f"{measure(node.as_string()).tokens} syntax tokens; layout, comments and docstrings excluded"
     return ""
 
 
@@ -196,6 +209,6 @@ def file(project, graphs, path: str, metric: str, function_values: dict) -> str:
     if metric == "cross_domain":
         crossing = sorted(item.imported for item in imports if item.cross_domain)
         return f"it reaches into {listed(crossing)}"
-    if metric == "lines":
-        return f"{len(project.sources[module].splitlines())} lines"
+    if metric == "tokens":
+        return f"{measure(project.sources[module]).tokens} syntax tokens; layout, comments and docstrings excluded"
     return ""

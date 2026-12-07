@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const vscode = require('vscode');
 
 const broken = `import httpx
@@ -19,10 +20,10 @@ def redundant():
 
 async function eventually(predicate) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (predicate()) return;
+    if (await predicate()) return;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.fail('Timed out waiting for editor diagnostics.');
+  assert.fail('Timed out waiting for an editor result.');
 }
 
 async function runTask() {
@@ -68,10 +69,46 @@ async function run() {
   assert.equal(error.source, 'Flowcheck');
   console.log('PASS: real editor error/warning ranges, severities, source and hover text');
 
+  const route = report.route_paths.find(item => item.symbol.endsWith('participants.routes.list_participants')) || report.route_paths[0];
+  assert.ok(route, 'The saved analysis must include mounted route paths.');
+  const routeUri = vscode.Uri.file(path.join(root, route.file));
+  const routeDocument = await vscode.workspace.openTextDocument(routeUri);
+  const routeEditor = await vscode.window.showTextDocument(routeDocument);
+  const nameColumn = routeDocument.lineAt(route.line - 1).text.indexOf('def ') + 4;
+  const routePosition = new vscode.Position(route.line - 1, nameColumn);
+  const hasRouteHover = async () => {
+    const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', routeUri, routePosition);
+    return (hovers || []).some(hover => hover.contents.some(content =>
+      content.value?.includes('External calls') && content.value.includes('Call-path graph') && content.value.includes('View full graph')));
+  };
+  await eventually(async () => hasRouteHover());
+  console.log('PASS: real route hover contains the graph image, short summary and details link');
+  await vscode.commands.executeCommand('flowcheck.showRoutePaths', root, route.symbol, route.route);
+  await eventually(() => vscode.window.tabGroups.all.some(group => group.tabs.some(tab => tab.label === 'Flowcheck: call paths')));
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  if (process.env.FLOWCHECK_SCREENSHOT) {
+    await vscode.commands.executeCommand('workbench.action.closePanel');
+    await vscode.commands.executeCommand('workbench.action.closeSidebar');
+    const commands = await vscode.commands.getCommands();
+    for (const command of ['workbench.action.closeAuxiliaryBar', 'notifications.clearAll']) {
+      if (commands.includes(command)) await vscode.commands.executeCommand(command);
+    }
+    await vscode.window.showTextDocument(routeDocument);
+    routeEditor.selection = new vscode.Selection(routePosition, routePosition);
+    routeEditor.revealRange(new vscode.Range(Math.max(0, routePosition.line - 3), 0, routePosition.line + 12, 0), vscode.TextEditorRevealType.AtTop);
+    await vscode.commands.executeCommand('editor.action.showHover');
+    await new Promise(resolve => setTimeout(resolve, 1800));
+    fs.mkdirSync(path.dirname(process.env.FLOWCHECK_SCREENSHOT), { recursive: true });
+    execFileSync('import', ['-window', 'root', process.env.FLOWCHECK_SCREENSHOT]);
+    console.log(`SCREENSHOT: ${process.env.FLOWCHECK_SCREENSHOT}`);
+    await vscode.commands.executeCommand('editor.action.hideHover');
+  }
+
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(0, 0, document.lineCount, 0), '');
   assert.equal(await vscode.workspace.applyEdit(edit), true);
   await eventually(() => vscode.languages.getDiagnostics(uri).length === 0);
+  assert.equal(await hasRouteHover(), false, 'Editing another input must invalidate cached route hovers.');
   assert.equal(await document.save(), true);
   await new Promise(resolve => setTimeout(resolve, 1000));
   await vscode.commands.executeCommand('flowcheck.checkWorkspace');

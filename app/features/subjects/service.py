@@ -1,0 +1,41 @@
+"""Subject workflows: subjects are read and changed here. They are created by
+enrolment (participants) and recognition."""
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.pagination import Page, offset
+from app.features.subjects import repository
+from app.features.subjects.errors import SubjectNotFoundError
+from app.features.subjects.schemas import SubjectRead, UpdateSubjectRequest
+from app.models.schema.enums import CanonicalSubjectFilter
+from app.models.schema.types import ProjectId, SubjectId
+
+
+async def list_subjects(
+    session: AsyncSession,
+    project_id: ProjectId,
+    canonical: CanonicalSubjectFilter,
+    is_participant: bool | None,
+    search: str | None,
+    page: int,
+    page_size: int,
+) -> Page[SubjectRead]:
+    items, total = await repository.list_subjects(session, project_id, canonical, is_participant, search, offset(page, page_size), page_size)
+    if total is None:
+        total = await repository.count_subjects(session, project_id, canonical, is_participant, search) if page > 1 else 0
+    return Page(items=items, total=total, page=page, page_size=page_size)
+
+
+async def get_subject(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId) -> SubjectRead:
+    subject = await repository.get_subject(session, project_id, subject_id)
+    if subject is None:
+        raise SubjectNotFoundError
+    return SubjectRead.model_validate(subject)
+
+
+async def update_subject(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, data: UpdateSubjectRequest) -> SubjectRead:
+    async with session.begin():
+        subject = await repository.update_subject(session, project_id, subject_id, data.model_dump(exclude_unset=True))
+    if subject is None:
+        raise SubjectNotFoundError
+    return SubjectRead.model_validate(subject)

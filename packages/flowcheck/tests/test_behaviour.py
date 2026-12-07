@@ -13,7 +13,7 @@ from flowcheck.behaviour import paths  # noqa: E402
 from flowcheck.cfg import build  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
 from flowcheck.flows import Flows  # noqa: E402
-from flowcheck.hotspots import LIMITS, SHARED_LAYERS, exempt, grade, settings, unlimited  # noqa: E402
+from flowcheck.hotspots import LIMITS, SHARED_LAYERS, assess, exempt, grade, settings, unlimited  # noqa: E402
 from flowcheck.project import Project  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
@@ -116,6 +116,7 @@ def test_elif_chains_and_nested_ifs_are_one_mechanism():
     def decide(a, b):
         if a:
             if b:
+                b += 1
                 return 1
         elif b:
             return 2
@@ -169,7 +170,7 @@ def test_hotspot_limits_can_be_configured(tmp_path):
     limits, categories = settings(SimpleNamespace(root=tmp_path))
     assert categories == 2
     assert limits["functions"]["cognitive"] == 4
-    assert limits["functions"]["lines"] == LIMITS["functions"]["lines"]
+    assert limits["functions"]["tokens"] == LIMITS["functions"]["tokens"]
     assert limits["files"] == LIMITS["files"]
 
 
@@ -185,8 +186,81 @@ def test_hotspots_command_combines_every_measurement():
     assert set(probe["metrics"]) == set(result["limits"]["functions"])
     files = {row["name"]: row for row in result["files"]}
     assert files["app/models/schema/types.py"]["metrics"]["consumers"] == 4
-    loads = [(len(row["over"]), row["load"]) for row in result["functions"]]
+    loads = [(row["actionable"], len(row["signals"]), row["load"]) for row in result["functions"]]
     assert loads == sorted(loads, reverse=True)
+
+
+def test_moderate_excess_is_advisory_but_severe_or_independent_signals_warn():
+    limits: dict[str, float] = {"shape": 12, "cognitive": 10, "conditions": 6}
+    modest = assess({"shape": 13, "cognitive": 6, "conditions": 3}, limits, "functions", 3)
+    assert modest["over"] == ["shape"] and not modest["actionable"]
+    assert not modest["hotspot"]
+    severe = assess({"shape": 18, "cognitive": 0, "conditions": 0}, limits, "functions", 3)
+    assert severe["severe"] == ["shape"] and severe["actionable"]
+    independent = assess({"shape": 12, "cognitive": 10, "conditions": 6}, limits, "functions", 3)
+    assert independent["signals"] == ["structure", "decisions"]
+    assert independent["actionable"] and not independent["hotspot"]
+
+
+@pytest.mark.parametrize("unit", ["functions", "behaviours", "files", "classes"])
+def test_every_unit_uses_the_same_warning_threshold(unit):
+    limits: dict[str, float] = {"tokens": 100, "other": 10}
+    for value in (100, 110, 149):
+        row = assess({"tokens": value, "other": 0}, limits, unit, 3)
+        assert row["over"] == ["tokens"] and not row["actionable"]
+    assert assess({"tokens": 150, "other": 0}, limits, unit, 3)["actionable"]
+    assert assess({"tokens": 100, "other": 10}, limits, unit, 3)["actionable"]
+    assert assess({"tokens": 100, "other": 0}, limits, unit, 1)["hotspot"]
+
+
+def test_file_import_measurements_are_one_coupling_signal():
+    limits: dict[str, float] = {"imports": 8, "external": 8, "distance": 6, "cross_domain": 5}
+    row = assess(limits, limits, "files", 3)
+    assert row["signals"] == ["coupling"] and row["load"] == 1
+    assert not row["actionable"] and not row["hotspot"]
+
+
+@pytest.mark.parametrize("exit_statement", ["raise LookupError", "return None", "break", "continue"])
+def test_exit_guards_do_not_add_a_structural_layer(exit_statement):
+    function = extract_node(f"""
+    async def operation(session, items):
+        for item in items:
+            async with session.begin():
+                if item is None:
+                    {exit_statement}
+                await session.flush()
+    """)
+    shape = profile(function)
+    assert shape.densest == ("loop", "async context")
+    assert (shape.depth, shape.path_kinds, shape.transitions) == (2, 2, 1)
+    assert shape.suspensions == 2
+
+
+def test_guard_awaits_and_exception_translations_are_still_counted():
+    shape = profile(
+        extract_node("""
+    async def operation(session, error):
+        async with session.begin():
+            if not await session.valid():
+                raise LookupError from error
+    """)
+    )
+    assert shape.densest == ("async context",)
+    assert shape.exceptions == 1 and shape.suspensions == 2
+
+
+def test_related_measurements_do_not_multiply_pressure():
+    cognitive = assess({"cognitive": 10}, {"cognitive": 10}, "functions", 3)
+    correlated = assess({"cognitive": 10, "conditions": 6}, {"cognitive": 10, "conditions": 6}, "functions", 3)
+    assert cognitive["load"] == correlated["load"] == 1
+    assert not correlated["actionable"]
+    # Lower-is-worse metrics receive the same grace, and explicit category
+    # settings can still make one independent signal a hotspot.
+    assert not assess({"maintainability": 18}, {"maintainability": 20}, "functions", 3)["actionable"]
+    assert assess({"maintainability": 10}, {"maintainability": 20}, "functions", 3)["actionable"]
+    assert assess({"cognitive": 10}, {"cognitive": 10}, "functions", 1)["hotspot"]
+    dispatch = assess({"cognitive": 15, "paths": 10, "decisions": 3}, {"cognitive": 15, "paths": 10, "decisions": 3}, "behaviours", 3)
+    assert dispatch["signals"] == ["control_flow", "decisions"] and dispatch["actionable"]
 
 
 def test_unknown_hotspot_settings_are_rejected(tmp_path):
@@ -218,8 +292,8 @@ def test_maintainability_is_graded_lower_is_worse():
 def test_visual_studio_metrics():
     project = Project(system_repository())
     try:
-        found = codemetrics.maintainability(project, project.functions["app.core.app.create_app"])
-        assert 0 < found.index <= 100 and found.lines > 0
+        found = codemetrics.maintainability(project.functions["app.core.app.create_app"])
+        assert 0 < found.index <= 100 and found.tokens > 0
         depth, chain = codemetrics.depth(project, "app.features.health.errors.DatabaseUnavailableError")
         assert depth == 3 and chain[-1].endswith("Exception")
         coupled = codemetrics.coupled(project, project.classes["app.api.middleware.authentication.Auth0AuthenticationMiddleware"])

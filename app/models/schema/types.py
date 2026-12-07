@@ -55,9 +55,7 @@ ProtocolVersion = NewType("ProtocolVersion", int)
 UserId = NewType("UserId", UUID)
 SurveyLinkId = NewType("SurveyLinkId", UUID)
 SubjectId = NewType("SubjectId", UUID)
-SubjectIdentityId = NewType("SubjectIdentityId", UUID)
 SubjectTokenId = NewType("SubjectTokenId", UUID)
-ParticipantId = NewType("ParticipantId", UUID)
 SubmissionSessionId = NewType("SubmissionSessionId", UUID)
 
 # Random 32-byte address of one session's current encrypted snapshot (encryption-architecture-idea/05-cryptographic-linkage.md).
@@ -71,6 +69,10 @@ PathSurveyId = Annotated[SurveyId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathProjectRoleId = Annotated[ProjectRoleId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathMembershipId = Annotated[MembershipId, PathParameter(gt=0, schema_extra=POSITIVE)]
 PathInvitationId = Annotated[InvitationId, PathParameter(gt=0, schema_extra=POSITIVE)]
+PathSurveyRoleId = Annotated[SurveyRoleId, PathParameter(gt=0, schema_extra=POSITIVE)]
+PathVersionNumber = Annotated[int, PathParameter(ge=1, schema_extra={"minimum": 1})]
+PathSurveyLinkId = Annotated[SurveyLinkId, PathParameter()]
+PathSubjectId = Annotated[SubjectId, PathParameter()]
 # A positive id with no entity of its own: reviewed security code (contracts.py) uses it until re-reviewed.
 type DatabaseId = Annotated[int, Field(gt=0)]
 type Auth0UserId = Annotated[str, str_cons(MEDIUM_TEXT)]
@@ -92,6 +94,7 @@ type InvitationMessage = Annotated[str, StringConstraints(max_length=LONG_TEXT)]
 
 # Subjects and responses
 type SubjectCode = Annotated[str, str_cons(SHORT_TEXT)]
+type SubjectName = Annotated[str, str_cons(SHORT_TEXT)]
 type ResponseStoreName = Annotated[str, str_cons(SHORT_TEXT)]
 
 # Surveys

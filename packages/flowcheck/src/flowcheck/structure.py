@@ -7,6 +7,9 @@ Four nested ``if``s have the same depth but one mechanism.
 
 Mechanisms: branch (if), loop (for, while), async loop, try, context (with),
 async context (async with), match. ``elif`` continues its ``if``.
+An ``if`` without an ``else`` whose only statement exits (return, raise,
+break or continue) is a guard, not an additional structural layer. Its
+decisions, paths, exception translations and awaits are still measured.
 
     depth          deepest nesting of mechanism blocks
     kinds          distinct mechanisms in the function
@@ -130,6 +133,13 @@ def profile(function) -> Profile:
                 continue  # nested definitions are profiled on their own
             current = kind(statement)
             if current is None:
+                continue
+            if (
+                isinstance(statement, nodes.If)
+                and not statement.orelse
+                and len(statement.body) == 1
+                and isinstance(statement.body[0], (nodes.Return, nodes.Raise, nodes.Break, nodes.Continue))
+            ):
                 continue
             kinds.add(current)
             here = (*path, current)

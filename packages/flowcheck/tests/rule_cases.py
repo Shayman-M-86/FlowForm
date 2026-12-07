@@ -206,12 +206,17 @@ DECIDER = """
                 return 6
             return 0
     """
+HOTSPOT_DECIDER = (
+    DECIDER.replace("DOC", "configuration = {" + ", ".join(f"{index}: {index}" for index in range(90)) + "}")
+    .replace("a, b, c, d, e, f", "a, b, c, d, e, f, " + ", ".join(f"input_{index}" for index in range(12)))
+    .replace("return 0", "return " + " + ".join(f"input_{index}" for index in range(12)))
+)
 
 
 def many_functions(count: int, *, decisions: bool, padding: int) -> str:
     body = "    if a:\n        if b:\n            return 1\n    return 0\n" if decisions else "    return a\n"
     functions = "".join(f"def probe_{index}(a, b):\n{body}\n" for index in range(count))
-    notes = "".join(f"# Note {index}.\n" for index in range(padding))
+    notes = "".join(f'setting_{index} = {{"value": {index}}}\n' for index in range(padding))
     return '"""Probe module."""\n' + notes + functions
 
 
@@ -255,7 +260,7 @@ SCORING_REORDERED = """def tally(responses, scales):
 """
 
 
-def chained_route(count: int, *, decisions: bool, exposed: bool = False):
+def chained_route(count: int, *, decisions: bool, exposed: bool = False, spread: bool = False):
     """A route running a chain of ``count`` service steps, each deciding
     (``if value and value.title``) or not."""
 
@@ -273,7 +278,21 @@ def chained_route(count: int, *, decisions: bool, exposed: bool = False):
             # steps are interfaces rather than its private implementation.
             calls = ", ".join(f"step{index}(value)" for index in range(count))
             append(root, SERVICE, f"def other_consumer(value):\n    return ({calls})\n")
-        semantic_route(root, "return service.step0(data)")
+        if spread:
+            # Domains provide an independent signal beyond control flow and
+            # navigation; cognitive complexity and paths count together.
+            for name in ("first", "second"):
+                directory = root / f"app/features/{name}"
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / "__init__.py").touch()
+                (directory / "service.py").write_text(f"def {name}(value):\n    return value\n")
+            append(
+                root,
+                SERVICE,
+                "from app.features.first.service import first\nfrom app.features.second.service import second\n"
+                "def operation(value):\n    first(value)\n    second(value)\n    return step0(value)\n",
+            )
+        semantic_route(root, "return service.operation(data)" if spread else "return service.step0(data)")
 
     return apply
 
@@ -304,10 +323,10 @@ CONVERTER = """
 
 def big_class(*, methods: int, coupled: int, padding: int) -> str:
     """A class with ``methods`` methods, referring to ``coupled`` classes,
-    stretched by ``padding`` comment lines."""
+    containing ``padding`` annotated fields."""
     others = "".join(f"class Part{index}:\n    pass\n" for index in range(coupled))
     body = "".join(f"    def step{index}(self):\n        return Part{index % max(coupled, 1)}() if {coupled} else None\n" for index in range(methods))
-    notes = "".join(f"    # Note {index}.\n" for index in range(padding))
+    notes = "".join(f"    field_{index}: str | None = None\n" for index in range(padding))
     return f"{others}class Probe:\n{notes}{body}"
 
 
@@ -1077,12 +1096,16 @@ CASES = [
         def probe():
             return default_limits()["surveys"]
     """,
-            # Does work: a decision.
+            # A complete policy with several cases encapsulates enough work.
             """
-        def limits(premium: bool):
-            return {"surveys": 100} if premium else {"surveys": 10}
+        def limits(premium: bool, enterprise: bool):
+            if enterprise:
+                return {"surveys": 1000, "questions": 10000}
+            if premium:
+                return {"surveys": 100, "questions": 500}
+            return {"surveys": 10, "questions": 50}
         def probe():
-            return limits(True)["surveys"]
+            return limits(True, False)["surveys"]
     """,
         ),
     ),
@@ -1338,9 +1361,9 @@ CASES = [
     Case(
         "FF-C-002",
         SERVICE,
-        bad=DECIDER.replace("DOC", LONG_DOCSTRING),
+        bad=HOTSPOT_DECIDER,
         clean=(
-            # The same decisions in a short function: two categories, not three.
+            # Branching and condition count are one signal, not two votes.
             DECIDER.replace("DOC", '"""Decide."""'),
             # Long but simple.
             f"""
@@ -1362,12 +1385,8 @@ CASES = [
     Case(
         "FF-C-004",
         SERVICE,
-        # Long but simple: over in one measurement.
-        bad=f"""
-        def probe(value):
-            {LONG_DOCSTRING}
-            return value
-    """,
+        # Substantial length excess, even without independent signals.
+        bad="def probe(value):\n" + "    value += 1\n" * 160 + "    return value\n",
         clean=(
             """
         def probe(value):
@@ -1375,14 +1394,14 @@ CASES = [
             return value
     """,
             # Over in many: reported once, as a hotspot (FF-C-002).
-            DECIDER.replace("DOC", LONG_DOCSTRING),
+            HOTSPOT_DECIDER,
         ),
     ),
     Case(
         "FF-C-005",
         "app/features/surveys/hotspot_probe.py",
-        # Long but otherwise small: over in one measurement.
-        bad=many_functions(4, decisions=False, padding=320),
+        # Long but otherwise small: substantially over in one measurement.
+        bad=many_functions(4, decisions=False, padding=480),
         clean=(
             many_functions(4, decisions=False, padding=0),
             # Over in many: reported once, as a hotspot (FF-C-003).
@@ -1502,9 +1521,8 @@ CASES = [
     Case(
         "FF-C-006",
         ROUTES,
-        # Ten nested deciding steps: 20 points of cognitive complexity, 11 ways
-        # through, a working chain 10 calls deep.
-        bad=chained_route(10, decisions=True, exposed=True),
+        # Independent control-flow, navigation and cross-domain signals.
+        bad=chained_route(10, decisions=True, exposed=True, spread=True),
         clean=(
             chained_route(2, decisions=True),
             # Deep but not branching much: over in indirection only (FF-C-007).
@@ -1515,13 +1533,13 @@ CASES = [
     Case(
         "FF-C-007",
         ROUTES,
-        # Five deciding steps, each calling the next: indirection 5.
-        bad=chained_route(5, decisions=True, exposed=True),
+        # Six deciding steps: working indirection reaches 1.5x its limit.
+        bad=chained_route(6, decisions=True, exposed=True),
         clean=(
-            # Many functions behind one flat entry, without forwarding layers.
-            fanned_route(10),
+            # A modest amount of local delegation remains acceptable.
+            fanned_route(2),
             # Over in many: reported once, as a hotspot (FF-C-006).
-            chained_route(10, decisions=True, exposed=True),
+            chained_route(10, decisions=True, exposed=True, spread=True),
         ),
         fixture="routes",
     ),
@@ -1654,16 +1672,17 @@ CASES = [
         bad=big_class(methods=21, coupled=21, padding=300),
         clean=(
             big_class(methods=3, coupled=2, padding=0),
-            # Over in methods only (FF-C-012).
+            # A modest methods excess is advisory.
             big_class(methods=21, coupled=2, padding=0),
         ),
     ),
     Case(
         "FF-C-012",
         SERVICE,
-        bad=big_class(methods=21, coupled=2, padding=0),
+        bad=big_class(methods=30, coupled=2, padding=0),
         clean=(
             big_class(methods=3, coupled=2, padding=0),
+            big_class(methods=21, coupled=2, padding=0),
             # Over in many: reported once, as a hotspot (FF-C-011).
             big_class(methods=21, coupled=21, padding=300),
         ),

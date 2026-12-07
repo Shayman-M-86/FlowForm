@@ -3,7 +3,7 @@
 from astroid import nodes
 
 from flowcheck import architecture as a
-from flowcheck.contribution import Contribution
+from flowcheck.contribution import INLINE_TOKENS, Contribution
 from flowcheck.registry import hit, rule
 from flowcheck.sites import FunctionSite
 from flowcheck.syntax import body_call, call_arguments
@@ -23,14 +23,14 @@ LOW_CONTRIBUTION = rule(
     severity="warning",
     # The composition root's build methods are the designed construction seams.
     paths=("app/**", "!app/core/**"),
-    detection="A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters",
-    message="This function adds little: its only caller could do this directly.",
-    suggestion="Inline it into its caller, or give it a responsibility of its own (a decision, validation or lifecycle).",
+    detection="A small one-off value wrapper, or a same-module work helper whose reading cost remains at least 0.75 after accounting for executable syntax tokens, meaningful steps and reuse; framework callbacks and forwarding layers are excluded",
+    message="This helper adds little relative to the extra call.",
+    suggestion="Consider inlining this isolated check or expression into its caller. Retain a separate helper when its substance, reuse or explicit contract justifies it.",
 )
 
-# What fits on one line (Ruff's line length) is small enough to inline; a larger
-# block of configuration is a reasonable thing to name.
-SMALL = 88
+# Small syntax expressions can be inlined; a larger configuration can be named.
+SMALL = INLINE_TOKENS
+ISOLATED_COST = 0.75
 
 EXPLAINED = {
     "constant": "Only returns a constant value",
@@ -83,16 +83,27 @@ def low_contribution(site, ctx):
     function = site.node
     found: Contribution = ctx.contributions[site.name]
     # Forwarding is FF-R1-001's concern: one forwarding layer is normal there.
-    if found.kind not in EXPLAINED or found.referenced or len(found.callers) != 1:
-        return
-    if found.size > SMALL:
+    if found.referenced or len(found.callers) != 1 or found.kind == "forwards":
         return
     if function.decorators or ctx.graph.framework_owned(function):
         return
+    if found.kind in EXPLAINED:
+        if found.return_tokens > SMALL:
+            return
+        detail = [EXPLAINED[found.kind], f"Returns {found.return_tokens} syntax tokens; above {SMALL} it would count as configuration"]
+    else:
+        # A service operation or repository query reached from another module
+        # is an architectural boundary. Assess private implementation hops here.
+        caller = ctx.project.functions.get(found.callers[0])
+        if caller is None or caller.root() is not function.root() or found.delegation_cost < ISOLATED_COST:
+            return
+        detail = [
+            f"Encapsulates {found.body_tokens} syntax tokens and {found.steps} meaningful steps",
+            f"Helper reading cost {found.delegation_cost:.2f} (isolated-helper review threshold {ISOLATED_COST})",
+        ]
     yield hit(
         function,
-        EXPLAINED[found.kind],
+        *detail,
         f"Only caller: {found.callers[0]}",
-        f"Returns {found.size} characters; above {SMALL} it would count as configuration",
         anchor=f"def {function.name}",
     )

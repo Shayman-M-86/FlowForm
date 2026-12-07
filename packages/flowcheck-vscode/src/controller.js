@@ -1,6 +1,7 @@
-const { pythonPath, createFlowcheckRunner } = require('./runner');
+const { pythonPath, createFlowcheckRunner, sourcePath } = require('./runner');
 const { diagnosticEntries, isInput } = require('./diagnostics');
 const { suppressionFixes } = require('./suppressions');
+const { routeHover, detailsHtml } = require('./route-view');
 
 function createExtension(vscode, context, run = createFlowcheckRunner()) {
   const output = vscode.window.createOutputChannel('Flowcheck');
@@ -21,6 +22,9 @@ function createExtension(vscode, context, run = createFlowcheckRunner()) {
     state.controller?.abort();
     for (const uri of state.uris) diagnostics.delete(uri);
     state.uris = [];
+    state.routePaths = [];
+    state.pathPanel?.dispose();
+    state.pathPanel = undefined;
   }
 
   function watch(folder) {
@@ -87,6 +91,7 @@ function createExtension(vscode, context, run = createFlowcheckRunner()) {
         if (controller.signal.aborted || generation !== state.generation) return;
         for (const [uri, items] of entries) diagnostics.set(uri, items);
         state.uris = entries.map(([uri]) => uri);
+        state.routePaths = report.route_paths || [];
         for (const item of report.diagnostics) log(`${item.path}:${item.line}:${item.column}: ${item.severity} ${item.rule} ${item.message}`);
         const errors = report.diagnostics.filter(d => d.severity === 'error').length;
         const warnings = report.diagnostics.length - errors;
@@ -145,9 +150,33 @@ function createExtension(vscode, context, run = createFlowcheckRunner()) {
   }
 
   context.subscriptions.push(output, diagnostics,
+    vscode.languages.registerHoverProvider({ language: 'python', scheme: 'file' }, {
+      provideHover(document, position, token) {
+        if (!vscode.workspace.isTrusted || document.isDirty || token?.isCancellationRequested) return;
+        const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+        if (!folder) return;
+        if (vscode.workspace.textDocuments.some(doc => doc.isDirty && isInput(folder.uri.fsPath, doc.uri.fsPath))) return;
+        const rows = (stateFor(folder).routePaths || []).filter(row =>
+          sourcePath(folder.uri.fsPath, row.file) === document.uri.fsPath
+          && position.line + 1 >= row.start_line && position.line + 1 <= row.end_line);
+        if (!rows.length) return;
+        return new vscode.Hover(rows.map(row => routeHover(vscode, context, row, folder.uri.fsPath)));
+      },
+    }),
     vscode.languages.registerCodeActionsProvider({ language: 'python', scheme: 'file' }, suppressionActions,
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.commands.registerCommand('flowcheck.insertSuppression', insertSuppression),
+    vscode.commands.registerCommand('flowcheck.showRoutePaths', (root, symbol, route) => {
+      if (!vscode.workspace.isTrusted) return;
+      const state = states.get(root);
+      const row = state?.routePaths?.find(item => item.symbol === symbol && item.route === route);
+      if (!row || vscode.workspace.textDocuments.some(doc => doc.isDirty && isInput(root, doc.uri.fsPath))) return;
+      state.pathPanel?.dispose();
+      const panel = vscode.window.createWebviewPanel('flowcheck.routePaths', 'Flowcheck: call paths', vscode.ViewColumn.Beside, { enableScripts: false });
+      panel.webview.html = detailsHtml(row);
+      state.pathPanel = panel;
+      context.subscriptions.push(panel);
+    }),
     vscode.commands.registerCommand('flowcheck.checkWorkspace', checkWorkspace),
     vscode.commands.registerCommand('flowcheck.showOutput', () => output.show()),
     vscode.commands.registerCommand('flowcheck.clearDiagnostics', () => {
@@ -178,7 +207,7 @@ function createExtension(vscode, context, run = createFlowcheckRunner()) {
       for (const folder of event.added) watch(folder);
     }),
     { dispose() {
-      for (const state of states.values()) state.controller?.abort();
+      for (const state of states.values()) { state.controller?.abort(); state.pathPanel?.dispose(); }
       run.dispose?.();
       for (const watcher of watchers.values()) watcher.dispose();
     } },

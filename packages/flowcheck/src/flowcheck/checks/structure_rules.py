@@ -1,9 +1,9 @@
 """Complexity guards: stacked execution mechanisms, measurements over their
 limits, and hotspots high in many measurements at once (hotspots.py).
 
-Every function, file and behaviour over a limit is reported exactly once: as a
-hotspot (FF-C-002, FF-C-003, FF-C-006) when it is over in ``categories`` or
-more measurements, otherwise as over its limits (FF-C-004, FF-C-005, FF-C-007)."""
+All units warn for independent signals or substantial excess;
+modest excess in one related group remains advisory in the measurements.
+Each actionable spot is reported once, as a hotspot or an over-limit finding."""
 
 from astroid import nodes
 
@@ -43,16 +43,16 @@ FUNCTION_HOTSPOT = rule(
     "FF-C-002",
     root_cause=None,
     severity="warning",
-    detection="A function at or over its limit in several hotspot categories at once (cognitive and structural complexity, conditions, reach, fan-out, fan-in, inputs, length; 3 by default, see `flowcheck hotspots`)",
+    detection="A function over in several independent signals: decisions, structure, coupling, delegation cost, fan-in, inputs or size (3 by default; related measurements count once, see `flowcheck hotspots`)",
     message="This function is a hotspot: it is high in several measurements at once.",
-    suggestion="Split it along the categories it is over: decisions into a helper, a mechanism layer into its own function, unrelated inputs into separate steps. `flowcheck hotspots` shows every measurement.",
+    suggestion="Simplify the causes shown by the measurements. Extract a cohesive operation when its substance or reuse justifies the extra call; do not split checks merely to lower local scores.",
 )
 
 FILE_HOTSPOT = rule(
     "FF-C-003",
     root_cause=None,
     severity="warning",
-    detection="A file at or over its limit in several hotspot categories at once (complexity, structure, functions, imports, consumers, external packages, import distance, cross-domain imports, length; 3 by default)",
+    detection="A file over in several independent signals: complexity, structure, functions, coupling, consumers or syntax tokens (3 by default; import measurements count once)",
     message="This file is a hotspot: it is high in several measurements at once.",
     suggestion="Split it by responsibility, or move code nearer to its consumers. `flowcheck hotspots` shows every measurement.",
 )
@@ -62,43 +62,43 @@ FUNCTION_OVER_LIMIT = rule(
     "FF-C-004",
     root_cause=None,
     severity="warning",
-    detection="A function at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-002 reports those)",
+    detection="A function with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-002 reports those)",
     message="This function is over its limit in some measurements.",
-    suggestion="Bring the measurement back under its limit (a helper for the long or branching part, fewer inputs per step), raise the limit under [tool.flowcheck.hotspots] if it is too strict for the project, or suppress with the reason.",
+    suggestion="Simplify the operation or its dependencies; keep cohesive work together. Review helper substance and reuse before extracting code. Adjust an inherent limit under [tool.flowcheck.hotspots] or suppress with the reason.",
 )
 
 FILE_OVER_LIMIT = rule(
     "FF-C-005",
     root_cause=None,
     severity="warning",
-    detection="A file at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-003 reports those)",
+    detection="A file with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-003 reports those)",
     message="This file is over its limit in some measurements.",
-    suggestion="Split the file or move code nearer to its consumers, raise the limit under [tool.flowcheck.hotspots], or suppress with the reason.",
+    suggestion="Simplify the causes shown by the measurements; split by responsibility when warranted. Keep cohesive transactions and guards together. Adjust an inherent limit under [tool.flowcheck.hotspots] or suppress with the reason.",
 )
 
 BEHAVIOUR_HOTSPOT = rule(
     "FF-C-006",
     root_cause=None,
     severity="warning",
-    detection="A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: effective function score, visible-entry cognitive complexity and paths, working depth across boundaries, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default)",
+    detection="A behaviour (a route, a lifespan, handling a raised exception) over in several independent signals: implementation decisions and paths, navigation, delegation cost, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default)",
     message="This behaviour is a hotspot: following it means holding many pieces at once, even though each piece is small.",
-    suggestion="Give each operation a clear entry point with a flat fan-out of private helpers; keep decisions local and reduce repeated dispatch across callbacks.",
+    suggestion="Give each operation a clear entry point and simplify its implementation decisions and hand-offs. Retain helpers with substantial work or reuse; avoid distributing isolated checks across more functions.",
 )
 
 BEHAVIOUR_OVER_LIMIT = rule(
     "FF-C-007",
     root_cause=None,
     severity="warning",
-    detection="A behaviour at or over its limit in one or more categories, but fewer than make it a hotspot (FF-C-006 reports those)",
+    detection="A behaviour with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-006 reports those)",
     message="This behaviour is over its limit in some measurements.",
-    suggestion="Reduce decisions at visible entry points or simplify calls across boundaries. Keep private branching in the operation that owns it and use the raw details to inspect its implementation.",
+    suggestion="Simplify the operation's decisions or calls across boundaries. Private helper decisions remain part of the workload; extraction should improve understanding through substance or reuse.",
 )
 
 CLASS_HOTSPOT = rule(
     "FF-C-011",
     root_cause=None,
     severity="warning",
-    detection="A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, length (3 by default)",
+    detection="A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, syntax tokens (3 by default)",
     message="This class is a hotspot: it is high in several measurements at once.",
     suggestion="Split it along the categories it is over. `flowcheck query metrics <class>` shows every measurement.",
 )
@@ -107,7 +107,7 @@ CLASS_OVER_LIMIT = rule(
     "FF-C-012",
     root_cause=None,
     severity="warning",
-    detection="A class at or over its limit in one or more of inheritance depth, class coupling (distinct classes it refers to), methods and length, but fewer than make it a hotspot (FF-C-011 reports those)",
+    detection="A class with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-011 reports those)",
     message="This class is over its limit in some measurements.",
     suggestion="Bring the measurement back under its limit, raise it under [tool.flowcheck.hotspots.classes], or suppress with the reason.",
 )
@@ -141,7 +141,7 @@ def advice(row: dict, actions: dict) -> str:
 def function_hotspot(site, ctx):
     table = graded(ctx)
     row = table["functions"][site.name]
-    if len(row["over"]) >= table["categories"]:
+    if row["hotspot"]:
         yield hit(site.node, *evidence(row, table["limits"]["functions"]), suggestion=advice(row, explain.FUNCTION_ADVICE))
 
 
@@ -149,7 +149,7 @@ def function_hotspot(site, ctx):
 def file_hotspot(site, ctx):
     table = graded(ctx)
     row = table["files"].get(site.path)
-    if row and len(row["over"]) >= table["categories"]:
+    if row and row["hotspot"]:
         yield hit(site.node, *evidence(row, table["limits"]["files"]), suggestion=advice(row, explain.FILE_ADVICE))
 
 
@@ -157,7 +157,7 @@ def file_hotspot(site, ctx):
 def function_over_limit(site, ctx):
     table = graded(ctx)
     row = table["functions"][site.name]
-    if 0 < len(row["over"]) < table["categories"]:
+    if row["actionable"] and not row["hotspot"]:
         yield hit(site.node, *evidence(row, table["limits"]["functions"]), suggestion=advice(row, explain.FUNCTION_ADVICE))
 
 
@@ -165,7 +165,7 @@ def function_over_limit(site, ctx):
 def file_over_limit(site, ctx):
     table = graded(ctx)
     row = table["files"].get(site.path)
-    if row and 0 < len(row["over"]) < table["categories"]:
+    if row and row["actionable"] and not row["hotspot"]:
         yield hit(site.node, *evidence(row, table["limits"]["files"]), suggestion=advice(row, explain.FILE_ADVICE))
 
 
@@ -180,7 +180,11 @@ def behaviour_evidence(name: str, row: dict, limits: dict) -> list[str]:
             f"{row['decided'].rsplit('.', 1)[-1]}'s class is decided {len(row['decisions_detail'])} times: " + "; ".join(row["decisions_detail"])
         )
     if row.get("paths_detail") and "paths" in row["over"]:
-        found.append("Ways through each visible entry point: " + ", ".join(row["paths_detail"]))
+        found.append("Ways through the operation's implementation: " + ", ".join(row["paths_detail"]))
+    if "delegation" in row["over"]:
+        found.append(
+            "Helper reading cost decreases with executable body tokens, meaningful steps and reuse; identifier spelling, layout and docstrings add no substance"
+        )
     if row.get("indirection_detail") and "indirection" in row["over"]:
         found.append("Longest working chain across boundaries: " + " -> ".join(row["indirection_detail"]))
     if row.get("writes_detail") and "writes" in row["over"]:
@@ -198,7 +202,7 @@ def behaviour_evidence(name: str, row: dict, limits: dict) -> list[str]:
 def behaviour_hotspot(_site, ctx):
     table = graded(ctx)
     for name, row in table["behaviours"].items():
-        if len(row["over"]) >= table["categories"]:
+        if row["hotspot"]:
             yield hit(row["anchor"], *behaviour_evidence(name, row, table["limits"]["behaviours"]), anchor=f"{name}: {', '.join(row['over'])}")
 
 
@@ -206,7 +210,7 @@ def behaviour_hotspot(_site, ctx):
 def behaviour_over_limit(_site, ctx):
     table = graded(ctx)
     for name, row in table["behaviours"].items():
-        if 0 < len(row["over"]) < table["categories"]:
+        if row["actionable"] and not row["hotspot"]:
             yield hit(row["anchor"], *behaviour_evidence(name, row, table["limits"]["behaviours"]), anchor=f"{name}: {', '.join(row['over'])}")
 
 
@@ -221,12 +225,12 @@ def classes_in(site, ctx):
 @CLASS_HOTSPOT.check(ModuleSite)
 def class_hotspot(site, ctx):
     for node, row, table in classes_in(site, ctx):
-        if len(row["over"]) >= table["categories"]:
+        if row["hotspot"]:
             yield hit(node, *evidence(row, table["limits"]["classes"]), suggestion=advice(row, explain.CLASS_ADVICE))
 
 
 @CLASS_OVER_LIMIT.check(ModuleSite)
 def class_over_limit(site, ctx):
     for node, row, table in classes_in(site, ctx):
-        if len(row["over"]) < table["categories"]:
+        if row["actionable"] and not row["hotspot"]:
             yield hit(node, *evidence(row, table["limits"]["classes"]), suggestion=advice(row, explain.CLASS_ADVICE))

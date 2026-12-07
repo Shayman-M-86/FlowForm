@@ -148,6 +148,9 @@ def test_endpoint_limits_use_the_score_and_keep_findings_and_raw_counts(tmp_path
         assert route["metrics"]["functions"] == 14
         assert route["metrics"]["function_score"] == 2
         assert "function_score" not in route["over"]
+        # Interface count still reflects encapsulation; the separate reading
+        # cost prevents a flat fan-out of tiny helpers from being free overall.
+        assert route["metrics"]["delegation"] == 12 and route["actionable"]
         own = next(row for row in rows["functions"] if row["name"] == "app.features.surveys.routes.get_survey")
         assert own["raw_reach"] == 13 and own["metrics"]["reach"] == 1
         implementation = next(row for row in rows["functions"] if row["name"] == "app.features.surveys.service.get_survey")

@@ -19,19 +19,21 @@ Functions
     fan_out       distinct interfaces it calls directly; private leaf helpers
                   in its own boundary are free (raw_fan_out retains the count)
     fan_in        app functions that call it directly
+    delegation    reading cost of same-module helpers, reduced by executable
+                  body tokens, meaningful steps and reuse (contribution.py)
     inputs        values from outside its body its result depends on: its
                   parameters, the globals, fields and classes it reads, and the
                   app functions whose results it uses (flows.inputs)
-    lines         length
-    maintainability  Visual Studio's maintainability index, 0-100 (Halstead
-                  volume, cyclomatic complexity and lines; codemetrics.py);
+    tokens        normalized syntax tokens (layout and documentation excluded)
+    maintainability  token-based maintainability, 0-100 (Halstead volume,
+                  cyclomatic complexity and syntax tokens; codemetrics.py);
                   lower is worse, so at or below its limit is over
 
 Classes
     depth         levels of inheritance above it
     coupling      distinct classes it refers to (Visual Studio's class coupling)
     methods       methods defined in it
-    lines         length
+    tokens        normalized syntax tokens (layout and documentation excluded)
 
 Files
     complexity    cognitive complexity of the whole file
@@ -42,15 +44,15 @@ Files
     external      external packages it imports
     distance      its furthest import (locality.py)
     cross_domain  imports into another feature or layer
-    lines         length
+    tokens        normalized syntax tokens (layout and documentation excluded)
 
 Behaviours (each route, lifespan and the handling of a raised exception;
 startup is the composition root and is left to create_app's own row)
     function_score  inferred entry points plus deeper delegation behind them;
                   raw functions run remain visible without a count limit
-    cognitive     decisions at visible entry points, weighted by nesting
+    cognitive     decisions throughout the implementation, weighted by nesting
     paths         ways a request can go through it: one, plus each extra way
-                  through each visible entry point (branches and explicit
+                  through each implementation function (branches and explicit
                   raises; not every exception a call may raise)
     indirection   the longest working chain across inferred boundaries;
                   private implementation hops stay in raw_indirection;
@@ -86,13 +88,16 @@ guard every route uses then shows up once, not as a rise in every route.
 Every category has a limit (``LIMITS``, overridable under
 ``[tool.flowcheck.hotspots]``). A value at or over its limit is *over*; at 75%
 or more it is *near*. ``load`` sums value / limit over all categories, for
-ranking. A spot over its limit in ``categories`` or more categories (default 3)
-is a hotspot: FF-C-002 and FF-C-003 report it.
+ranking, with related measurements counted only once.
+All units warn for two independent over-limit signals or a
+measurement at least 1.5 times its limit; modest excess in one signal remains
+advisory. A spot over in ``categories`` independent signals (default 3) is a
+hotspot.
 
     [tool.flowcheck.hotspots]
     categories = 3
     functions = { cognitive = 12 }
-    files = { lines = 400 }
+    files = { tokens = 2400 }
 
 The limits are fixed numbers, not percentiles of the project, so a hotspot
 does not appear or disappear because unrelated code changed. ``changes``
@@ -103,6 +108,7 @@ the rules, not on the code's shape.
 
 import subprocess
 from collections import Counter
+from dataclasses import asdict
 from typing import Any
 
 import networkx as nx
@@ -113,6 +119,7 @@ from flowcheck.failures import Pipeline
 from flowcheck.graphs import Graphs
 from flowcheck.semantic import contracts
 from flowcheck.settings import tool_settings
+from flowcheck.size import measure
 
 LIMITS: dict[str, dict[str, float]] = {
     "functions": {
@@ -124,8 +131,9 @@ LIMITS: dict[str, dict[str, float]] = {
         "reach": 10,
         "fan_out": 8,
         "fan_in": 8,
+        "delegation": 4,
         "inputs": 16,
-        "lines": 50,
+        "tokens": 300,
         "maintainability": 20,
     },
     "files": {
@@ -137,13 +145,13 @@ LIMITS: dict[str, dict[str, float]] = {
         "external": 8,
         "distance": 6,
         "cross_domain": 5,
-        "lines": 300,
+        "tokens": 1800,
     },
     "classes": {
         "depth": 5,
         "coupling": 20,
         "methods": 20,
-        "lines": 300,
+        "tokens": 1800,
     },
     "behaviours": {
         # What a reader must hold to follow a behaviour (behaviour.py): its
@@ -156,6 +164,7 @@ LIMITS: dict[str, dict[str, float]] = {
         "cognitive": 15,
         "paths": 10,
         "indirection": 4,
+        "delegation": 4,
         "writes": 6,
         "domains": 3,
         "mechanisms": 3,
@@ -167,6 +176,23 @@ CATEGORIES = 3
 # Measurements where a lower value is worse: at or below the limit is over.
 LOWER_IS_WORSE = frozenset({"maintainability"})
 NEAR = 0.75
+SEVERE = 1.5
+# Related measurements corroborate one cause, rather than voting several
+# times for the same branching, structure, size or navigation problem.
+RELATED = {
+    "functions": {
+        "cognitive": "decisions",
+        "conditions": "decisions",
+        "shape": "structure",
+        "concentration": "structure",
+        "tokens": "size",
+        "maintainability": "size",
+        "reach": "coupling",
+        "fan_out": "coupling",
+    },
+    "behaviours": {"cognitive": "control_flow", "paths": "control_flow", "function_score": "navigation", "indirection": "navigation"},
+    "files": {"imports": "coupling", "external": "coupling", "distance": "coupling", "cross_domain": "coupling"},
+}
 
 
 def settings(project) -> tuple[dict[str, dict[str, float]], int]:
@@ -209,6 +235,33 @@ def grade(values: dict[str, float], limits: dict[str, float]) -> dict[str, Any]:
     return {"over": over, "near": near, "load": load}
 
 
+def assess(values: dict[str, float], limits: dict[str, float], unit: str, categories: int) -> dict[str, Any]:
+    """Keep modest excess advisory; warn for independent signals or severity.
+
+    Every unit uses the strongest measurement per related group for ranking
+    and the same warning threshold.
+    """
+    row = grade(values, limits)
+    related = RELATED.get(unit, {})
+    ratios = {name: limit / max(values[name], 1) if name in LOWER_IS_WORSE else values[name] / limit for name, limit in limits.items()}
+    groups: dict[str, float] = {}
+    for name, ratio in ratios.items():
+        group = related.get(name, name)
+        groups[group] = max(groups.get(group, 0), ratio)
+    signals = [name for name, ratio in groups.items() if ratio >= 1]
+    severe = [name for name, ratio in ratios.items() if ratio >= SEVERE]
+    hotspot = len(signals) >= categories
+    actionable = hotspot or len(signals) >= 2 or bool(severe)
+    return {
+        **row,
+        "load": round(sum(groups.values()), 2),
+        "signals": signals,
+        "severe": severe,
+        "hotspot": hotspot,
+        "actionable": actionable,
+    }
+
+
 def regions(project) -> dict[str, structure.Region | None]:
     return {name: project.facts.region(function) for name, function in project.functions.items()}
 
@@ -219,6 +272,7 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
     graph = behaviour.runs(graphs)
     counts = behaviour.counter(graphs)
     complexity = behaviour.function_complexity(project)
+    contributions = project.facts.contributions
     metrics = {}
     for name, function in project.functions.items():
         metrics[name] = {
@@ -230,9 +284,15 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
             "reach": counts.function(name)["function_score"] - 1,
             "fan_out": counts.function(name)["fan_out"],
             "fan_in": graph.in_degree(name),
+            "delegation": round(
+                sum(
+                    contributions[target].delegation_cost for target in graph.successors(name) if project.functions[target].root() is function.root()
+                ),
+                2,
+            ),
             "inputs": len(flows.inputs(name)),
-            "lines": (function.tolineno or 0) - (function.fromlineno or 0) + 1,
-            "maintainability": codemetrics.maintainability(project, function).index,
+            "tokens": measure(function.as_string()).tokens,
+            "maintainability": codemetrics.maintainability(function).index,
         }
     return metrics
 
@@ -252,7 +312,7 @@ def file_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dict[str
             "external": row["external"],
             "distance": row["distance_max"],
             "cross_domain": row["cross_domain"],
-            "lines": row["lines"],
+            "tokens": row["tokens"],
         }
         for row in rows
     }
@@ -302,8 +362,9 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
     injection is how every handler receives its services, not an extra hand-off.
     Spread is counted in architectural domains, not files, so a feature laid
     out as routes, service, repository and dependencies is one domain.
-    Reading limits use visible interfaces; raw reading measurements retain the
-    full implementation. Effects such as written tables retain their scope."""
+    Working depth uses visible interfaces; decision workload and effects retain
+    the full implementation. Local helper reading cost accounts for substance
+    and reuse, without treating every function boundary as equally costly."""
     pipeline = project.facts.pipeline
     graph = behaviour.runs(graphs)
     complexity = {name: values["cognitive"] for name, values in functions.items()}
@@ -339,11 +400,12 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
         writes = behaviour.written(project, own)
         values: dict[str, Any] = {
             "function_score": parts["function_score"],
-            "cognitive": sum(complexity.get(name, 0) for name in visible),
-            # Callers read the interfaces' decisions. Private helper branches
-            # are measured at their definitions and retained as raw detail.
-            "paths": 1 + sum(ways[name] - 1 for name in visible),
+            # A named interface can improve local readability, but cannot
+            # erase the decisions made by its private implementation.
+            "cognitive": parts["cognitive"],
+            "paths": 1 + sum(count - 1 for count in ways.values()),
             "indirection": depth,
+            "delegation": round(sum(functions[name]["delegation"] for name in own), 2),
             "writes": len(writes),
             # Shared layers are where the architecture puts code to be shared:
             # reaching them is the design, not sprawl.
@@ -362,11 +424,11 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
             "raw_cognitive": parts["cognitive"],
             "raw_paths": 1 + sum(count - 1 for count in ways.values()),
             "raw_indirection": raw_depth,
+            "visible_cognitive": sum(complexity.get(name, 0) for name in visible),
+            "visible_paths": 1 + sum(ways[name] - 1 for name in visible),
             "raw_paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
             "raw_indirection_detail": [explain.label(name) for name in raw_chain],
-            "paths_detail": [
-                f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if name in visible and count > 1
-            ],
+            "paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
             "indirection_detail": [explain.label(name) for name in chain],
             "writes_detail": sorted(writes),
         }
@@ -450,7 +512,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
         row = {
             "metrics": values,
             "ungraded": sorted(ungraded),
-            **grade(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded}),
+            **assess(values, {name: limit for name, limit in limits[unit].items() if name not in ungraded}, unit, categories),
         }
         row["explanations"] = {metric: describe(metric) for metric in [*row["over"], *row["near"]]}
         return row
@@ -464,12 +526,13 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
                     values,
                     "functions",
                     lambda metric, name=name, values=values: explain.function(project, graphs, name, metric, values[metric], runs, effects),
-                    {"lines"} if name == architecture.APP_FACTORY else frozenset(),
+                    {"tokens"} if name == architecture.APP_FACTORY else frozenset(),
                 ),
                 "region": region.to_dict() if (region := found[name]) else None,
                 "raw_reach": len(nx.descendants(runs, name)),
                 "raw_fan_out": runs.out_degree(name),
                 "function_groups": behaviour.counter(graphs).function(name)["function_groups"],
+                "contribution": {**asdict(project.facts.contributions[name]), "delegation_cost": project.facts.contributions[name].delegation_cost},
             }
             for name, values in functions.items()
         },
@@ -481,7 +544,7 @@ def table(project, graphs: Graphs, effects=None) -> dict[str, Any]:
             name: graded(values, "classes", lambda metric, name=name: explain.cls(project, name, metric))
             for name, values in codemetrics.class_metrics(project).items()
         },
-        "behaviours": {name: {**row, **grade(row["metrics"], limits["behaviours"])} for name, row in behaviours.items()},
+        "behaviours": {name: {**row, **assess(row["metrics"], limits["behaviours"], "behaviours", categories)} for name, row in behaviours.items()},
     }
 
 
@@ -514,7 +577,7 @@ def report(project, findings) -> dict[str, Any]:
     history = changes(project)
 
     def rank(rows):
-        return sorted(rows, key=lambda row: (-len(row["over"]), -row["load"], row["name"]))
+        return sorted(rows, key=lambda row: (-row["actionable"], -len(row["signals"]), -row["load"], row["name"]))
 
     return {
         "categories": graded["categories"],
@@ -524,7 +587,6 @@ def report(project, findings) -> dict[str, Any]:
                 "name": name,
                 "path": project.paths[project.functions[name].root().name],
                 **row,
-                "hotspot": len(row["over"]) >= graded["categories"],
                 "findings": by_function[name],
             }
             for name, row in graded["functions"].items()
@@ -534,7 +596,6 @@ def report(project, findings) -> dict[str, Any]:
                 "name": name,
                 **{key: value for key, value in row.items() if key != "anchor"},
                 "path": project.paths[row["anchor"].root().name],
-                "hotspot": len(row["over"]) >= graded["categories"],
             }
             for name, row in graded["behaviours"].items()
         ),
@@ -543,7 +604,6 @@ def report(project, findings) -> dict[str, Any]:
                 "name": name,
                 "path": project.paths[project.classes[name].root().name],
                 **row,
-                "hotspot": len(row["over"]) >= graded["categories"],
             }
             for name, row in graded["classes"].items()
         ),
@@ -551,7 +611,6 @@ def report(project, findings) -> dict[str, Any]:
             {
                 "name": path,
                 **row,
-                "hotspot": len(row["over"]) >= graded["categories"],
                 "findings": by_file[path],
                 "changes": history[path],
             }

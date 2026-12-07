@@ -43,6 +43,13 @@ function harness(root) {
     constructor(range, message, severity) { Object.assign(this, { range, message, severity }); }
   }
   class Position { constructor(line, character) { Object.assign(this, { line, character }); } }
+  class MarkdownString {
+    constructor() { this.value = ''; }
+    appendText(text) { this.value += text; return this; }
+    appendMarkdown(text) { this.value += text; return this; }
+    appendCodeblock(text) { this.value += `\n\n\`\`\`text\n${text}\n\`\`\`\n`; return this; }
+  }
+  class Hover { constructor(contents) { this.contents = contents; } }
   class CodeAction { constructor(title, kind) { Object.assign(this, { title, kind }); } }
   class WorkspaceEdit {
     constructor() { this.inserts = []; }
@@ -64,12 +71,14 @@ function harness(root) {
     return h.documents.get(uri.fsPath);
   }
   h.vscode = {
-    Range, Diagnostic, Position, CodeAction, WorkspaceEdit, SnippetString,
+    Range, Diagnostic, Position, CodeAction, WorkspaceEdit, SnippetString, MarkdownString, Hover,
     DiagnosticSeverity: { Error: 0, Warning: 1 }, CodeActionKind: { QuickFix: 'quickfix' },
     ProgressLocation: { Notification: 15 },
+    ViewColumn: { Beside: 2 },
     RelativePattern: class { constructor(base, pattern) { Object.assign(this, { base, pattern }); } },
-    Uri: { file: fsPath => ({ fsPath, scheme: 'file' }) },
+    Uri: { file: fsPath => ({ fsPath, scheme: 'file', toString: () => require('node:url').pathToFileURL(fsPath).toString() }) },
     languages: {
+      registerHoverProvider: (selector, provider) => { h.hover = provider; return { dispose }; },
       registerCodeActionsProvider: (selector, provider) => { h.codeActions = provider; return { dispose }; },
       createDiagnosticCollection: () => ({
       set: (uri, items) => h.items.set(uri.fsPath, items), delete: uri => h.items.delete(uri.fsPath),
@@ -97,6 +106,11 @@ function harness(root) {
       },
     },
     window: {
+      createWebviewPanel: () => {
+        const panel = { webview: {}, disposed: false, dispose() { this.disposed = true; } };
+        h.panel = panel;
+        return panel;
+      },
       createOutputChannel: () => ({ appendLine: text => h.logs.push(text), show: dispose, dispose }),
       showErrorMessage: text => { h.errors.push(text); },
       showInformationMessage: text => { h.infos.push(text); },
@@ -110,7 +124,7 @@ function harness(root) {
         insertSnippet: async (snippet, position) => { h.snippets.push({ doc, snippet: snippet.value, position }); return true; } }),
     },
   };
-  h.context = { subscriptions: [] };
+  h.context = { subscriptions: [], globalStorageUri: { fsPath: path.join(root, '.extension-storage') } };
   h.dispose = () => h.context.subscriptions.forEach(item => item.dispose());
   h.check = () => h.commands.get('flowcheck.checkWorkspace')();
   h.edit = async file => {

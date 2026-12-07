@@ -17,8 +17,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.orm.base import CoreBase
 from app.models.schema.enums import SurveyLinkAssignmentSource, SurveyLinkType
 from app.models.schema.types import (
-    ParticipantId,
     ProjectId,
+    SubjectId,
     SurveyId,
     SurveyLinkId,
     SurveyLinkName,
@@ -28,7 +28,7 @@ from app.models.schema.types import (
 
 if TYPE_CHECKING:
     from app.models.orm.project import Project
-    from app.models.orm.project_participant import ProjectParticipant
+    from app.models.orm.project_subject import ProjectSubject
     from app.models.orm.survey import Survey
 
 
@@ -36,9 +36,8 @@ class SurveyLink(CoreBase, kw_only=True):
     """Bearer-token link granting survey access.
 
     project_id is stored directly so the database can prove the link, its survey,
-    and its assigned participant all belong to the same project. A link's assigned
-    subject and email are not stored here — they are reached by joining through
-    the assigned participant.
+    and its assigned subject all belong to the same project. The database only
+    links the subject; the service decides who may be assigned one.
     """
 
     __tablename__ = "survey_links"
@@ -52,9 +51,8 @@ class SurveyLink(CoreBase, kw_only=True):
     link_type: Mapped[SurveyLinkType] = mapped_column(Text, server_default=text("'general'"), nullable=False, default="general")
     # How the assignment was created ('manual' | 'automated'). Informational only.
     assignment_source: Mapped[SurveyLinkAssignmentSource] = mapped_column(Text, nullable=False)
-    # The sole assignment. A participant resolves to a subject AND an identity,
-    # so the link reaches both through this column alone.
-    assigned_participant_id: Mapped[ParticipantId | None] = mapped_column(Uuid, nullable=True, default=None)
+    # The sole assignment: the subject the link is for.
+    assigned_subject_id: Mapped[SubjectId | None] = mapped_column(Uuid, nullable=True, default=None)
     expires_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     used_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     emailed_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
@@ -69,21 +67,21 @@ class SurveyLink(CoreBase, kw_only=True):
             ondelete="CASCADE",
             name="fk_survey_links_survey_same_project",
         ),
-        # RESTRICT is intentional: deleting the participant must not silently
+        # RESTRICT is intentional: deleting the subject must not silently
         # turn an assigned link into a general reusable one.
         ForeignKeyConstraint(
-            ["project_id", "assigned_participant_id"],
-            ["project_participants.project_id", "project_participants.id"],
+            ["project_id", "assigned_subject_id"],
+            ["project_subjects.project_id", "project_subjects.id"],
             ondelete="RESTRICT",
-            name="fk_survey_links_assigned_participant_same_project",
+            name="fk_survey_links_assigned_subject_same_project",
         ),
     )
 
     survey: Mapped[Survey] = relationship("Survey", foreign_keys=[project_id, survey_id], overlaps="project", init=False)
     project: Mapped[Project] = relationship("Project", foreign_keys=[project_id], overlaps="survey", init=False)
-    assigned_participant: Mapped[ProjectParticipant | None] = relationship(
-        "ProjectParticipant",
-        foreign_keys=[project_id, assigned_participant_id],
+    assigned_subject: Mapped[ProjectSubject | None] = relationship(
+        "ProjectSubject",
+        foreign_keys=[project_id, assigned_subject_id],
         overlaps="project,survey",
         init=False,
     )

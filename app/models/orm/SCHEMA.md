@@ -34,8 +34,7 @@ response row, then the session, so its protected locator is never lost first.
 Tables store direct relationships only (see Claude.md). Where a table also
 carries a `project_id` its parent already implies, it's there to enforce a
 rule: two parents that must be in the same project (sessions, links,
-participants, survey membership roles, IP observations), or a per-project
-unique index (subject identities).
+survey membership roles, IP observations).
 
 There are two databases. They share no foreign keys: core finds a session's
 one response row by opening its protected locator (see
@@ -130,6 +129,7 @@ survey_roles
   description  text         null
   created_at   timestamptz  = now()
   unique (project_id, id)
+  unique (project_id, name)
 
 survey_role_permissions                     -- join table
   role_id        bigint  pk  -> survey_roles.id                 on delete cascade
@@ -199,13 +199,13 @@ survey_links
   is_active                bool         = true
   link_type                text         = 'general'
   assignment_source        text
-  assigned_participant_id  uuid         null
+  assigned_subject_id      uuid         null  -- the service assigns only a subject with an email or account
   expires_at               timestamptz  null
   used_at                  timestamptz  null
   emailed_at               timestamptz  null
   created_at               timestamptz  = now()
-  (project_id, survey_id)               -> surveys.(project_id, id)               on delete cascade
-  (project_id, assigned_participant_id) -> project_participants.(project_id, id)  on delete restrict
+  (project_id, survey_id)            -> surveys.(project_id, id)           on delete cascade
+  (project_id, assigned_subject_id)  -> project_subjects.(project_id, id)  on delete restrict
   unique (survey_id, id)
 ```
 
@@ -228,29 +228,20 @@ survey_key_versions                         -- both survey keys, rotated togethe
 ## Respondents
 
 ```
-project_subjects                            -- one respondent within a project
+project_subjects                            -- one person within a project; a participant while enrolled_at is set
   id                    uuid         pk  = gen_random_uuid()
   project_id            bigint       -> projects.id             on delete cascade
   subject_code          text
+  name                  text         null
+  contact_email         text         null  -- for reaching them; not a credential, not synced with the account
+  user_id               uuid         null  -> users.id          on delete set null
+  enrolled_at           timestamptz  null
   canonical_subject_id  uuid         null
   created_at            timestamptz  = now()
   (project_id, canonical_subject_id) -> project_subjects.(project_id, id)  on delete restrict
   unique (project_id, id)
-
-project_subject_identities                  -- a way to recognise a subject
-  id                   uuid         pk  = gen_random_uuid()
-  project_id           bigint       -> projects.id              on delete cascade
-  project_subject_id   uuid
-  identity_type        text
-  user_id              uuid         null  -> users.id           on delete cascade
-  normalized_email     text         null
-  verification_status  text         = 'unverified'
-  verified_at          timestamptz  null
-  attached_at          timestamptz  = now()
-  revoked_at           timestamptz  null
-  (project_id, project_subject_id) -> project_subjects.(project_id, id)  on delete cascade
-  (user_id, normalized_email)      -> users.(id, email)                  on delete cascade
-  unique (project_id, project_subject_id, id)
+  unique (project_id, subject_code)
+  unique (project_id, user_id)
 
 project_subject_tokens
   id                  uuid         pk  = gen_random_uuid()
@@ -260,17 +251,6 @@ project_subject_tokens
   last_used_at        timestamptz  null
   revoked_at          timestamptz  null
   created_at          timestamptz  = now()
-
-project_participants                        -- a subject enrolled through one identity
-  id                  uuid         pk  = gen_random_uuid()
-  project_id          bigint       -> projects.id               on delete cascade
-  project_subject_id  uuid
-  identity_id         uuid
-  created_at          timestamptz  = now()
-  (project_id, project_subject_id)              -> project_subjects.(project_id, id)  on delete cascade
-  (project_id, project_subject_id, identity_id) -> project_subject_identities.(project_id, project_subject_id, id)  on delete cascade
-  unique (project_id, id)
-  unique (project_id, project_subject_id)
 ```
 
 ## Sessions
@@ -335,9 +315,7 @@ users ─┬─< projects ─┬─< project_roles ─< project_role_permissions
        │             ├─< project_memberships ─< survey_membership_roles >─ survey_roles
        │             ├─< project_invitations
        │             ├─< response_stores
-       │             ├─< project_subjects ─┬─< project_subject_identities
-       │             │                     ├─< project_subject_tokens
-       │             │                     └─< project_participants
+       │             ├─< project_subjects ─< project_subject_tokens
        │             └─< surveys ─┬─< survey_versions
        │                          ├─< survey_links
        │                          ├─< survey_key_versions ─< submission_sessions

@@ -11,10 +11,8 @@ from app.models.orm.project import (
     ProjectRole,
     project_role_permissions,
 )
-from app.models.orm.project_participant import ProjectParticipant
 from app.models.orm.project_subject import (
     ProjectSubject,
-    ProjectSubjectIdentity,
     ProjectSubjectToken,
 )
 from app.models.orm.response_store import ResponseStore
@@ -38,10 +36,8 @@ __all__ = (
     "Project",
     "ProjectInvitation",
     "ProjectMembership",
-    "ProjectParticipant",
     "ProjectRole",
     "ProjectSubject",
-    "ProjectSubjectIdentity",
     "ProjectSubjectToken",
     "ResponseBase",
     "ResponseStore",

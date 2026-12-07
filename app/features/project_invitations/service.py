@@ -28,10 +28,6 @@ from app.features.project_invitations.schemas import InvitationRead, SendInvitat
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
 
-def hash_token(token: str) -> str:
-    return sha256(token.encode()).hexdigest()
-
-
 def check_send_facts(facts: Row | None, data: SendInvitationRequest) -> Row:
     """The facts, when they allow sending; otherwise the rule they break."""
     if facts is None:
@@ -61,7 +57,7 @@ class InvitationService(FeatureService):
         token = token_urlsafe(32)
         async with session.begin():
             facts = check_send_facts(await repository.get_send_facts(session, project_id, data), data)
-            invitation = await repository.insert_invitation(session, user_id, project_id, data, hash_token(token))
+            invitation = await repository.insert_invitation(session, user_id, project_id, data, sha256(token.encode()).hexdigest())
             if invitation is None:
                 raise InvitationAlreadyPendingError
             await self.email_invitation(invitation, facts.project_name, token)

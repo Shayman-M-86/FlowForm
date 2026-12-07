@@ -1,6 +1,8 @@
 """Project role workflows. The Owner role every project starts with is a system
 role: it is listed but never changed or deleted."""
 
+from collections.abc import Iterable
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.project_roles import repository
@@ -11,15 +13,20 @@ from app.models.schema.enums import ProjectPermission
 from app.models.schema.types import ProjectId, ProjectRoleId
 
 
-def read(role: ProjectRole) -> RoleRead:
-    return RoleRead(
-        id=role.id,
-        project_id=role.project_id,
-        name=role.name,
-        description=role.description,
-        is_system_role=role.is_system_role,
-        permissions=sorted(permission.name for permission in role.permissions),
-        created_at=role.created_at,
+def read(role: ProjectRole, permissions: Iterable[str] | None = None) -> RoleRead:
+    """The role with ``permissions``, or else with those loaded on it. Permission
+    names are validated as project permissions, the only ones a project role is given."""
+    names = [permission.name for permission in role.permissions] if permissions is None else permissions
+    return RoleRead.model_validate(
+        {
+            "id": role.id,
+            "project_id": role.project_id,
+            "name": role.name,
+            "description": role.description,
+            "is_system_role": role.is_system_role,
+            "permissions": sorted(names),
+            "created_at": role.created_at,
+        }
     )
 
 
@@ -45,10 +52,9 @@ async def list_roles(session: AsyncSession, project_id: ProjectId) -> list[RoleR
 
 async def create_role(session: AsyncSession, project_id: ProjectId, data: CreateRoleRequest) -> RoleRead:
     async with session.begin():
-        role_id = await repository.create_role(session, project_id, data)
-        await repository.assign_permissions(session, role_id, data.permissions)
-        role = await repository.read_role(session, project_id, role_id)
-    return read(role)
+        role = await repository.create_role(session, project_id, data)
+        await repository.assign_permissions(session, role.id, data.permissions)
+    return read(role, data.permissions)
 
 
 async def update_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId, data: UpdateRoleRequest) -> RoleRead:

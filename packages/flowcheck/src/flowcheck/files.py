@@ -2,7 +2,7 @@
 
 ``flowcheck files`` reports, for every file under app/:
 
-    lines, functions          size
+    tokens, functions         size (layout, comments and docstrings excluded)
     complexity                cognitive complexity of the whole file (Complexipy)
     most_complex              its most complex function and that function's score
     imports                   app files it imports at runtime (fan-out)
@@ -28,9 +28,10 @@ import networkx as nx
 from flowcheck import architecture as a
 from flowcheck import locality
 from flowcheck.model import Diagnostic
+from flowcheck.size import measure as source_size
 
 NUMERIC = (
-    "lines",
+    "tokens",
     "functions",
     "complexity",
     "imports",
@@ -68,7 +69,7 @@ def measure(project, graph: nx.DiGraph, findings: list[Diagnostic]) -> list[dict
                 "path": path,
                 "role": a.role(path),
                 "domain": a.domain(path),
-                "lines": len(source.splitlines()),
+                "tokens": source_size(source).tokens,
                 "functions": len(complexity.functions),
                 "complexity": complexity.complexity,
                 "most_complex": ({"function": hardest.name, "complexity": hardest.complexity} if hardest else None),

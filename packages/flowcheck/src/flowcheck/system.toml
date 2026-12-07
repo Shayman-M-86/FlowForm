@@ -39,13 +39,12 @@ AuditLogId = { entity = "audit log entry", stores = ["core"] }
 SurveyKeyVersionId = { entity = "survey key version", stores = ["core"] }
 # Correlation-sensitive but not secret: participants hold their own locators.
 ResponseLocator = { entity = "encrypted response" }
-# Subjects, participants and sessions identify respondents: the response
+# Subjects and sessions identify respondents: the response
 # database reaches them only through pseudonymous locators.
 SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }
-SubjectIdentityId = { entity = "project subject identity", stores = ["core"], classification = "personal" }
 SubjectTokenId = { entity = "project subject token", stores = ["core"] }
 SubjectCode = { entity = "project subject", stores = ["core"], classification = "personal" }
-ParticipantId = { entity = "project participant", stores = ["core"], classification = "personal" }
+SubjectName = { entity = "project subject", stores = ["core"], classification = "personal" }
 SubmissionSessionId = { entity = "submission session", stores = ["core"] }
 IpObservationId = { entity = "subject IP observation", stores = ["core"] }
 IpAddress = { entity = "subject IP observation", stores = ["core"], classification = "personal" }
@@ -95,11 +94,6 @@ effects = []
 [operations."GET /health/ready"]
 requires = []
 effects = ["read:database"]  # a ping of each database
-
-[operations."GET /projects/{project_id}/surveys/{survey_id}"]
-requires = ["authenticated", "authorized"]
-effects = []  # the survey service is still a stub
-produces = ["SurveyId", "ProjectId"]
 
 # TODO(fake-encryption-demo): TEMPORARY AND FAKE endpoints; delete with the demo.
 [operations."POST /fake-encryption/encrypt"]
@@ -187,7 +181,7 @@ produces = ["ProjectRoleId", "ProjectId"]
 
 [operations."POST /projects/{project_id}/roles"]
 requires = ["authenticated", "authorized"]
-effects = ["write:project_roles", "read:permissions", "write:project_role_permissions", "read:project_roles", "read:project_role_permissions"]
+effects = ["write:project_roles", "read:permissions", "write:project_role_permissions"]
 produces = ["ProjectRoleId", "ProjectId"]
 
 [operations."PATCH /projects/{project_id}/roles/{role_id}"]
@@ -200,3 +194,173 @@ produces = ["ProjectRoleId", "ProjectId"]
 # System roles (the Owner role) are refused; members holding the role keep no role.
 requires = ["authenticated", "authorized"]
 effects = ["read:project_roles", "write:project_roles"]
+
+[operations."GET /projects/{project_id}/surveys"]
+# Granted by the project role's survey:view (opt resource "project").
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:surveys"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "SurveyVersionId", "UserId"]
+
+[operations."POST /projects/{project_id}/surveys"]
+# Granted by the project role's survey:create. Responses go to the project's platform store.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:response_stores", "write:surveys"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "SurveyVersionId", "UserId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:surveys"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "SurveyVersionId", "UserId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/my-permissions"]
+# The project role's and the survey role's permissions together; none outside the project.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:permissions", "read:project_memberships", "read:project_role_permissions", "read:survey_membership_roles", "read:survey_role_permissions", "read:surveys"]
+
+[operations."PATCH /projects/{project_id}/surveys/{survey_id}"]
+# A public survey has a public slug and only a public survey has one.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:surveys", "write:surveys"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "SurveyVersionId", "UserId"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}"]
+# Refused while the survey has submission sessions: they hold the only
+# locators to its responses in the response database. Their RESTRICT
+# foreign key refuses the delete.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:surveys"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/versions"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions"]
+# A draft numbered after the survey's last version, empty or copying version copy_from.
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_versions", "write:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/versions/{version_number}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."PUT /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content"]
+# Only a draft, and only over the revision the editor read.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "write:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish"]
+# Only a draft with content; the previously published version is archived.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "read:surveys", "write:survey_versions", "write:surveys"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive"]
+# Archiving the published version leaves the survey unpublished.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "read:surveys", "write:survey_versions", "write:surveys"]
+produces = ["SurveyVersionId"]
+
+[operations."GET /projects/{project_id}/survey-roles"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_roles", "read:permissions", "read:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."POST /projects/{project_id}/survey-roles"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_roles", "read:permissions", "write:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."PATCH /projects/{project_id}/survey-roles/{role_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_roles", "write:survey_roles", "write:survey_role_permissions", "read:permissions", "read:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."DELETE /projects/{project_id}/survey-roles/{role_id}"]
+# Assignments of the role to members go with it.
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_roles"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/members"]
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_membership_roles", "read:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "SurveyRoleId"]
+
+[operations."PUT /projects/{project_id}/surveys/{survey_id}/members/{membership_id}"]
+# Assigns the survey role or replaces the member's; the composite foreign keys
+# refuse a survey, member or role outside the project (404).
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_membership_roles", "read:survey_membership_roles", "read:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "SurveyRoleId"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}/members/{membership_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_membership_roles"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/links"]
+# The token reaches clients only inside the link's respondent url: sharing it is the link's purpose.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_links", "read:surveys", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/links"]
+# General links have no subject, private and authenticated links one, with an
+# email or an account; a private survey has no general link.
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "write:survey_links", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."PATCH /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "write:survey_links", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_links"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email"]
+# Emails the assigned subject before committing emailed_at.
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:project_subjects", "write:survey_links"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."GET /projects/{project_id}/participants"]
+# Participants are the project's enrolled subjects.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."POST /projects/{project_id}/participants"]
+# A subject enrolled now.
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."PATCH /projects/{project_id}/participants/{participant_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."DELETE /projects/{project_id}/participants/{participant_id}"]
+# Unenrols the subject; the subject and its history stay.
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+
+[operations."GET /projects/{project_id}/subjects"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]
+
+[operations."GET /projects/{project_id}/subjects/{subject_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]
+
+[operations."PATCH /projects/{project_id}/subjects/{subject_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]

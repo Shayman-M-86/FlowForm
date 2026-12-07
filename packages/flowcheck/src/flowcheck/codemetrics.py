@@ -1,15 +1,14 @@
-"""Visual Studio's code metrics, for Python: maintainability index, depth of
-inheritance and class coupling.
+"""Code metrics: token-based maintainability, inheritance depth and coupling.
 
 maintainability (functions)
-    Visual Studio's maintainability index, 0-100, higher is better:
+    A layout-independent adaptation of the maintainability index, 0-100:
 
-        max(0, (171 - 5.2 ln(V) - 0.23 G - 16.2 ln(L)) * 100 / 171)
+        max(0, (171 - 5.2 ln(V) - 0.23 G - 16.2 ln(max(T/6, 1))) * 100 / 171)
 
-    V is the Halstead volume (how much vocabulary the code uses, and how
-    often), G the cyclomatic complexity and L the source lines, all measured
-    by Radon on the function's own source. Visual Studio rates 20 or more as
-    maintainable, 10-19 as moderate and below 10 as poor.
+    V is Halstead volume, G cyclomatic complexity and T normalized syntax
+    tokens. The size scale is six tokens per unit; no source-line count or
+    identifier spelling length enters the score. Higher is better. This is a
+    heuristic with a default review budget of 20, not Visual Studio's index.
 
 depth (classes)
     Levels of inheritance above a class: one for each app class on the
@@ -31,15 +30,14 @@ coupling (classes)
 """
 
 import math
-import textwrap
 from dataclasses import dataclass
 
 from astroid import nodes
 from radon.complexity import cc_visit
 from radon.metrics import h_visit
-from radon.raw import analyze
 
 from flowcheck import vocabulary as v
+from flowcheck.size import measure
 from flowcheck.syntax import FUNCTION
 
 # Classes that are part of the language rather than types a reader must learn.
@@ -52,27 +50,23 @@ class Maintainability:
     volume: float  # Halstead
     difficulty: float  # Halstead
     cyclomatic: int
-    lines: int
+    tokens: int
 
 
-def source_of(project, function) -> str:
-    lines = project.sources[function.root().name].splitlines()
-    start = function.decorators.fromlineno if function.decorators else function.fromlineno
-    return textwrap.dedent("\n".join(lines[(start or 1) - 1 : function.tolineno]))
-
-
-def maintainability(project, function) -> Maintainability:
-    source = source_of(project, function)
+def maintainability(function) -> Maintainability:
+    source = function.as_string()
+    tokens = measure(source).tokens
     try:
         halstead = h_visit(source).total
         cyclomatic = max((block.complexity for block in cc_visit(source)), default=1)
-        lines = analyze(source).sloc
     except SyntaxError:
-        return Maintainability(100.0, 0.0, 0.0, 1, 0)
+        return Maintainability(100.0, 0.0, 0.0, 1, tokens)
     volume = halstead.volume or 0.0
-    raw = 171 - 5.2 * math.log(max(volume, 1)) - 0.23 * cyclomatic - 16.2 * math.log(max(lines, 1))
+    # Six syntax tokens per size unit keeps the historical index scale useful
+    # without making layout or the spelling length of names part of the score.
+    raw = 171 - 5.2 * math.log(max(volume, 1)) - 0.23 * cyclomatic - 16.2 * math.log(max(tokens / 6, 1))
     index = round(max(0.0, raw * 100 / 171), 1)
-    return Maintainability(index, round(volume, 1), round(halstead.difficulty or 0.0, 1), cyclomatic, lines)
+    return Maintainability(index, round(volume, 1), round(halstead.difficulty or 0.0, 1), cyclomatic, tokens)
 
 
 def depth(project, qualified: str, seen: frozenset[str] = frozenset()) -> tuple[int, list[str]]:
@@ -121,6 +115,6 @@ def class_metrics(project) -> dict[str, dict[str, int]]:
             "depth": depth(project, name)[0],
             "coupling": len(coupled(project, cls)),
             "methods": sum(isinstance(item, FUNCTION) for item in cls.body),
-            "lines": (cls.tolineno or 0) - (cls.lineno or 0) + 1,
+            "tokens": measure(cls.as_string()).tokens,
         }
     return found

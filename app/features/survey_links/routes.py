@@ -1,0 +1,76 @@
+"""Survey links: viewing them requires the survey's view permission; changing
+or emailing them, its edit permission."""
+
+from litestar import Router, delete, get, patch, post
+from litestar.di import NamedDependency
+from litestar.params import JSONBody
+
+from app.api.guards import PERMISSIONS, require_permission
+from app.database.sessions import DbSession
+from app.features.survey_links.schemas import CreateLinkRequest, LinkRead, UpdateLinkRequest
+from app.features.survey_links.service import SurveyLinkService
+from app.models.schema.types import PathProjectId, PathSurveyId, PathSurveyLinkId
+
+VIEW = {"permission": PERMISSIONS.survey.view}
+EDIT = {"permission": PERMISSIONS.survey.edit}
+
+
+@get(opt=VIEW)
+async def list_links(
+    project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession, survey_link_service: NamedDependency[SurveyLinkService]
+) -> list[LinkRead]:
+    return await survey_link_service.list_links(core_session, project_id, survey_id)
+
+
+@post(opt=EDIT)
+async def create_link(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    data: JSONBody[CreateLinkRequest],
+    core_session: DbSession,
+    survey_link_service: NamedDependency[SurveyLinkService],
+) -> LinkRead:
+    return await survey_link_service.create_link(core_session, project_id, survey_id, data)
+
+
+@patch("/{link_id:uuid}", opt=EDIT)
+async def update_link(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    link_id: PathSurveyLinkId,
+    data: JSONBody[UpdateLinkRequest],
+    core_session: DbSession,
+    survey_link_service: NamedDependency[SurveyLinkService],
+) -> LinkRead:
+    return await survey_link_service.update_link(core_session, project_id, survey_id, link_id, data)
+
+
+@delete("/{link_id:uuid}", opt=EDIT)
+async def delete_link(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    link_id: PathSurveyLinkId,
+    core_session: DbSession,
+    survey_link_service: NamedDependency[SurveyLinkService],
+) -> None:
+    await survey_link_service.delete_link(core_session, project_id, survey_id, link_id)
+
+
+@post("/{link_id:uuid}/send-email", status_code=200, opt=EDIT)
+async def send_email(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    link_id: PathSurveyLinkId,
+    core_session: DbSession,
+    survey_link_service: NamedDependency[SurveyLinkService],
+) -> LinkRead:
+    """Email the link to its assigned subject; the link is returned with ``emailed_at`` set."""
+    return await survey_link_service.send_email(core_session, project_id, survey_id, link_id)
+
+
+router = Router(
+    path="/projects/{project_id:int}/surveys/{survey_id:int}/links",
+    route_handlers=[list_links, create_link, update_link, delete_link, send_email],
+    guards=[require_permission],
+    tags=["Survey links"],
+)

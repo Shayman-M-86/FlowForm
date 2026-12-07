@@ -17,6 +17,32 @@ Check or cached dependencies also restart it. Cancellation discards the current
 backend, and closing the workspace or extension stops it. Findings are never
 reused from an earlier application snapshot.
 
+## Route call-path hover
+
+After **Flowcheck: Check Workspace**, hover over a mounted Python route's
+function definition or decorator to see a compact graph image with short call
+labels, DB/external counts and one partial-analysis indicator. A preview shows
+up to three paths and three calls per path, followed by a continuation card
+when needed. **View full graph** opens a separate panel with all returned
+paths, complete names, branch conditions, source locations and analysis notes.
+
+The backend's structured paths are unchanged. The extension renders them as
+small SVG images cached in extension storage, with light and dark palettes.
+Hovering launches no Python process or analysis. The details panel runs no
+scripts; the hover enables only its own graph-opening command. Editing an
+input clears the cached hover data and closes the details panel. Save and run
+the check again to refresh.
+
+The view covers the handler and its application helpers, stopping at existing
+recognized database and integration/client boundaries. Authentication,
+authorization and dependency phases are not included. Counts are recognized
+boundary calls, not SQL statements or network round trips. Unknown calls are
+shown as `?` and counts are labeled incomplete. Loops show zero or one iteration;
+recursion, conditional expressions with calls, conservative exception dispatch
+and path/delegation limits produce explicit partial-view notes. These are
+syntactic alternatives, not a proof that all branch conditions are jointly
+feasible. Implicit library failures are not enumerated.
+
 ## Install
 
 First install the analyser in the FlowForm repository:

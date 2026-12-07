@@ -129,6 +129,8 @@ def report(
 
 
 def check_result(project, findings, suppressed, selected):
+    from flowcheck.io_paths import routes  # noqa: PLC0415 - editor view built from this snapshot
+
     result: dict[str, Any] = {
         "schema_version": 1,
         "command": "check",
@@ -140,6 +142,7 @@ def check_result(project, findings, suppressed, selected):
     with timing.measure("report.metrics"):
         result["metrics"] = providers.metrics(project, findings, set(result["scope"]))
     result["semantic_analysis"] = project.execution().summary()
+    result["route_paths"] = routes(project)
     return result, int(any(finding.severity == "error" for finding in findings))
 
 
@@ -413,16 +416,17 @@ def display_hotspots(result: dict) -> None:
         names = list(limits)
         print(f"{unit.capitalize()} (marked: ! at or over the limit, ~ within 75%)")
         print(
-            f"{'':{width}}  load over  "
+            f"{'':{width}}  load over assessment  "
             + " ".join(f"{name:>{max(len(name), 3)}} " for name in names)
             + " "
             + " ".join(f"{name:>8}" for name in extra)
         )
-        print(f"{'limit':>{width}}            " + " ".join(f"{limits[name]:>{max(len(name), 3)}} " for name in names))
+        print(f"{'limit':>{width}}                        " + " ".join(f"{limits[name]:>{max(len(name), 3)}} " for name in names))
         for row in rows:
             flag = "*" if row["hotspot"] else " "
+            assessment = "hotspot" if row["hotspot"] else "warning" if row["actionable"] else "advisory" if row["over"] else "near"
             print(
-                f"{row['name']:{width}} {row['load']:5.2f} {len(row['over']):3}{flag}  "
+                f"{row['name']:{width}} {row['load']:5.2f} {len(row['over']):3}{flag} {assessment:<10}  "
                 + " ".join(cell(row, name, limits) for name in names)
                 + " "
                 + " ".join(f"{row[name]:>8}" for name in extra)
@@ -437,9 +441,11 @@ def display_hotspots(result: dict) -> None:
         print()
     hot = [row["name"] for unit in ("behaviours", "functions", "classes", "files") for row in result[unit] if row["hotspot"]]
     print(
-        f"{len(hot)} hotspots (* over the limit in {result['categories']}+ categories; "
+        f"{len(hot)} hotspots (* over the limit in {result['categories']}+ independent signals; "
         "FF-C-006/FF-C-002/FF-C-011/FF-C-003 report them). Limits: [tool.flowcheck.hotspots] in pyproject.toml. "
-        "load: the sum of value/limit. findings and changes (commits in 90 days) never count. "
+        "load: value/limit, taking the strongest related measurement for functions and behaviours. "
+        "Modest excess in one function/behaviour signal is advisory; warnings need two signals or 1.5x excess. "
+        "findings and changes (commits in 90 days) never count. "
         "region: the lines where a function's complexity is most concentrated."
     )
 
@@ -513,7 +519,7 @@ def display_complexity(result: dict) -> None:
 def display_files(result: dict) -> None:
     columns = (
         ("complexity", "cplx"),
-        ("lines", "lines"),
+        ("tokens", "tokens"),
         ("functions", "fns"),
         ("imports", "imp"),
         ("external", "ext"),

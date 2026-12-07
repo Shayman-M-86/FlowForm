@@ -42,6 +42,26 @@ function parseReport(root, text, exitCode) {
       throw new Error('Flowcheck returned an invalid diagnostic.');
     }
   }
+  if (report.route_paths !== undefined) {
+    if (!Array.isArray(report.route_paths)) throw new Error('Invalid Flowcheck route paths.');
+    for (const row of report.route_paths) {
+      sourcePath(root, row.file);
+      if (!Number.isInteger(row.start_line) || row.start_line < 1 || !Number.isInteger(row.end_line)
+        || row.end_line < row.start_line || typeof row.text !== 'string' || typeof row.scope !== 'string'
+        || typeof row.complete !== 'boolean' || !Array.isArray(row.paths)) {
+        throw new Error('Invalid Flowcheck route hover.');
+      }
+      for (const item of row.paths) {
+        if (!Array.isArray(item.steps) || !Array.isArray(item.conditions)
+          || !item.conditions.every(branch => Array.isArray(branch) && branch.every(condition => typeof condition === 'string'))
+          || !Number.isInteger(item.database) || item.database < 0 || !Number.isInteger(item.external) || item.external < 0
+          || typeof item.exit !== 'string'
+          || !item.steps.every(step => ['database', 'external', 'unknown'].includes(step.resource) && typeof step.target === 'string')) {
+          throw new Error('Invalid Flowcheck route path.');
+        }
+      }
+    }
+  }
   return report;
 }
 

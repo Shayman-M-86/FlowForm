@@ -399,9 +399,14 @@ def test_guarded_route_without_permission_declaration_fails_closed(configured_cl
     assert not calls
 
 
-def test_survey_route_is_guarded(configured_client, key):
+def test_survey_route_is_guarded(configured_client, key, monkeypatch):
     client, lookup, calls = configured_client
     project_id, survey_id = next_id(), next_id()
+
+    async def get_survey(session, project_id, survey_id):
+        return {"id": survey_id, "project_id": project_id}
+
+    monkeypatch.setattr("app.features.surveys.service.get_survey", get_survey)
     path = f"/projects/{project_id}/surveys/{survey_id}"
     headers = {"Authorization": "Bearer " + access_token(key)}
     assert client.get(path).status_code == 401

@@ -41,6 +41,7 @@ from app.core.settings import Settings
 from app.database.config import database_configs
 from app.features.fake_encryption.service import FakeEncryptionService
 from app.features.project_invitations.service import InvitationService
+from app.features.survey_links.service import SurveyLinkService
 from app.integrations.fake_kms import FakeKMSClient
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # One instance per FeatureService subclass.
     fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     invitation_service = InvitationService(email, str(settings.site_url))
+    survey_link_service = SurveyLinkService(email, str(settings.site_url))
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
@@ -84,6 +86,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             **provide_services(
                 fake_encryption_service,  # TODO(fake-encryption-demo)
                 invitation_service,
+                survey_link_service,
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],

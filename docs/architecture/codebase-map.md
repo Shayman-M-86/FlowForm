@@ -164,10 +164,11 @@ app/
 - `project.py`: `Project`, `ProjectRole`, `ProjectMembership`, `project_role_permissions`.
 - `survey.py`: `Survey`, `SurveyVersion`.
 - `survey_role.py`: `SurveyRole`, `SurveyMembershipRole`, `survey_role_permissions`.
-- `survey_link.py`: `SurveyLink`.
+- `survey_link.py`: `SurveyLink` (assigned to a subject).
+- `project_subject.py`: `ProjectSubject` (one person in a project; a participant while `enrolled_at` is set), `ProjectSubjectToken`.
 
 **Contract:** New ORM modules must be imported in `app/models/orm/__init__.py` so Alembic autogeneration sees them. Only constraints SQLAlchemy needs live here; the SQL schema file is the source of truth. Some server defaults (`gen_random_uuid`) are PostgreSQL-only.
-**Gaps:** `response_stores` and `project_participants` are not mapped, so `Survey.default_response_store_id` and `SurveyLink.assigned_participant_id` have no foreign keys or relationships yet. `ResponseBase` has no tables.
+**Gaps:** `ResponseBase` has no tables.
 
 
 ### `app/models/schema/`: shared field types and vocabularies

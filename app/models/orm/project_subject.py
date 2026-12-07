@@ -14,13 +14,12 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.orm.base import CoreBase
-from app.models.schema.enums import SubjectIdentityType, SubjectIdentityVerificationStatus
 from app.models.schema.types import (
     Email,
     ProjectId,
     SubjectCode,
     SubjectId,
-    SubjectIdentityId,
+    SubjectName,
     SubjectTokenId,
     Timestamp,
     UserId,
@@ -28,14 +27,15 @@ from app.models.schema.types import (
 
 if TYPE_CHECKING:
     from app.models.orm.project import Project
-    from app.models.orm.user import User
 
 
 class ProjectSubject(CoreBase, kw_only=True):
-    """Stable project-scoped participant record.
+    """One person within a project, however they arrived and whatever is known
+    about them: an anonymous respondent, an account holder, an applicant or an
+    enrolled participant are states of the same row. It is a participant while
+    ``enrolled_at`` is set.
 
-    Identities, recognition tokens, links, sessions, and IP observations attach
-    around it.
+    Recognition tokens, links, sessions and IP observations attach around it.
     """
 
     __tablename__ = "project_subjects"
@@ -43,6 +43,12 @@ class ProjectSubject(CoreBase, kw_only=True):
     id: Mapped[SubjectId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     subject_code: Mapped[SubjectCode] = mapped_column(Text, nullable=False)
+    name: Mapped[SubjectName | None] = mapped_column(Text, nullable=True, default=None)
+    # Where to reach the person; not a credential, and not kept in step with any account email.
+    contact_email: Mapped[Email | None] = mapped_column(Text, nullable=True, default=None)
+    # The account the person signs in with; their subjects outlive it.
+    user_id: Mapped[UserId | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, default=None)
+    enrolled_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     # Null: this is the canonical subject. Set: this subject is an alias of the canonical one.
     canonical_subject_id: Mapped[SubjectId | None] = mapped_column(Uuid, nullable=True, default=None)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
@@ -50,6 +56,9 @@ class ProjectSubject(CoreBase, kw_only=True):
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_project_subjects_project_id_id"),
+        UniqueConstraint("project_id", "subject_code", name="uq_project_subjects_project_subject_code"),
+        # One subject per account in a project (several NULLs are distinct).
+        UniqueConstraint("project_id", "user_id", name="uq_project_subjects_project_user"),
         ForeignKeyConstraint(
             ["project_id", "canonical_subject_id"],
             ["project_subjects.project_id", "project_subjects.id"],
@@ -75,14 +84,6 @@ class ProjectSubject(CoreBase, kw_only=True):
         init=False,
     )
 
-    identities: Mapped[list[ProjectSubjectIdentity]] = relationship(
-        "ProjectSubjectIdentity",
-        foreign_keys="[ProjectSubjectIdentity.project_id, ProjectSubjectIdentity.project_subject_id]",
-        back_populates="subject",
-        viewonly=True,
-        init=False,
-    )
-
     tokens: Mapped[list[ProjectSubjectToken]] = relationship(
         "ProjectSubjectToken",
         foreign_keys="[ProjectSubjectToken.project_subject_id]",
@@ -90,60 +91,6 @@ class ProjectSubject(CoreBase, kw_only=True):
         viewonly=True,
         init=False,
     )
-
-
-class ProjectSubjectIdentity(CoreBase, kw_only=True):
-    """A revocable email or authenticated-user identity attached to a subject."""
-
-    __tablename__ = "project_subject_identities"
-
-    id: Mapped[SubjectIdentityId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
-    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    project_subject_id: Mapped[SubjectId] = mapped_column(Uuid, nullable=False)
-    identity_type: Mapped[SubjectIdentityType] = mapped_column(Text, nullable=False)
-    user_id: Mapped[UserId | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, default=None)
-    normalized_email: Mapped[Email | None] = mapped_column(Text, nullable=True, default=None)
-    verification_status: Mapped[SubjectIdentityVerificationStatus] = mapped_column(
-        Text,
-        server_default=text("'unverified'"),
-        nullable=False,
-        default="unverified",
-    )
-    verified_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    attached_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
-    revoked_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-
-    # project_id is deliberately redundant with the subject's: the SQL schema's
-    # partial unique indexes are per project (one active subject per user, one
-    # verified owner per email), which the subject FK alone cannot express.
-    # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (
-        # Target of project_participants' identity FK: proves an identity belongs
-        # to a subject within the same project.
-        UniqueConstraint("project_id", "project_subject_id", "id", name="uq_project_subject_identities_project_subject_id"),
-        ForeignKeyConstraint(
-            ["project_id", "project_subject_id"],
-            ["project_subjects.project_id", "project_subjects.id"],
-            ondelete="CASCADE",
-            name="fk_project_subject_identities_subject_same_project",
-        ),
-        ForeignKeyConstraint(
-            ["user_id", "normalized_email"],
-            ["users.id", "users.email"],
-            ondelete="CASCADE",
-            onupdate="CASCADE",
-            name="fk_project_subject_identities_user_email_matches",
-        ),
-    )
-
-    subject: Mapped[ProjectSubject] = relationship(
-        "ProjectSubject",
-        foreign_keys=[project_id, project_subject_id],
-        back_populates="identities",
-        overlaps="project",
-        init=False,
-    )
-    user: Mapped[User | None] = relationship("User", foreign_keys=[user_id], init=False)
 
 
 class ProjectSubjectToken(CoreBase, kw_only=True):

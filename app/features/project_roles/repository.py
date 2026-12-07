@@ -46,16 +46,18 @@ async def lock_role(session: AsyncSession, project_id: ProjectId, role_id: Proje
     )
 
 
-async def create_role(session: AsyncSession, project_id: ProjectId, data: CreateRoleRequest) -> ProjectRoleId:
-    role_id = await session.scalar(
-        insert(ProjectRole)
-        .values(project_id=project_id, name=data.name, description=data.description)
-        .on_conflict_do_nothing(index_elements=[ProjectRole.project_id, ProjectRole.name])
-        .returning(ProjectRole.id)
-    )
-    if role_id is None:
+async def create_role(session: AsyncSession, project_id: ProjectId, data: CreateRoleRequest) -> ProjectRole:
+    role = (
+        await session.scalars(
+            insert(ProjectRole)
+            .values(project_id=project_id, name=data.name, description=data.description)
+            .on_conflict_do_nothing(index_elements=[ProjectRole.project_id, ProjectRole.name])
+            .returning(ProjectRole)
+        )
+    ).one_or_none()
+    if role is None:
         raise ProjectRoleNameConflictError
-    return role_id
+    return role
 
 
 async def update_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId, data: UpdateRoleRequest) -> None:

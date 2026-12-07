@@ -192,17 +192,17 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | Rule | Root cause | Detection | Applies to | Severity |
 | --- | --- | --- | --- | --- |
 | `FF-C-001` | — | A function nests 4 or more different execution mechanisms (loop, try, with, async with, branch, match) on one path | all of `app/` | Warning |
-| `FF-C-002` | — | A function at or over its limit in several hotspot categories at once (cognitive and structural complexity, conditions, reach, fan-out, fan-in, inputs, length; 3 by default, see `flowcheck hotspots`) | all of `app/` | Warning |
-| `FF-C-003` | — | A file at or over its limit in several hotspot categories at once (complexity, structure, functions, imports, consumers, external packages, import distance, cross-domain imports, length; 3 by default) | all of `app/` | Warning |
-| `FF-C-004` | — | A function at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-002 reports those) | all of `app/` | Warning |
-| `FF-C-005` | — | A file at or over its limit in one or more hotspot measurements, but fewer than make it a hotspot (FF-C-003 reports those) | all of `app/` | Warning |
-| `FF-C-006` | — | A behaviour (a route, a lifespan, handling a raised exception) at or over its limit in several categories at once: effective function score, visible-entry cognitive complexity and paths, working depth across boundaries, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default) | all of `app/` | Warning |
-| `FF-C-007` | — | A behaviour at or over its limit in one or more categories, but fewer than make it a hotspot (FF-C-006 reports those) | all of `app/` | Warning |
+| `FF-C-002` | — | A function over in several independent signals: decisions, structure, coupling, delegation cost, fan-in, inputs or size (3 by default; related measurements count once, see `flowcheck hotspots`) | all of `app/` | Warning |
+| `FF-C-003` | — | A file over in several independent signals: complexity, structure, functions, coupling, consumers or syntax tokens (3 by default; import measurements count once) | all of `app/` | Warning |
+| `FF-C-004` | — | A function with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-002 reports those) | all of `app/` | Warning |
+| `FF-C-005` | — | A file with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-003 reports those) | all of `app/` | Warning |
+| `FF-C-006` | — | A behaviour (a route, a lifespan, handling a raised exception) over in several independent signals: implementation decisions and paths, navigation, delegation cost, written tables, domains, framework mechanisms, exception dispatch and wiring (3 by default) | all of `app/` | Warning |
+| `FF-C-007` | — | A behaviour with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-006 reports those) | all of `app/` | Warning |
 | `FF-C-008` | — | A nested function reads 3 or more of its definer's locals without receiving them, and is handed out of its definer (returned, passed or stored) to run later | all of `app/` | Warning |
 | `FF-C-009` | — | A lambda containing a decision (conditional, comparison, boolean operator or comprehension) passed as an argument to an object being constructed | all of `app/` | Warning |
 | `FF-C-010` | — | A function with 3 or more distinct roles: constructing objects, installing process-wide state, defining behaviour that runs later, owning a resource lifecycle | all of `app/` | Warning |
-| `FF-C-011` | — | A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, length (3 by default) | all of `app/` | Warning |
-| `FF-C-012` | — | A class at or over its limit in one or more of inheritance depth, class coupling (distinct classes it refers to), methods and length, but fewer than make it a hotspot (FF-C-011 reports those) | all of `app/` | Warning |
+| `FF-C-011` | — | A class at or over its limit in several categories at once: inheritance depth, class coupling, methods, syntax tokens (3 by default) | all of `app/` | Warning |
+| `FF-C-012` | — | A class with two independent over-limit signals or a measurement at least 1.5 times its limit, but fewer signals than make it a hotspot (FF-C-011 reports those) | all of `app/` | Warning |
 | `FF-M-001` | — | A module imports `annotations` from `__future__`, which Python 3.14 makes unnecessary: annotations are evaluated lazily by default (PEP 649, PEP 749) | all of `app/` | Warning |
 | `FF-M-101` | — | An if/elif chain of three or more mutually exclusive branches that each compare the same subject: against literals or constants (value patterns) or with isinstance (class patterns) | all of `app/` | Suggestion |
 | `FF-M-102` | — | A dataclass without `slots=True`, without `frozen=True` although no code assigns its fields after construction, or with five or more fields and no `kw_only=True` | all of `app/` | Suggestion |
@@ -211,7 +211,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-M-105` | — | A method (not a staticmethod) annotated as returning its own class by name | all of `app/` | Suggestion |
 | `FF-N-001` | — | A service or repository function whose parameters are not in the order session, acting user, resource ids, data (classified by annotation and the identities in system.toml) | all of `app/` | Warning |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
-| `FF-R1-002` | R1 | A function with one caller that only returns a small constant, wraps one small construction or regroups its parameters | `app/**`, not `app/core/**` | Warning |
+| `FF-R1-002` | R1 | A small one-off value wrapper, or a same-module work helper whose reading cost remains at least 0.75 after accounting for executable syntax tokens, meaningful steps and reuse; framework callbacks and forwarding layers are excluded | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
 | `FF-R2-002` | R2 | A core-constructed shared class stores a typed `AsyncSession` method parameter on itself | all of `app/` | Error |
 | `FF-R2-003` | R2 | An application-owned object retains execution-scoped resources or context through calls, fields or container aliases | all of `app/` | Error for sessions/connections; warning for identity/authorization data |
@@ -279,6 +279,7 @@ can, and Pyright runs only for the redundancy checks Pyrefly has no equivalent
 for, with its own type checking switched off.
 
 <!-- flowcheck:providers:start -->
+
 | Rule | Root cause | Detection | Applies to | Severity |
 | --- | --- | --- | --- | --- |
 | `pyrefly/redundant-cast` | R5 | A `cast` to the type the value already has | all of `app/` | Warning |
@@ -335,6 +336,7 @@ for, with its own type checking switched off.
 | `ruff/SIM910` | R8 | `dict.get(key, None)` with a redundant default | all of `app/` | Warning |
 | `ruff/SIM911` | R7 | `zip(d.keys(), d.values())` instead of `d.items()` | all of `app/` | Warning |
 | `ruff/TRY203` | R8 | A `try`/`except` that only re-raises | all of `app/` | Warning |
+
 <!-- flowcheck:providers:end -->
 
 Provider findings are warnings: they point at suspected waste, not broken
@@ -459,7 +461,7 @@ features or layers) and `composition_distance_max` for the files in scope, and
 breaks them down by domain, lists the furthest imports, each module's chain
 from the composition root and its consumers (`--format json` for everything).
 
-`flowcheck files` reports the same kind of numbers for each file: lines,
+`flowcheck files` reports the same kind of numbers for each file: syntax tokens,
 functions, cognitive complexity and its most complex function; app files it
 imports and that import it, external packages, and instability (imports ÷
 (imports + consumers): 0 for a file only depended on, so costly to change, 1
@@ -517,8 +519,9 @@ function_score = 10
 Individual functions' hotspot `reach` uses the same
 score excluding the function itself; `raw_reach` preserves their actual
 downstream function count. Hotspot `fan_out` counts distinct interfaces crossed,
-so fanning out into private leaf helpers is free; `raw_fan_out` retains the
-actual number of direct calls. Raw fan-out is not a reason to raise a limit.
+so private leaf helpers add no interface count; `raw_fan_out` retains the
+actual number of direct calls. The separate `delegation` measurement accounts
+for their reading cost. Raw fan-out is not a reason to raise a limit.
 
 Each function also gets a structural profile ([structure.py](src/flowcheck/structure.py)),
 shown as `shape`: how many execution mechanisms it stacks. Cognitive complexity
@@ -543,26 +546,31 @@ function.
 
 `flowcheck hotspots` puts every measurement side by side, for each function
 (cognitive and structural complexity, concentration, expression overhead,
-conditions, reach, fan-out, fan-in, the independent inputs its result depends
-on, length) and each file (complexity,
+conditions, reach, fan-out, fan-in, delegation cost, the independent inputs its result depends
+on, syntax tokens) and each file (complexity,
 summed structure, functions, imports, consumers, external packages, import
-distance, cross-domain imports, length). Each has a fixed limit: a value at or
-over it is marked `!`, within 75% `~`, and `load` sums value/limit for ranking.
-Visual Studio's code metrics are measured too ([codemetrics.py](src/flowcheck/codemetrics.py)):
-each function's maintainability index (0-100 from Halstead volume, cyclomatic
-complexity and lines, measured by Radon; lower is worse, and like Visual
-Studio, 20 is the limit), and for each class its depth of inheritance, its
-coupling (distinct classes it refers to, builtins and typing constructs
-excluded), its methods and its length. Classes over their limits are reported
-by FF-C-011 (in three or more categories) and FF-C-012.
+distance, cross-domain imports, syntax tokens). Each has a fixed limit: a value at or
+over it is marked `!`, within 75% `~`. For every unit, `load`
+sums the strongest value/limit per related signal, rather than counting
+branching, structure, size or import coupling several times.
+Code metrics are measured too ([codemetrics.py](src/flowcheck/codemetrics.py)):
+each function's token-based maintainability (0-100 from Halstead volume,
+cyclomatic complexity and normalized syntax tokens; lower is worse, with a
+default budget of 20), and for each class its depth of inheritance, coupling
+(distinct classes it refers to, builtins and typing constructs excluded),
+methods and syntax tokens. Maintainability adapts the historical formula by
+using `max(tokens / 6, 1)` for its size term; it is no longer Visual Studio's
+line-based index. Actionable class excess is reported by FF-C-011
+(in three or more categories by default) and FF-C-012 (two independent
+signals or one measurement at least 1.5 times its limit).
 
 Behaviours are graded too (each route, lifespan and the handling of a raised
 exception; startup is the composition root, covered by `create_app`'s row), by
 what a reader must hold to follow one rather than by how many functions it
 runs: five named steps in a row read like a checklist, and inlining them would
 lower a function count while making the code worse. The measures are its
-decisions at visible entry points (cognitive complexity), its `paths` (one
-plus each extra way through those entry points, from the control-flow graph,
+decisions throughout its implementation (cognitive complexity), its `paths` (one
+plus each extra way through its functions, from the control-flow graph,
 counting branches and explicit raises but not every exception a call may
 raise), its `indirection` (the longest working chain across inferred boundaries;
 an operation is working when its implementation decides or performs an
@@ -579,29 +587,73 @@ conditions are shown without count limits. A route is
 measured by what is its own: middleware and guards that two or more routes run
 are measured once, in a `shared: ... (N routes)` row.
 
-Private helper branches and calls do not accumulate into their caller's
-reading limits. Their full measurements remain in `raw_cognitive`, `raw_paths`,
-`raw_indirection`, `raw_paths_detail` and `raw_indirection_detail`; each
-function's own checks still apply. The function score's delegation penalty
-still detects deep forwarding chains. Written tables, architectural domains
-and other effects keep their full scope across boundaries.
+Private helper decisions remain in the behaviour's graded cognitive workload
+and paths, so distributing checks across small functions cannot erase them.
+`visible_cognitive` and `visible_paths` retain the interface-only view;
+`raw_cognitive`, `raw_paths`, `raw_indirection` and their detail fields remain
+available. Working indirection still uses interfaces, and the function score
+still detects deep forwarding chains. Effects retain their full scope.
+
+Functions and behaviours also measure `delegation`: the reading cost of
+following same-module helpers. Each helper contributes
+`1 / (max(1, steps, body_tokens / 20) * max(1, uses))`. Body tokens exclude
+signatures, layout, comments and docstrings. Names and literals each count as
+one token, regardless of character length, so descriptive names incur no
+penalty. Steps count operations and decisions; an if/raise pair is one check,
+and returning a value
+unchanged adds no step. Known value references (such as callbacks) contribute
+no implementation-hop cost. Costs are a heuristic, not a judgment that a
+function is permitted or forbidden. A reused existence check, a substantial
+conversion, or a complete validator can justify extraction even with one
+caller; an isolated one-off check saves less reading. More helpers still add
+cost, including a flat fan-out. The default delegation limit is 4.
+
+Each function's JSON row includes `contribution`: its classification, returned
+expression `return_tokens`, executable `body_tokens`, meaningful `steps`, call sites,
+references and `delegation_cost`. Character counts remain informational only. `flowcheck query metrics` exposes the same
+assessment. Besides the aggregate delegation budget, FF-R1-002 reviews an
+isolated same-module helper when its own reading cost is at least 0.75. Thus a
+one-off tiny check can warn even when its caller's total delegation is low;
+substantial or reused helpers cost less. Cross-module work interfaces,
+framework callbacks and forwarding layers retain their separate treatment.
+This is a review warning, not a ban on single-caller functions. Cohesion and
+the meaning of a public service operation still require review; neither a
+descriptive name nor a private prefix proves them.
 
 The app factory (`app.core.app.create_app`) assembles the application and grows
-with its configuration. Its function length is measured but ungraded
-(`ungraded: ["lines"]` in JSON). Its other function measurements still apply,
-and other functions in the same file retain their length limit.
+with its configuration. Its function token count is measured but ungraded
+(`ungraded: ["tokens"]` in JSON). Its other function measurements still apply,
+and other functions in the same file retain their token limit.
 
 FF-R2-008 checks the writes themselves: FlowForm commits nothing per request
 (no SQLAlchemy autocommit handler; services open `session.begin()`), so a
 database write that no transaction covers on its path from an endpoint, in its
 own function or around any call leading to it, is discarded.
 
-A spot over its limit in three or more categories is a hotspot, reported as a
-warning by FF-C-002 (functions), FF-C-003 (files) and FF-C-006 (behaviours). A spot over in fewer
-categories is still reported by `flowcheck check`, as FF-C-004 (functions),
-FF-C-005 (files) and FF-C-007 (behaviours), so every limit is a guard and each spot is reported once.
+Functions, behaviours, files and classes treat a modest limit crossing as advisory. Warnings
+need two independent over-limit signals, or one measurement at least 1.5 times
+its limit (inverted for maintainability). Cognitive complexity and conditions
+share one decision signal; shape and concentration share structure; tokens and
+maintainability share size; reach and fan-out share coupling. For behaviours,
+cognitive complexity and paths share control flow, and function score and
+indirection share navigation. File imports, external packages, import distance
+and cross-domain imports share one coupling signal. Three independent signals (configurable through
+`categories`) make a hotspot. Setting `categories = 1` makes one signal a
+hotspot and therefore actionable. JSON rows retain all raw `over` and `near`
+measurements and add `signals`, `severe`, `actionable` and `hotspot`.
+
+FF-C-002 and FF-C-006 report function and behaviour hotspots; FF-C-004 and
+FF-C-007 report other actionable excess. Files and classes use the same warning
+threshold through FF-C-003/005 and FF-C-011/012. Each actionable spot is reported
+once. Advice favours simplifying work and extracting cohesive operations whose
+substance or reuse justifies a call, rather than splitting to satisfy a limit.
 Findings and recent changes are shown but never count, so a hotspot depends
 only on the code.
+Structural shape excludes simple exit guards: an `if` without an `else` whose
+only statement is `raise`, `return`, `break` or `continue`. These guards still
+count towards decisions and possible paths; their awaits and exception
+translations are still measured. Putting a guard inside a transaction therefore
+does not add a structural layer that can be hidden by extracting a tiny helper.
 Every finding says what its measurements are made of and what to do about
 each ([explain.py](src/flowcheck/explain.py)): which parameters, model columns,
 constants and callee results make up `inputs`, which lines carry the cognitive
@@ -618,9 +670,24 @@ Limits and the number of categories are set in `[tool.flowcheck.hotspots]`:
 ```toml
 [tool.flowcheck.hotspots]
 categories = 3
-functions = { cognitive = 12, lines = 60 }
-files = { lines = 400 }
+functions = { cognitive = 12, tokens = 360 }
+files = { tokens = 2400 }
 ```
+
+Size judgments use normalized Python syntax tokens, not source lines or raw
+character length ([size.py](src/flowcheck/size.py)). AST normalization removes
+optional parentheses and wrapping differences before counting meaningful
+lexer tokens. Comments, blank lines, indentation and module/class/function
+docstrings contribute nothing. Identifiers, keywords, operators, punctuation
+and literals count as syntax units; `survey_version` costs the same as `x`.
+Runtime string literals still count as one literal, including strings that
+contain `#` or blank lines. Structural measurements count actual operations,
+branches and dependencies, rather than physical lines.
+
+The default size budgets are 300 tokens per function and 1,800 per file or
+class. Configuration keys previously named `lines` must be changed to `tokens`,
+including entries under `unlimited`; numeric line budgets are not token
+budgets. Line numbers remain in locations and source excerpts only.
 
 ### Call contracts and conventions
 
@@ -768,6 +835,29 @@ gives the same answer as data.
 `FILE:LINE` (the innermost function there). A short name matching several
 entities is an error listing them, never a guess. Lists stop at `--limit`
 (default 40) and say so. Most questions take one to two seconds.
+
+### External-operation path queries
+
+`flowcheck query io-paths app.features.surveys.routes.get_survey` (or a
+function's `FILE:LINE`, with `--json` for structured results) projects the
+existing control-flow graphs and operation classification into ordered I/O
+sequences. Application helper calls are followed; recognized repository,
+integration and typed client boundaries are leaves. Library implementations
+are never traversed. Proven pure helpers need no expansion.
+
+`check` JSON includes `route_paths` for mounted handlers, with source ranges,
+conditions, steps, normal/raised/bounded exits, DB/external counts and ASCII
+text. The VS Code extension caches these beside diagnostics for route hovers.
+The scope is handler code, excluding middleware, guards and dependency phases.
+
+Counts describe recognized boundary invocations, not network round trips or
+individual SQL statements. Unknown calls, effectful conditional/deferred
+expressions, recursion and traversal limits are marked partial. Loops show
+zero or one iteration; exception handler alternatives are conservative.
+Implicit library exceptions are not enumerated and path feasibility is not
+proven. The defaults are 24 path alternatives, 64 operations, 12 application
+call levels and 4,000 CFG visits per queried root. No declaration of paths in
+`system.toml` is necessary.
 
 ### Complexity dimensions: what the code does versus how it is written
 
@@ -1070,9 +1160,13 @@ straight-line scan).
    constants), `repackage` (regroups its parameters) or `work`, with its call
    sites (`callers`) and whether it is also used as a value (`referenced`,
    e.g. a callback), and `size`, the length of the returned expression on one
-   line. FF-R1-002 uses it to report low-contribution functions with a single
-   caller, unless what they return is longer than a line (88 characters): a
-   block of configuration is a reasonable thing to name.
+   expression (`size`, informational only). Executable `body_tokens`,
+   `return_tokens`, meaningful `steps` and `delegation_cost` quantify substance
+   and reuse. FF-R1-002 reports small one-off value wrappers unless the returned
+   configuration exceeds 20 syntax tokens. For
+   same-module work helpers it uses the adjusted reading cost (at least 0.75),
+   so adding one small decision no longer automatically justifies extraction.
+   Substantial validators and reused checks remain lower-cost abstractions.
 
    **Need a graph?** `ctx.graph` holds NetworkX graphs of the project, built
    once per analysis: `calls` (what can make what run: interpreted calls,

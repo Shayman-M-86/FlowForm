@@ -3,6 +3,7 @@ member, pending, role and revocation rules."""
 
 import asyncio
 from datetime import UTC, datetime
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -20,7 +21,7 @@ from app.features.project_invitations.errors import (
     OwnerRoleNotAssignableError,
 )
 from app.features.project_invitations.schemas import InvitationRead, SendInvitationRequest
-from app.features.project_invitations.service import InvitationService, hash_token
+from app.features.project_invitations.service import InvitationService
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
 
 ACTOR = UserId(UUID(int=101))
@@ -216,7 +217,7 @@ def test_an_inserted_invitation_is_emailed_with_its_token(invitations, invitatio
     assert (message["to"], message["project_name"], message["inviter_name"]) == ("new@example.com", "Study", "Actor")
     token = message["invite_url"].removeprefix("https://app.flowform.test/invitations/")
     assert len(token) >= 32
-    assert invitation_repository["token_hash"] == hash_token(token) != token
+    assert invitation_repository["token_hash"] == sha256(token.encode()).hexdigest() != token
     assert transaction.outcome == "committed"
 
 

@@ -1,24 +1,65 @@
-"""Survey routes and their feature-owned router configuration."""
+"""Surveys within a project. Listing and creating are granted by the project
+role; operations on one survey also by the member's role on that survey."""
 
-from litestar import Router, get
+from litestar import Request, Router, delete, get, patch, post
+from litestar.datastructures import State
+from litestar.params import JSONBody
 
-from app.api.guards import PERMISSIONS, require_permission
+from app.api.guards import PERMISSIONS, require_permission, require_user
+from app.database.sessions import DbSession
 from app.features.surveys import service
-from app.features.surveys.schemas import SurveyRead
-from app.models.schema.types import PathProjectId, PathSurveyId
+from app.features.surveys.schemas import CreateSurveyRequest, SurveyPermissions, SurveyRead, UpdateSurveyRequest
+from app.models.schema.types import PathProjectId, PathSurveyId, UserId
 
 
-@get(
-    "/{survey_id:int}",
-    opt={"permission": PERMISSIONS.survey.view},
-)
-async def get_survey(project_id: PathProjectId, survey_id: PathSurveyId) -> SurveyRead:
-    return await service.get_survey(project_id, survey_id)
+@get(guards=[require_permission], opt={"permission": PERMISSIONS.survey.view, "resource": "project"})
+async def list_surveys(project_id: PathProjectId, core_session: DbSession) -> list[SurveyRead]:
+    return await service.list_surveys(core_session, project_id)
+
+
+@post(guards=[require_permission], opt={"permission": PERMISSIONS.survey.create, "resource": "project"})
+async def create_survey(
+    project_id: PathProjectId,
+    data: JSONBody[CreateSurveyRequest],
+    request: Request[UserId, dict, State],
+    core_session: DbSession,
+) -> SurveyRead:
+    return await service.create_survey(core_session, request.user, project_id, data)
+
+
+@get("/{survey_id:int}", guards=[require_permission], opt={"permission": PERMISSIONS.survey.view})
+async def get_survey(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> SurveyRead:
+    return await service.get_survey(core_session, project_id, survey_id)
+
+
+@get("/{survey_id:int}/my-permissions")
+async def get_my_permissions(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    request: Request[UserId, dict, State],
+    core_session: DbSession,
+) -> SurveyPermissions:
+    return await service.get_my_permissions(core_session, request.user, project_id, survey_id)
+
+
+@patch("/{survey_id:int}", guards=[require_permission], opt={"permission": PERMISSIONS.survey.edit})
+async def update_survey(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    data: JSONBody[UpdateSurveyRequest],
+    core_session: DbSession,
+) -> SurveyRead:
+    return await service.update_survey(core_session, project_id, survey_id, data)
+
+
+@delete("/{survey_id:int}", guards=[require_permission], opt={"permission": PERMISSIONS.survey.delete})
+async def delete_survey(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> None:
+    await service.delete_survey(core_session, project_id, survey_id)
 
 
 router = Router(
     path="/projects/{project_id:int}/surveys",
-    route_handlers=[get_survey],
-    guards=[require_permission],
+    route_handlers=[list_surveys, create_survey, get_survey, get_my_permissions, update_survey, delete_survey],
+    guards=[require_user],
     tags=["Surveys"],
 )

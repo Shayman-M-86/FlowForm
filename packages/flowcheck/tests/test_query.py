@@ -103,6 +103,9 @@ def test_inputs_metrics_behaviour_and_findings(capsys):
     assert {row["name"] for row in data["inputs"] if row["kind"] == "parameter"} == {"session", "user_id", "project_id", "survey_id"}
     _, data = ask(capsys, "metrics", "get_grant")
     assert "parameters" in data["explanations"]["inputs"]
+    assert data["contribution"]["body_size"] > 0 and data["contribution"]["steps"] > 0
+    assert "delegation_cost" in data["contribution"]
+    assert {"signals", "severe", "actionable", "hotspot"} <= data.keys()
     assert set(data["dimensions"]) == {"visual", "structural", "configurational", "contextual", "lifecycle", "behavioural"}
     _, data = ask(capsys, "behaviour", "failure")
     assert len(data["decisions"]) == 4 and "app.api.errors.RESPONSES" in data["setup"]
@@ -112,6 +115,13 @@ def test_inputs_metrics_behaviour_and_findings(capsys):
 
 def ask_live(capsys, *words):
     return answer(system_repository(), words)
+
+
+def test_io_paths_query_exposes_structured_external_sequences(capsys):
+    code, data = ask_live(capsys, "io-paths", "app.features.surveys.routes.get_survey")
+    assert code == 0 and data["paths"]
+    assert {"complete", "notes", "scope"} <= data.keys()
+    assert all({"steps", "conditions", "exit", "database", "external"} <= path.keys() for path in data["paths"])
 
 
 def test_query_cli_formats_success_and_errors(capsys):

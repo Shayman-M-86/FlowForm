@@ -53,7 +53,10 @@ class SurveyRole(CoreBase, kw_only=True):
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (UniqueConstraint("project_id", "id", name="uq_survey_roles_project_id_id"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "id", name="uq_survey_roles_project_id_id"),
+        UniqueConstraint("project_id", "name", name="uq_survey_roles_project_id_name"),
+    )
 
     permissions: Mapped[list[Permission]] = relationship("Permission", secondary=survey_role_permissions, init=False)
 

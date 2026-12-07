@@ -13,7 +13,8 @@ Everything request-specific comes from Litestar at call time:
 - cached grant: the ``FlowForm-Permission-Token`` header
 - required permission: ``handler.opt``. Its name says the resource it
   applies to (``project:edit``, ``survey:view``), so a ``survey:`` permission
-  also reads ``survey_id``.
+  also reads ``survey_id``; ``"resource": "project"`` checks it against the
+  project role alone, for routes with no survey in their path.
 
 A guarded route without ``permission`` or ``resource`` fails with a server
 error instead of becoming public. ``"fresh": True`` ignores the cached token.
@@ -67,8 +68,10 @@ class PermissionGuard:
     )
     async def __call__(self, connection: ASGIConnection, handler: BaseRouteHandler) -> None:
         permission: PermissionName = handler.opt["permission"]
-        # A permission names its resource: "project:edit", "survey:view".
-        resource = permission.partition(":")[0]
+        # A permission names its resource: "project:edit", "survey:view". A
+        # route without a survey in its path (listing or creating surveys)
+        # sets ``"resource": "project"`` to be granted by the project role.
+        resource = handler.opt.get("resource") or permission.partition(":")[0]
         # The FlowForm user ID from the access token, set by
         # Auth0AuthenticationMiddleware; None for a machine token.
         user_id: UserId | None = connection.user

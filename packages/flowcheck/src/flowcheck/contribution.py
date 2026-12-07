@@ -12,18 +12,25 @@ Anything else counts as ``work``. A low-contribution function is a candidate
 for removal when exactly one place calls it and nothing passes it around as a
 value (a callback handed to a framework is not an abstraction layer).
 
-``size`` is the length of what the function returns, rendered on one line
-without comments: a small value is easy to inline, a large block of
-configuration is a reasonable thing to give its own name.
+``return_tokens`` measures the returned expression. ``body_tokens`` and
+``steps`` measure the executable body. Layout, comments and docstrings do not
+count, and descriptive names cost the same as short names. ``size`` and
+``body_size`` retain normalized characters for inspection only.
+
+Delegation costs less when a helper encapsulates more syntax, does more work,
+or is reused. This is a continuous reading-cost estimate, not permission to
+extract a function or a rule against single-caller helpers.
 """
 
 from dataclasses import dataclass
 
 from astroid import nodes
 
+from flowcheck.size import Size, measure
 from flowcheck.syntax import FUNCTION, call_arguments
 
 LOW = frozenset({"forwards", "constant", "constructor", "repackage"})
+INLINE_TOKENS = 20  # also the small-expression budget used by FF-R1-002
 
 
 @dataclass(frozen=True)
@@ -32,23 +39,61 @@ class Contribution:
     size: int  # characters of the returned expression (0 for work)
     callers: tuple[str, ...]  # functions or modules calling it, one per call site
     referenced: bool  # also used as a value (callback, registration)
+    body_size: int  # executable body, without signatures, comments or docstrings
+    steps: int  # decisions and operations; a guarded raise is one check
+    body_tokens: int  # layout- and identifier-length-independent body size
+    return_tokens: int  # returned expression, for small-value wrappers
 
     @property
     def low(self) -> bool:
         return self.kind in LOW
 
+    @property
+    def delegation_cost(self) -> float:
+        if self.referenced:
+            return 0.0  # callback contracts are not implementation hops
+        substance = max(1, self.steps, self.body_tokens / INLINE_TOKENS)
+        return 1 / (substance * max(1, len(self.callers)))
+
 
 def classify(project) -> dict[str, Contribution]:
     calls, references = usages(project)
-    return {
-        name: Contribution(
-            found := kind(project, function),
-            returned_size(function) if found != "work" else 0,
+    found = {}
+    for name, function in project.functions.items():
+        category = kind(project, function)
+        expression = returned_size(function) if category != "work" else Size(0, 0)
+        found[name] = Contribution(
+            category,
+            expression.characters,
             tuple(calls.get(name, ())),
             name in references,
+            *substance(function),
+            expression.tokens,
         )
-        for name, function in project.functions.items()
-    }
+    return found
+
+
+def substance(function) -> tuple[int, int, int]:
+    """Code hidden by a call. Formatting, annotations and docstrings add none.
+
+    An if/raise pair is one validation step, not two operations. Returning an
+    input unchanged or binding a literal/alias adds no step of its own.
+    """
+    body = [statement for statement in function.body if not (isinstance(statement, nodes.Expr) and isinstance(statement.value, nodes.Const))]
+    size = measure("\n".join(statement.as_string() for statement in body))
+    steps = 0
+    for node in function.nodes_of_class(nodes.NodeNG):
+        if node.scope() is not function or not getattr(node, "is_statement", False):
+            continue
+        if isinstance(node, nodes.Raise) and any(isinstance(parent, nodes.If) for parent in node.node_ancestors() if parent.scope() is function):
+            continue
+        if isinstance(node, (nodes.Return, nodes.Assign, nodes.AnnAssign, nodes.Expr)):
+            if node.value is None or isinstance(node.value, (nodes.Const, nodes.Name)):
+                continue
+        if isinstance(node, (nodes.Pass, *FUNCTION, nodes.ClassDef)):
+            continue
+        steps += 1
+    return size.characters, steps, size.tokens
 
 
 def kind(project, function) -> str:
@@ -79,11 +124,11 @@ def kind(project, function) -> str:
     return "work"
 
 
-def returned_size(function) -> int:
+def returned_size(function) -> Size:
     for statement in function.body:
         if isinstance(statement, nodes.Return) and statement.value is not None:
-            return len(statement.value.as_string())
-    return 0
+            return measure(statement.value.as_string())
+    return Size(0, 0)
 
 
 def constructs(project, call: nodes.Call, parameters: set[str]) -> bool:

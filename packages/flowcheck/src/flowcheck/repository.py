@@ -21,6 +21,7 @@ from complexipy import code_complexity
 from flowcheck import git, providers, registry, timing
 from flowcheck.model import Diagnostic
 from flowcheck.semantic import contracts
+from flowcheck.size import measure
 from flowcheck.typeserver import TypeServer
 
 SCHEMA = 2
@@ -177,7 +178,7 @@ def extract(root: Path, path: str) -> dict:
         "semantic": digest(ast.dump(tree)),
         "imports": digest(imports),
         "symbols": symbols,
-        "lines": len(source.splitlines()),
+        "tokens": measure(source).tokens,
         "complexity": code_complexity(source).complexity,
     }
 
@@ -281,7 +282,7 @@ class RepositoryModel:
             "symbols": digest({p: f["semantic"] for p, f in self.files.items()}),
             "execution": digest(self.fingerprints),
             "contracts": digest(contracts.SECURITY_CONTRACTS),
-            "complexity": digest({p: (f["complexity"], f["lines"]) for p, f in self.files.items()}),
+            "complexity": digest({p: (f["complexity"], f["tokens"]) for p, f in self.files.items()}),
         }
 
     def fingerprint(self, rule, owner: str) -> str:

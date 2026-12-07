@@ -534,8 +534,17 @@ def metrics(index: Index, args) -> tuple[dict, list[str]]:
         "over": row["over"],
         "near": row["near"],
         "explanations": row.get("explanations", {}),
+        **{key: row[key] for key in ("signals", "severe", "actionable", "hotspot")},
     }
+    if row["over"]:
+        text.append("  assessment: " + ("hotspot" if row["hotspot"] else "actionable excess" if row["actionable"] else "advisory excess"))
     if unit == "functions":
+        contribution = row["contribution"]
+        data["contribution"] = contribution
+        text.append(
+            f"  contribution: {contribution['body_tokens']} syntax tokens, {contribution['body_size']} characters (informational), {contribution['steps']} steps, "
+            f"{len(contribution['callers'])} uses; helper reading cost {contribution['delegation_cost']:.2f}"
+        )
         found = dimensions.profile(entity.id, index.node(entity))
         data["dimensions"] = found.vector()
         data["dimension_detail"] = {k: v for k, v in found.detail.items() if v}
@@ -783,6 +792,17 @@ def effects(index: Index, args) -> tuple[dict, list[str]]:
     return operations_of(index, args)
 
 
+def io_paths(index: Index, args) -> tuple[dict, list[str]]:
+    from flowcheck.io_paths import Paths, render  # noqa: PLC0415 - only this view needs traversal
+
+    entity = index.resolve(args.target)
+    if entity.kind not in {"function", "method"}:
+        raise QueryError("io-paths takes a function, method or FILE:LINE")
+    summary = Paths(index.project).summary(entity.id)
+    summary["symbol"] = entity.id
+    return {"target": entity.to_dict(), **summary}, [render(summary), "", summary["scope"]]
+
+
 def schema(index: Index, args) -> tuple[dict, list[str]]:
     """A table's store and columns with their identities, and the endpoints
     that read or write it (``system`` for one table or model)."""
@@ -879,6 +899,11 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "run": tests,
         "help": "the test files that exercise a symbol or file, with the lines that mention it",
         "examples": ["tests get_grant", "tests app/features/projects/service.py"],
+    },
+    "io-paths": {
+        "run": io_paths,
+        "help": "bounded external-operation paths through a function and its application helpers",
+        "examples": ["io-paths app.features.surveys.routes.get_survey"],
     },
     "effects": {
         "run": effects,

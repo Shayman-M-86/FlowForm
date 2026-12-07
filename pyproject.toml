@@ -137,6 +137,11 @@ files = { cross_domain = 8 }
 # Measurements not graded for these files (still shown by `flowcheck hotspots`).
 # The shared enums are vocabulary every layer imports: many consumers is their purpose.
 "app/models/schema/enums.py" = ["consumers"]
+# Every errors.py extends the error categories: its consumers grow with the features by design.
+"app/core/errors.py" = ["consumers"]
+# Every feature router registers the guards and annotates its database session: their consumers grow with the features.
+"app/api/guards/__init__.py" = ["consumers"]
+"app/database/sessions.py" = ["consumers"]
 # The composition root constructs and wires every layer: importing them all is its job.
 "app/core/app.py" = ["imports", "cross_domain"]
 
