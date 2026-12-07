@@ -526,7 +526,8 @@ def metrics(index: Index, args) -> tuple[dict, list[str]]:
     for name, value in row["metrics"].items():
         mark = "over" if name in row["over"] else "near" if name in row["near"] else ""
         detail = row.get("explanations", {}).get(name, "")
-        text.append(f"  {name:<14} {value:>6}  limit {limits[name]:<5} {mark:<5} {detail}".rstrip())
+        budget = f"limit {limits[name]:<5}" if name in limits else "informational"
+        text.append(f"  {name:<14} {value:>6}  {budget} {mark:<5} {detail}".rstrip())
     data: dict[str, Any] = {
         "target": entity.to_dict(),
         "metrics": row["metrics"],

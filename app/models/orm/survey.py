@@ -121,7 +121,10 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     deleted_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
-    __table_args__ = (UniqueConstraint("survey_id", "id", name="uq_survey_versions_survey_id_id"),)
+    __table_args__ = (
+        UniqueConstraint("survey_id", "id", name="uq_survey_versions_survey_id_id"),
+        UniqueConstraint("survey_id", "version_number", name="uq_survey_versions_survey_id_version_number"),
+    )
 
     survey: Mapped[Survey] = relationship(
         "Survey",

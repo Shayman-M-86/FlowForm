@@ -30,8 +30,8 @@ def read(role: ProjectRole, permissions: Iterable[str] | None = None) -> RoleRea
     )
 
 
-async def lock_custom_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId) -> None:
-    is_system_role = await repository.lock_role(session, project_id, role_id)
+def check_custom(is_system_role: bool | None) -> None:
+    """The role exists and is not a system role."""
     if is_system_role is None:
         raise ProjectRoleNotFoundError
     if is_system_role:
@@ -59,7 +59,7 @@ async def create_role(session: AsyncSession, project_id: ProjectId, data: Create
 
 async def update_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId, data: UpdateRoleRequest) -> RoleRead:
     async with session.begin():
-        await lock_custom_role(session, project_id, role_id)
+        check_custom(await repository.lock_role(session, project_id, role_id))
         await repository.update_role(session, project_id, role_id, data)
         await replace_permissions(session, role_id, data.permissions)
         role = await repository.read_role(session, project_id, role_id)
@@ -68,5 +68,6 @@ async def update_role(session: AsyncSession, project_id: ProjectId, role_id: Pro
 
 async def delete_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId) -> None:
     async with session.begin():
-        await lock_custom_role(session, project_id, role_id)
-        await repository.delete_role(session, project_id, role_id)
+        check_custom(await repository.is_system_role(session, project_id, role_id))
+        if not await repository.delete_role(session, project_id, role_id):
+            raise ProjectRoleNotFoundError

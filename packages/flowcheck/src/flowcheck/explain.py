@@ -116,9 +116,9 @@ def function(project, graphs, name: str, metric: str, value, runs: nx.DiGraph, e
     node = project.functions[name]
     flows = graphs.flows
     if metric == "cognitive":
-        lines = line_complexity(project, node)[:4]
-        where = ", ".join(f"line {line} (+{amount})" for line, amount in lines)
-        return f"decisions weighted by how deeply they are nested; the largest at {where}" if where else "decisions weighted by nesting"
+        profile = project.facts.decisions(node)
+        raw = sum(amount for _, amount in line_complexity(project, node))
+        return f"continuing branches weighted by nesting; {profile.validation} rejection checks reported separately; raw cognitive {raw}"
     if metric == "shape":
         shape = project.facts.shape(node)
         return (

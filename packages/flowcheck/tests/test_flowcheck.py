@@ -280,6 +280,23 @@ def test_no_changes_and_bad_baseline(git_app, capsys, focused_cli):
     assert "error" in json.loads(capsys.readouterr().out)
 
 
+def test_a_namespace_import_is_not_also_an_import_of_app(tmp_path):
+    # Grimp records a regular module's import it cannot resolve (a module in a
+    # directory without __init__.py) as one of the external package of that
+    # name: app. Only the real target is an import.
+    root = build_app(tmp_path)
+    for package in ("app/integrations", "app/features", "app/features/notify"):
+        (root / package).mkdir(parents=True, exist_ok=True)
+        (root / package / "__init__.py").touch()
+    (root / "app/features/notify/service.py").write_text("from app.integrations.auth0.auth0 import create_auth0_client\n")
+    project = Project(root)
+    try:
+        imported = project.graph.find_modules_directly_imported_by("app.features.notify.service")
+        assert imported == {"app.integrations.auth0.auth0"}
+    finally:
+        project.close()
+
+
 def test_namespace_imports_and_boundary_contract(app_copy):
     project = Project(app_copy)
     assert "app.integrations.auth0.auth0" in project.graph.modules

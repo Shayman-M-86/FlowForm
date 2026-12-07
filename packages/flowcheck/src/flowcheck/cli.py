@@ -484,6 +484,7 @@ def display_complexity(result: dict) -> None:
         ("files", "files"),
         ("cognitive", "cplx"),
         ("conditions", "cond"),
+        ("validation", "valid"),
         ("depth", "depth"),
         ("mechanisms", "mech"),
         ("findings", "find"),
@@ -505,10 +506,11 @@ def display_complexity(result: dict) -> None:
         print()
     print(
         "score = cplx + cond + 2*(fnscore-1) + 3*(files-1) + 4*(mech-1) + 2*depth + 5*find. "
+        "valid counts pure rejection checks separately; original cognitive and condition totals remain in JSON and query metrics. "
         "fns is the raw count; fnscore groups exclusively owned helpers behind entry points, "
         "then adds a penalty for deeper delegation. Flat fan-outs earn the credit; forwarding chains do not. "
-        "A reviewed security contract counts as one function, file and mechanism, not what it runs "
-        "(flowcheck contracts). "
+        "A reviewed security contract counts as one function, file and mechanism, not what it runs; "
+        "a reviewed failure translation as one function and file (flowcheck contracts). "
         "shape: the densest stacking of execution mechanisms (loop, try, with, async "
         "with, ...); for a function its own, for a behaviour its worst function. "
         "Heuristics for comparing, not thresholds. --format json lists every function "
@@ -637,13 +639,19 @@ def _display(result: dict) -> None:
         return
     if result["command"] == "contracts":
         for row in result["contracts"]:
-            print(f"{row['status']:>8}  {row['symbol']}")
+            print(f"{row['status']:>8}  {row['symbol']}" + (" (failure translation)" if row["kind"] == "translation" else ""))
             if row["status"] == "changed":
                 print(f'          "{row["symbol"]}": "{row["current"]}",')
-        if any(row["status"] != "reviewed" for row in result["contracts"]):
+        unreviewed = {row["kind"] for row in result["contracts"] if row["status"] != "reviewed"}
+        if "security" in unreviewed:
             print(
                 "Security guarantees are withheld for changed contracts. After reviewing "
                 f"the new implementation, update SECURITY_CONTRACTS in {CONTRACTS_FILE}."
+            )
+        if "translation" in unreviewed:
+            print(
+                "A changed failure translation counts in full in every behaviour that reaches it. "
+                f"After reviewing it, update TRANSLATION_CONTRACTS in {CONTRACTS_FILE}."
             )
         return
     groups = result["diagnostics"]

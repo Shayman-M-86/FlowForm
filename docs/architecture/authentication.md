@@ -82,13 +82,49 @@ checks as any user token.
 
 Accounts require an email in Auth0, so provisioning can rely on one.
 
+## Optional respondent authentication
+
+`POST /respondent/links/resolve` declares `optional_auth`: with no Authorization
+header the caller is anonymous. A supplied header still undergoes all normal
+token checks; invalid credentials return 401 and provider outages return 503.
+`require_optional_user` refuses machine tokens. Authenticated links additionally
+require the signed-in account to match the assigned subject. The separate
+`POST /respondent/links/verification/link` always requires a user.
+
+## Management API
+
+Account operations (`app/features/account/`) and invitation workflows
+(`app/features/account_invitations/`) call the Auth0 Management API through
+`app/integrations/auth0/management.py`. That is outbound and separate from
+token verification: its own machine-to-machine token, with the Management API
+as audience.
+
+1. Create a machine-to-machine application for FlowForm's API server (not the
+   Action's provisioning client). Authorise it for the **Auth0 Management API**
+   with `read:users`, `update:users`, `delete:users`, `create:user_tickets` and
+   `delete:guardian_enrollments`.
+2. Set `FLOWFORM_AUTH0_MANAGEMENT_CLIENT_ID` and
+   `FLOWFORM_AUTH0_MANAGEMENT_CLIENT_SECRET`. Unset, account operations
+   answer 503 and the invitation inbox works only for users FlowForm already
+   records as verified.
+3. If `FLOWFORM_AUTH0_ISSUER` is a custom domain, set
+   `FLOWFORM_AUTH0_MANAGEMENT_DOMAIN` to the canonical tenant domain
+   (`tenant.region.auth0.com`), whose Management API audience is
+   `https://{tenant domain}/api/v2/`.
+
+The client fetches nothing at startup, so bad credentials surface on the first
+account operation (500, logged as refused credentials or scopes).
+
 ## Operational notes
 
-- **Deleting a user** must also clear `app_metadata.user_id` in Auth0.
+- **Deleting a user** outside `DELETE /account` (which deletes the Auth0
+  identity too) must also clear `app_metadata.user_id` in Auth0.
   Otherwise their next tokens carry a UUID with no row: permission lookups
   deny everything and foreign keys to `users` fail. The same applies after
   resetting a development database.
 - **Rollout:** access tokens issued before the Action existed have no claim
   and get 401 until the user signs in again or the token is refreshed.
-- **Email changes** in Auth0 are not copied to FlowForm yet: provisioning
-  only creates users.
+- **Email changes** made through `POST /account/change-email` change both
+  sides. Changes made directly in Auth0 are not copied to FlowForm:
+  provisioning only creates users. Until then, Auth0's verification of the
+  other address confirms nothing for FlowForm's.

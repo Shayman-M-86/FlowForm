@@ -31,15 +31,6 @@ async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: Su
     return await session.scalar(select(Survey).where(Survey.project_id == project_id, Survey.id == survey_id))
 
 
-async def lock_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Survey | None:
-    """The survey, locked until the transaction ends. A submission session
-    being created concurrently holds a key-share lock on it, so this waits for
-    that insert and then sees it."""
-    return await session.scalar(
-        select(Survey).where(Survey.project_id == project_id, Survey.id == survey_id).with_for_update().execution_options(populate_existing=True)
-    )
-
-
 async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> Survey:
     """Responses go to the project's platform store, which every project is created with.
     The public slug is the only unique value, so an integrity violation is a slug conflict."""
@@ -69,17 +60,17 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
         raise SurveySlugConflictError from error
 
 
-async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Survey:
+async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Survey | None:
+    """The survey as changed; None when the project has no such survey. The
+    public slug is the only unique value, so an integrity violation is a slug conflict."""
     try:
-        return (
-            await session.scalars(
-                update(Survey)
-                .where(Survey.project_id == project_id, Survey.id == survey_id)
-                .values(columns)
-                .returning(Survey)
-                .execution_options(populate_existing=True)
-            )
-        ).one()
+        return await session.scalar(
+            update(Survey)
+            .where(Survey.project_id == project_id, Survey.id == survey_id)
+            .values(columns)
+            .returning(Survey)
+            .execution_options(populate_existing=True)
+        )
     except IntegrityError as error:
         raise SurveySlugConflictError from error
 

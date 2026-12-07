@@ -34,7 +34,7 @@ def test_private_decisions_remain_graded_while_working_depth_uses_interfaces(tmp
 
         def decide(value):
     """)
-    source += "".join(f"    if value == {index}:\n        raise LookupError\n" for index in range(6))
+    source += "".join(f"    if value == {index}:\n        return value\n" for index in range(6))
     source += "    return value\n"
     (root / "app/features/surveys/service.py").write_text(source)
     project = Project(root)
@@ -59,7 +59,7 @@ def test_private_decisions_remain_graded_while_working_depth_uses_interfaces(tmp
     # an encapsulated implementation afterwards.
     route = root / "app/features/surveys/routes.py"
     original = "    return await service.get_survey(project_id, survey_id)"
-    branches = "".join(f"    if project_id == {index}:\n        raise LookupError\n" for index in range(6))
+    branches = "".join(f"    if project_id == {index}:\n        return None\n" for index in range(6))
     route.write_text(route.read_text().replace(original, branches + original))
     project = Project(root)
     try:
@@ -91,9 +91,9 @@ def test_private_forwarding_chains_still_trigger_the_score_limit(tmp_path):
         project.close()
 
 
-def test_fanning_out_checks_does_not_remove_the_operations_complexity_finding(tmp_path):
+def test_fanning_out_behavioural_branches_does_not_remove_the_complexity_finding(tmp_path):
     root = build_routes(tmp_path)
-    blocks = ["".join(f"    if project_id == {3 * index + case}:\n        raise ValueError\n" for case in range(3)) for index in range(6)]
+    blocks = ["".join(f"    if project_id == {3 * index + case}:\n        return project_id\n" for case in range(3)) for index in range(6)]
     inline = "async def get_survey(project_id, survey_id):\n" + "".join(blocks) + "    return survey_id\n"
     extracted = (
         "async def get_survey(project_id, survey_id):\n"
@@ -235,3 +235,21 @@ def test_app_factory_token_size_is_ungraded_but_other_functions_and_metrics_are_
         assert all(not text.startswith("tokens ") for finding in factory_findings for text in finding.evidence)
     finally:
         project.close()
+
+
+def test_validation_stays_visible_inline_and_behind_helpers(tmp_path):
+    root = build_routes(tmp_path)
+    checks = "".join(f"    if project_id == {index}:\n        raise ValueError\n" for index in range(18))
+    inline = "async def get_survey(project_id, survey_id):\n" + checks + "    return survey_id\n"
+    extracted = "async def get_survey(project_id, survey_id):\n    check(project_id)\n    return survey_id\n\ndef check(project_id):\n" + checks
+    for source in (inline, extracted):
+        (root / "app/features/surveys/service.py").write_text(source)
+        project = Project(root)
+        try:
+            row = next(row for row in hotspots.report(project, [])["behaviours"] if row["name"].startswith("GET "))
+            assert row["metrics"]["validation"] == row["raw_cognitive"] == 18
+            assert row["raw_paths"] == 19
+            assert row["metrics"]["cognitive"] == 0 and row["metrics"]["paths"] == 1
+            assert not row["actionable"]
+        finally:
+            project.close()

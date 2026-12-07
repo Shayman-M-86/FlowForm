@@ -252,7 +252,11 @@ def unsatisfiable(_site, ctx):
     model = system(ctx)
     for name, guarantee in model.declared.guarantees.items():
         missing = [function for function in guarantee.established_by if function not in ctx.project.functions]
-        users = [contract.operation for contract in model.declared.contracts.values() if name in contract.requires]
+        users = [
+            contract.operation
+            for contract in model.declared.contracts.values()
+            if name in contract.requires and contract.operation in model.endpoints
+        ]
         if not users:
             continue
         if missing or not model.establishable(name):

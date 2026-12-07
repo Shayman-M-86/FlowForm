@@ -108,7 +108,7 @@ def environment(root: Path) -> str:
             "packages": packages,
             "rules": rules,
             "implementations": implementations,
-            "contracts": contracts.SECURITY_CONTRACTS,
+            "contracts": contracts.all_pins(),
         }
     )
 
@@ -281,7 +281,7 @@ class RepositoryModel:
             "imports": digest({p: f["imports"] for p, f in self.files.items()}),
             "symbols": digest({p: f["semantic"] for p, f in self.files.items()}),
             "execution": digest(self.fingerprints),
-            "contracts": digest(contracts.SECURITY_CONTRACTS),
+            "contracts": digest(contracts.all_pins()),
             "complexity": digest({p: (f["complexity"], f["tokens"]) for p, f in self.files.items()}),
         }
 
@@ -361,7 +361,7 @@ class RepositoryModel:
                 "INSERT INTO relationships VALUES (?, ?, ?, ?, ?, ?)",
                 (edge["kind"], caller, edge["target"], edge["source"]["path"], edge["source"]["line"], encoded(edge)),
             )
-        for kind, value in (("execution", execution), ("metrics", report["metrics"]), ("contracts", contracts.SECURITY_CONTRACTS)):
+        for kind, value in (("execution", execution), ("metrics", report["metrics"]), ("contracts", contracts.all_pins())):
             self.db.execute("INSERT OR REPLACE INTO facts VALUES (?, ?)", (kind, encoded(value)))
         paths = {
             Path(m.file)

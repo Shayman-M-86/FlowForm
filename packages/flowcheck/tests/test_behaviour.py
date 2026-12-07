@@ -1,5 +1,6 @@
 """The request-failure pipeline (failures.py) and behaviour complexity (behaviour.py)."""
 
+from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,7 @@ from astroid import extract_node
 pytest.importorskip("flowcheck")
 
 from flowcheck import architecture as a  # noqa: E402
-from flowcheck import codemetrics, explain  # noqa: E402
+from flowcheck import codemetrics, explain, hotspots  # noqa: E402
 from flowcheck.behaviour import paths  # noqa: E402
 from flowcheck.cfg import build  # noqa: E402
 from flowcheck.failures import Pipeline  # noqa: E402
@@ -18,6 +19,7 @@ from flowcheck.project import Project  # noqa: E402
 from flowcheck.semantic import contracts  # noqa: E402
 from flowcheck.structure import profile, region  # noqa: E402
 from support import (
+    build_routes,  # noqa: E402
     frozen_repository,  # noqa: E402
     measurements,  # noqa: E402
     system_repository,  # noqa: E402
@@ -96,6 +98,95 @@ def test_a_changed_contract_counts_in_full(monkeypatch):
     # longer modelled as an entry point either; FF-R5 reports the lost guarantee).
     assert survey["contracts"] == ["authentication"]
     assert a.GUARD_ENTRY in survey["runs"]
+
+
+TRANSLATOR = "app.integrations.provider.translated"
+MAPPED = "app.integrations.provider.mapped"
+
+
+def translated_route(root):
+    """A route whose service calls a provider inside a failure translation,
+    shared with another caller as a provider's translation is."""
+    (root / "app/integrations").mkdir(parents=True, exist_ok=True)
+    (root / "app/integrations/__init__.py").touch()
+    (root / "app/integrations/provider.py").write_text(
+        dedent("""
+            from contextlib import contextmanager
+
+
+            class ProviderError(Exception):
+                pass
+
+
+            @contextmanager
+            def translated():
+                try:
+                    yield
+                except KeyError as error:
+                    raise mapped(error) from error
+                except ValueError as error:
+                    raise ProviderError from error
+
+
+            def mapped(error):
+                if error.args and error.args[0] == 404:
+                    return LookupError()
+                return ProviderError()
+        """)
+    )
+    (root / "app/features/surveys/service.py").write_text(
+        dedent("""
+            from app.integrations.provider import translated
+
+
+            async def get_survey(project_id, survey_id):
+                with translated():
+                    return {"project_id": project_id, "survey_id": survey_id}
+
+
+            async def list_surveys(project_id):
+                with translated():
+                    return [project_id]
+        """)
+    )
+    return root
+
+
+def translated_row(root) -> tuple[dict, dict]:
+    """The route's behaviour row, and every function's row."""
+    project = Project(root)
+    try:
+        table = hotspots.report(project, [])
+    finally:
+        project.close()
+    route = next(row for row in table["behaviours"] if row["name"].startswith("GET "))
+    return route, {row["name"]: row for row in table["functions"]}
+
+
+def test_a_reviewed_failure_translation_counts_as_one_unit(tmp_path, monkeypatch):
+    root = translated_route(build_routes(tmp_path))
+    unpinned, functions = translated_row(root)
+    project = Project(root)
+    try:
+        pins = {symbol: contracts.fingerprint(project.functions[symbol]) for symbol in (TRANSLATOR, MAPPED)}
+    finally:
+        project.close()
+    monkeypatch.setattr(contracts, "TRANSLATION_CONTRACTS", pins)
+    monkeypatch.setattr(contracts, "TRANSLATION_UNITS", {"provider translation": (TRANSLATOR, MAPPED)})
+    pinned, _ = translated_row(root)
+    assert unpinned["contracts"] == [] and pinned["contracts"] == ["provider translation"]
+    # Its decisions run only when the provider fails: they are not the route's.
+    assert pinned["metrics"]["cognitive"] < unpinned["metrics"]["cognitive"]
+    assert pinned["metrics"]["paths"] < unpinned["metrics"]["paths"]
+    assert pinned["metrics"]["indirection"] < unpinned["metrics"]["indirection"]
+    assert not {TRANSLATOR, MAPPED} & {name for group in pinned["function_groups"] for name in group["functions"]}
+    # Still graded where it lives.
+    assert functions[MAPPED]["metrics"]["cognitive"] > 0
+    # A changed translation counts in full again, as a changed contract does,
+    # and is not mistaken for a security contract.
+    monkeypatch.setitem(contracts.TRANSLATION_CONTRACTS, MAPPED, "0" * 64)
+    assert translated_row(root)[0]["metrics"] == unpinned["metrics"]
+    assert TRANSLATOR not in contracts.SECURITY_CONTRACTS
 
 
 def test_structural_profile_of_the_database_probe():
@@ -183,7 +274,8 @@ def test_hotspots_command_combines_every_measurement():
     assert "shape" in probe["over"]
     # The probe's stacked loop in fixtures/frozen/health_service.py.
     assert (probe["region"]["start"], probe["region"]["end"]) == (15, 23)
-    assert set(probe["metrics"]) == set(result["limits"]["functions"])
+    assert set(result["limits"]["functions"]) <= set(probe["metrics"])
+    assert {"validation", "raw_cognitive", "raw_conditions"} <= set(probe["metrics"])
     files = {row["name"]: row for row in result["files"]}
     assert files["app/models/schema/types.py"]["metrics"]["consumers"] == 4
     loads = [(row["actionable"], len(row["signals"]), row["load"]) for row in result["functions"]]

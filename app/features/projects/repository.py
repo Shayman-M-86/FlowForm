@@ -2,13 +2,14 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import BigInteger, delete, exists, insert, literal, select, update
+from asyncpg.exceptions import ForeignKeyViolationError
+from sqlalchemy import BigInteger, delete, insert, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.config import PLATFORM_RESPONSE_STORE
-from app.features.projects.errors import PermissionCatalogueIncompleteError, ProjectSlugConflictError
+from app.features.projects.errors import PermissionCatalogueIncompleteError, ProjectHasSubmissionsError, ProjectSlugConflictError
 from app.features.projects.schemas import CreateProjectRequest, UpdateProjectRequest
 from app.models.orm import (
     Permission,
@@ -64,19 +65,23 @@ async def update_project(session: AsyncSession, project_id: ProjectId, data: Upd
         raise ProjectSlugConflictError from error
 
 
-async def lock_project(session: AsyncSession, project_id: ProjectId) -> ProjectId | None:
-    """Lock the project row until the transaction ends. A submission session
-    being created concurrently holds a key-share lock on it, so this waits for
-    that insert and then sees it."""
-    return await session.scalar(select(Project.id).where(Project.id == project_id).with_for_update())
+def blocked_by_submission_sessions(error: IntegrityError) -> bool:
+    cause = error.orig.__cause__ if error.orig is not None else None
+    return isinstance(cause, ForeignKeyViolationError) and cause.as_dict().get("table_name") == SubmissionSession.__tablename__
 
 
-async def has_submission_sessions(session: AsyncSession, project_id: ProjectId) -> bool:
-    return bool(await session.scalar(select(exists().where(SubmissionSession.project_id == project_id))))
-
-
-async def delete_project(session: AsyncSession, project_id: ProjectId) -> None:
-    await session.execute(delete(Project).where(Project.id == project_id))
+async def delete_project(session: AsyncSession, project_id: ProjectId) -> bool:
+    """Whether the project existed. Its submission sessions refuse the delete
+    (RESTRICT, on the project and on each of its surveys), and so does one
+    being created concurrently: its insert holds a key-share lock on the
+    project, so the delete waits and then sees it."""
+    try:
+        deleted = await session.scalar(delete(Project).where(Project.id == project_id).returning(Project.id))
+    except IntegrityError as error:
+        if blocked_by_submission_sessions(error):
+            raise ProjectHasSubmissionsError from error
+        raise
+    return deleted is not None
 
 
 async def create_owner_role(session: AsyncSession, project_id: ProjectId) -> ProjectRoleId:

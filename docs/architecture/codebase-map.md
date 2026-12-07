@@ -21,7 +21,7 @@ app/
 │   │   ├── permissions/  permission guard, grant tokens, permission query
 │   │   └── machine.py    machine client guard for machine-to-machine routes
 │   └── extensions/  (empty)
-├── features/        business operations (health, projects, project roles, members and invitations, bare-bones surveys, user provisioning)
+├── features/        business operations (health, projects, project roles, members and invitations, account and account invitations, bare-bones surveys, user provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
 ├── database/        engine/session config, migrations
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
@@ -122,11 +122,31 @@ app/
 **Validation:** Mocked HTTP tests cover the boundary and user guard. Database execution for this implementation slice is deferred.
 
 ### `app/features/project_invitations/`: inviting members by email
-**Responsibility:** Lists, sends and revokes a project's invitations. Accepting and declining are not built yet.
+**Responsibility:** Lists, sends and revokes a project's invitations. The invitee's side (accepting, declining) is `account_invitations`.
 **Owns:** `GET`, `POST /projects/{project_id:int}/invitations` and `DELETE .../{invitation_id:int}`, all requiring `project:manage_members`. `InvitationRead` (pending invitations only, so no status or project fields).
 **Rules:** An invitation is refused for an address that belongs to a member, or that already has a pending invitation (compared case-insensitively), and for the Owner role. Sending is two statements in one transaction: `get_send_facts` reads what the rules need (key-share locking the project, share-locking the role), the service enforces the rules in Python, then `insert_invitation` inserts with `ON CONFLICT DO NOTHING` against the partial unique index `uq_project_invitations_pending_email`, so concurrent sends to one address cannot both insert. Revoking updates a pending invitation to `revoked` and reads existence only when nothing changed (404 vs 409). `tests/test_project_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
 **Email:** The invitee is emailed (`project_member_invite`) before the transaction commits, so an invitation that could not be sent is rolled back. The link is `{site_url}/invitations/{token}`; only the token's SHA-256 hash is stored.
 **Wiring:** `InvitationService` is a `FeatureService` built in `create_app` from `EmailService` and `settings.site_url`; routes receive it as `invitation_service`.
+
+### `app/features/account_invitations/`: the invitee's invitations
+**Responsibility:** Lets a user list, accept and decline the invitations addressed to their email, by invitation id (the inbox) or by the emailed token (the invitation page).
+**Owns:** Under `/account/invitations`: `GET` (pending, oldest first), `POST /{invitation_id:int}/accept`, `POST /{invitation_id:int}/decline` and `POST /resolve/{token}/accept`, behind `require_user`; and `GET /resolve/{token}` (`InvitationPreview`), which is public (`exclude_from_auth`) so the page can show the invitation before sign-in. `MyInvitationRead`, `MembershipRead`.
+**Rules:** An invitation is the user's when addressed to their `users.email`, compared case-insensitively; anyone else's is 404. The inbox routes need a verified email (FlowForm's record, else Auth0's word for the same address, recorded), so a sign-up with someone else's address cannot see or act on their invitations. Accepting by token proves the mailbox: it records `email_verified` and, after the commit, marks the address verified in Auth0 when Auth0 holds the same one (best effort, logged on failure). Only a pending invitation is accepted or declined (409 otherwise). Accepting is plain statements in one transaction: update the invitation to `accepted` with `RETURNING` (no match: read its status for 404 vs 409), then insert the membership with the invitation's role, `ON CONFLICT DO NOTHING` on user and project (already a member: 409, rolling back the accept). `tests/test_account_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
+**Wiring:** `AccountInvitationService(auth0_management)`, a `FeatureService` routes receive as `account_invitation_service`; the public preview is a module function.
+**Not handled:** `expires_at` is returned but not enforced, since sending never sets it.
+
+### `app/features/respondent_links/`: respondent survey access
+**Responsibility:** Resolves a link to its survey and published document, and binds an authenticated link to its assigned account.
+**Owns:** `POST /respondent/links/resolve` (optional user authentication) and `POST /respondent/links/verification/link` (a user is required).
+**Rules:** Resolution is one joined read. It refuses inactive, expired and used assigned links, general links to private surveys, unpublished/deleted/empty versions, missing response stores and unmatched authenticated accounts. It never consumes a link or starts a submission session. Responses contain link metadata, respondent survey metadata and `{version_id, content}`; credentials and subject email addresses are not echoed.
+**Verification:** Locks the link and project, resolves the assigned and canonical subjects together, checks account/email ownership, consolidates an existing subject for the same account, then binds the account. Recognition keeps a valid matching cookie; otherwise it rotates it, merging anonymous continuity only when it does not belong to another account. All database writes share one transaction. Recognition credentials are stored as SHA-256 hashes; the raw credential is issued only in the Secure, HttpOnly, SameSite=Lax cookie scoped to `/respondent` for one year. The service stays in one cohesive file.
+**Validation:** `tests/test_respondent_links.py` covers HTTP, access rules, binding and recognition with mocked repositories. Real PostgreSQL execution remains deferred.
+
+### `app/features/account/`: the acting user's account
+**Responsibility:** Profile, email, username, password, MFA, email verification and deletion of the user's own account, in FlowForm and in Auth0.
+**Owns:** Under `/account`, behind `require_user`: `GET`/`PATCH /profile` (`ProfileRead`), `POST /change-email`, `/change-username`, `/change-password` (`PasswordChangeTicket`, Auth0's hosted page), `/clear-mfa`, `/resend-verification`, `/check-verification` (`EmailVerificationRead`) and `DELETE /account`.
+**Rules:** Where both sides change, the local write runs inside the transaction, then the Auth0 call, then the commit: an Auth0 failure rolls the write back, and only a failed commit after Auth0 succeeded leaves them apart (a retry repairs it). `display_name` is kept in both; `nickname`, `picture` and `username` only in Auth0. Changing the email sets `email_verified` false here and in Auth0, which emails the new address a link; the current address is a no-op. Deletion is refused while the user holds the Owner role in a project (delete the project first); it deletes the row (memberships cascade, references are cleared), then the Auth0 identity (idempotent), then commits. A token naming a deleted user gets 404. Verification checks trust the local flag when true; otherwise they query Auth0 for the same address and record a positive answer. Negative answers are not cached, so verification can be retried immediately.
+**Wiring:** `AccountService(auth0_management)`, a `FeatureService` routes receive as `account_service`. `tests/test_account_postgres.py` runs the workflows on PostgreSQL with Auth0 faked.
 
 ### `app/features/surveys/`: surveys (bare-bones)
 **Responsibility:** Survey operations within a project.
@@ -191,7 +211,13 @@ app/
 **Owns:** `env.py`, `script.py.mako`, and the `core/` and `response/` version directories (both empty).
 **Commands:** `uv run alembic -n core|response upgrade head`.
 
-### `app/integrations/auth0.py`: Auth0 client
+### `app/integrations/auth0/management.py`: Auth0 Management API
+**Responsibility:** The account operations FlowForm performs on a user's Auth0 identity: profile, email, username, password-change ticket, MFA authenticators, verification email and status, deletion.
+**Owns:** `Auth0Management` and `create_auth0_management(settings, http)`, built in `create_app`'s integrations stage. Uses the official SDK's `AsyncAuth0` with `AsyncTokenProvider` (the SDK's `AsyncManagementClient` fetches tokens synchronously, blocking the event loop) over the app's shared HTTP client. No SDK retries: the SDK would wait out a 429's `Retry-After` for up to 60 seconds inside a user's request.
+**Errors:** `errors.py` translates every failure: unreachable, 5xx or unreadable → `IdentityProviderUnavailableError` (503); 429 → `IdentityProviderBusyError` (503); our credentials or scopes refused → `AccountManagementMisconfiguredError` (500); 409 → `IdentityConflictError`; a 400 the user's connection cannot support → `AccountChangeUnsupportedError` (422), any other 400 → `AccountChangeRejectedError` (422). Unconfigured operations raise `AccountManagementNotConfiguredError` (503). The exception is `mark_email_verified(user_id, email)`: it mirrors a committed proof only for the same address in Auth0 and logs failures instead. Logs carry status and error code only.
+**Configuration:** `FLOWFORM_AUTH0_MANAGEMENT_CLIENT_ID` and `_CLIENT_SECRET` (both or neither), and `FLOWFORM_AUTH0_MANAGEMENT_DOMAIN` (default: the issuer's host; set it to the canonical tenant domain when the issuer is a custom domain). See [authentication.md](authentication.md#management-api).
+
+### `app/integrations/auth0/auth0.py`: Auth0 token verification client
 **Responsibility:** Builds the Auth0 API client.
 **Owns:** `create_auth0_client()`, which configures domain, audience, and an `httpx`-backed fetch hook.
 **Exposes:** An `ApiClient` from the official Auth0 SDK. The SDK does discovery, JWKS caching, RS256 verification, and standard claim validation.
@@ -218,10 +244,10 @@ app/
 | --- | --- | --- |
 | Survey persistence and remaining project administration | `app/features/` | Updates/deletion, roles, members, invitations, subjects, and participants |
 | Shared capabilities | `app/capabilities/` | Encryption, token signing, email |
-| Shared queries | `app/repositories/` | Queries reused across features |
+| Shared queries | `app/repositories/` | Queries reused across features (only `users.py` so far) |
 | Shared models | `app/models/` | Transport-independent data structures beyond `orm` and `schema` |
 | Background workflows | `app/workers/` | Jobs, retries, queue handling |
-| Auth0 Management API, Valkey, KMS, SES | `app/integrations/` | Provider clients |
+| Valkey, KMS, SES | `app/integrations/` | Provider clients |
 
 ## Drift from `Claude.md`
 

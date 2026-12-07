@@ -9,6 +9,7 @@ from pydantic import (
     Secret,
     SecretStr,
     UrlConstraints,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -41,6 +42,15 @@ class Settings(BaseSettings):
     # The Auth0 machine-to-machine application the Post-Login Action uses to
     # call user provisioning. Unset: no machine token is accepted.
     auth0_provisioning_client_id: str | None = None
+    # The Auth0 machine-to-machine application FlowForm calls the Management API
+    # with, for account operations (app/integrations/auth0/management.py). Both
+    # or neither; unset, account operations answer 503.
+    auth0_management_client_id: str | None = None
+    auth0_management_client_secret: SecretStr | None = None
+    # The tenant's canonical domain (e.g. "tenant.au.auth0.com") the Management
+    # API is called on. Unset: the issuer's host. Set it when the issuer is a
+    # custom domain, so the token audience is the tenant's Management API.
+    auth0_management_domain: str | None = Field(default=None, min_length=1)
     permission_signing_secret: SecretStr = Field(min_length=32)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: list[str] = []
@@ -65,3 +75,9 @@ class Settings(BaseSettings):
         default=True,
         validation_alias=AliasChoices("OTEL_SDK_DISABLED", "otel_sdk_disabled"),
     )
+
+    @model_validator(mode="after")
+    def management_credentials_paired(self) -> Settings:
+        if (self.auth0_management_client_id is None) != (self.auth0_management_client_secret is None):
+            raise ValueError("Set both FLOWFORM_AUTH0_MANAGEMENT_CLIENT_ID and FLOWFORM_AUTH0_MANAGEMENT_CLIENT_SECRET, or neither")
+        return self

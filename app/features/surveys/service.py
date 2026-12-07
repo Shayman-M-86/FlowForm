@@ -41,12 +41,13 @@ async def get_my_permissions(session: AsyncSession, user_id: UserId, project_id:
 
 
 async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: UpdateSurveyRequest) -> SurveyRead:
+    """The update is written first and the survey it returns is checked, so a
+    refused change rolls back with its transaction."""
     async with session.begin():
-        survey = await repository.lock_survey(session, project_id, survey_id)
+        survey = await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True))
         if survey is None:
             raise SurveyNotFoundError
         check_visibility_slug(survey, data)
-        survey = await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True))
     return SurveyRead.model_validate(survey)
 
 

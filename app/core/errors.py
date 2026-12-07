@@ -34,6 +34,18 @@ class NotFoundError(ApplicationError):
     detail = "The requested resource does not exist."
 
 
+class AuthenticationRequiredError(ApplicationError):
+    """This operation requires a signed-in person."""
+
+    detail = "Authentication is required."
+
+
+class ForbiddenError(ApplicationError):
+    """The caller cannot access this resource in its current state."""
+
+    detail = "Access is denied."
+
+
 class ConflictError(ApplicationError):
     """The request conflicts with the resource's current state (e.g. a duplicate)."""
 

@@ -20,6 +20,7 @@ def test_live_security_implementations_match_reviewed_contracts(tmp_path):
         "app/api/guards/permissions/tokens.py",
         "app/api/guards/permissions/repository.py",
         "app/integrations/auth0/auth0.py",
+        "app/integrations/auth0/errors.py",
     )
     for name in paths:
         target = tmp_path / name
@@ -46,7 +47,7 @@ def test_live_composition_preserves_route_guarantees_and_query_effects(tmp_path)
     try:
         model = System(project)
         survey = model.endpoints["GET /projects/{project_id}/surveys/{survey_id}"]
-        assert set(model.established(survey)) == {"authenticated", "authorized"}
+        assert set(model.established(survey)) == {"authenticated", "authorized", "user_authenticated"}
         for operation in ("POST /projects", "GET /projects", "GET /projects/{project_id}", "GET /projects/{project_id}/my-permissions"):
             assert set(model.established(model.endpoints[operation])) == {"authenticated", "user_authenticated"}
         listing = model.endpoints["GET /projects"]

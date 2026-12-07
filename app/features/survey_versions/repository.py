@@ -30,9 +30,11 @@ async def get_version(session: AsyncSession, survey_id: SurveyId, version_number
 
 
 async def lock_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> SurveyVersion | None:
-    """The version, locked until the transaction ends."""
+    """The version, locked until the transaction ends. A no-key lock, as
+    ``survey_publishing`` takes: saves and status changes wait for each other,
+    but submission sessions referencing the version are not blocked."""
     return await session.scalar(
-        select(SurveyVersion).where(*live(survey_id, version_number)).with_for_update().execution_options(populate_existing=True)
+        select(SurveyVersion).where(*live(survey_id, version_number)).with_for_update(key_share=True).execution_options(populate_existing=True)
     )
 
 
@@ -43,7 +45,9 @@ async def lock_survey(session: AsyncSession, survey_id: SurveyId) -> None:
 
 
 async def create_version(session: AsyncSession, user_id: UserId, survey_id: SurveyId, content: SurveyContent | None) -> SurveyVersion:
-    """A draft numbered after the survey's last version. Hold the survey lock."""
+    """A draft numbered after the survey's last version. Hold the survey lock,
+    so numbers are given one at a time; the unique (survey_id, version_number)
+    constraint backs it."""
     next_number = select(func.coalesce(func.max(SurveyVersion.version_number), 0) + 1).where(SurveyVersion.survey_id == survey_id).scalar_subquery()
     return (
         await session.scalars(

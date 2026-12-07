@@ -106,9 +106,11 @@ class Project:
         return (node for node in function.nodes_of_class(kind) if node.scope() is function)
 
     def complete_namespace_modules(self):
-        # Grimp skips nested directories without __init__.py (currently auth0/).
-        # Supplement only edges involving these omitted sources using Astroid.
+        # Grimp skips nested directories without __init__.py (none in the app
+        # today; the minimal test specimen's auth0/ is one). Supplement only
+        # edges involving these omitted sources using Astroid.
         missing = self.modules.keys() - self.graph.modules
+        redirected: dict[str, set[int | None]] = {}
         for module in missing:
             self.graph.add_module(module)
         for module, tree in self.modules.items():
@@ -134,6 +136,15 @@ class Project:
                         line_number=node.lineno,
                         line_contents=node.as_string(),
                     )
+                    if module not in missing:
+                        redirected.setdefault(module, set()).add(node.lineno)
+        # Grimp, not finding a namespace module, records its import as one of
+        # the external package of that name: ``app`` itself. Drop that edge
+        # where every line it came from now has its real target.
+        for module, lines in redirected.items():
+            details = self.graph.get_import_details(importer=module, imported="app")
+            if details and all(item["line_number"] in lines for item in details):
+                self.graph.remove_import(importer=module, imported="app")
 
     def resolve(self, expression, seen: frozenset[str] = frozenset()) -> str:
         """Resolve local definitions and import aliases without importing app."""

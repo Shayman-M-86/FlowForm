@@ -152,12 +152,12 @@ def member_repository(monkeypatch):
     """The repository the member service uses, over one stored membership."""
     state: dict[str, Any] = {"member": member(), "role": False, "calls": []}
 
-    async def lock_member(session, project_id, membership_id):
-        state["calls"].append("lock member")
+    async def get_member(session, project_id, membership_id):
+        state["calls"].append("get member")
         return state["member"]
 
-    async def lock_role(session, project_id, role_id):
-        state["calls"].append("lock role")
+    async def is_system_role(session, project_id, role_id):
+        state["calls"].append("get role")
         return state["role"]
 
     async def update_member(session, project_id, membership_id, data):
@@ -165,11 +165,9 @@ def member_repository(monkeypatch):
 
     async def delete_member(session, project_id, membership_id):
         state["calls"].append("delete")
+        return state["member"] is not None
 
-    async def get_member(session, project_id, membership_id):
-        return member()
-
-    for function in (lock_member, lock_role, update_member, delete_member, get_member):
+    for function in (get_member, is_system_role, update_member, delete_member):
         monkeypatch.setattr(f"app.features.project_members.repository.{function.__name__}", function)
     return state
 
@@ -185,18 +183,18 @@ def remove(transaction, actor=ACTOR):
 def test_a_member_is_updated_and_read_back(member_repository, transaction):
     updated = update(transaction, UpdateMemberRequest(role_id=ProjectRoleId(7), status="suspended"))
     assert updated == member().model_copy(update={"joined_at": updated.joined_at})
-    assert member_repository["calls"] == ["lock member", "lock role", "update"]
+    assert member_repository["calls"] == ["get member", "get role", "update", "get member"]
     assert transaction.outcome == "committed"
 
 
 def test_clearing_a_role_assigns_nothing(member_repository, transaction):
     update(transaction, UpdateMemberRequest(role_id=None))
-    assert member_repository["calls"] == ["lock member", "update"]
+    assert member_repository["calls"] == ["get member", "update", "get member"]
 
 
 def test_a_member_is_removed(member_repository, transaction):
     remove(transaction)
-    assert member_repository["calls"] == ["lock member", "delete"]
+    assert member_repository["calls"] == ["get member", "delete"]
     assert transaction.outcome == "committed"
 
 
@@ -205,7 +203,7 @@ def test_members_cannot_change_or_remove_themselves(member_repository, transacti
     member_repository["member"] = member(ACTOR)
     with pytest.raises(MemberSelfActionError):
         update(transaction, UpdateMemberRequest(status="suspended")) if operation == "update" else remove(transaction)
-    assert member_repository["calls"] == ["lock member"]
+    assert member_repository["calls"] == ["get member"]
     assert transaction.outcome == "rolled back"
 
 
@@ -226,21 +224,21 @@ def test_the_owner_keeps_their_role_and_stays_active(member_repository, transact
     member_repository["member"] = member(is_owner=True)
     with pytest.raises(OwnerProtectedError):
         update(transaction, data)
-    assert member_repository["calls"] == ["lock member"]
+    assert member_repository["calls"] == ["get member"]
     assert transaction.outcome == "rolled back"
 
 
 def test_the_owner_may_be_set_active(member_repository, transaction):
     member_repository["member"] = member(is_owner=True)
     update(transaction, UpdateMemberRequest(status="active"))
-    assert member_repository["calls"] == ["lock member", "update"]
+    assert member_repository["calls"] == ["get member", "update", "get member"]
 
 
 def test_the_owner_is_never_removed(member_repository, transaction):
     member_repository["member"] = member(is_owner=True)
     with pytest.raises(OwnerProtectedError):
         remove(transaction)
-    assert member_repository["calls"] == ["lock member"]
+    assert member_repository["calls"] == ["get member"]
 
 
 @pytest.mark.parametrize("role,error", [(True, OwnerProtectedError), (None, MemberRoleNotFoundError)], ids=["system role", "missing role"])
@@ -248,5 +246,5 @@ def test_only_an_existing_custom_role_is_assigned(member_repository, transaction
     member_repository["role"] = role
     with pytest.raises(error):
         update(transaction, UpdateMemberRequest(role_id=ProjectRoleId(8)))
-    assert member_repository["calls"] == ["lock member", "lock role"]
+    assert member_repository["calls"] == ["get member", "get role"]
     assert transaction.outcome == "rolled back"

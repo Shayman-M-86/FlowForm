@@ -5,6 +5,8 @@ with ``status``, ``title`` and ``detail``), whoever raised the error:
 
 | Raised                                    | Status                                 |
 | ----------------------------------------- | -------------------------------------- |
+| ``AuthenticationRequiredError``           | 401 Unauthorized                       |
+| ``ForbiddenError``                         | 403 Forbidden                          |
 | ``NotFoundError`` and subclasses          | 404 Not Found                          |
 | ``ConflictError`` and subclasses          | 409 Conflict                           |
 | ``RejectedError`` and subclasses          | 422 Unprocessable Content              |
@@ -45,7 +47,9 @@ from litestar.types import ExceptionHandlersMap
 
 from app.core.errors import (
     ApplicationError,
+    AuthenticationRequiredError,
     ConflictError,
+    ForbiddenError,
     NotFoundError,
     RejectedError,
     UnavailableError,
@@ -67,9 +71,9 @@ def log_failure(request: Request, error: Exception) -> None:
 
 
 # flowcheck: ignore[FF-C-007] one handler per category is how Litestar dispatches by class (FF-R8-007); these handlers are the response table
-def expected_outcome(request: Request, error: ApplicationError, *, status: int, title: str) -> Response:
-    """Not found, conflict, rejected: the answer to a valid request, not a failure."""
-    return ProblemDetailsException(status_code=status, title=title, detail=error.detail).to_response(request)
+def expected_outcome(request: Request, error: ApplicationError, *, status: int, title: str, headers: dict[str, str] | None = None) -> Response:
+    """Expected application outcomes retain their category's status and message."""
+    return ProblemDetailsException(status_code=status, title=title, detail=error.detail, headers=headers).to_response(request)
 
 
 def unavailable(request: Request, error: UnavailableError) -> Response:
@@ -115,6 +119,8 @@ def unexpected_error(request: Request, error: Exception) -> Response:
 
 
 EXCEPTION_HANDLERS: ExceptionHandlersMap = {
+    AuthenticationRequiredError: partial(expected_outcome, status=401, title="Unauthorized", headers={"WWW-Authenticate": "Bearer"}),
+    ForbiddenError: partial(expected_outcome, status=403, title="Forbidden"),
     NotFoundError: partial(expected_outcome, status=HTTP_404_NOT_FOUND, title="Not Found"),
     ConflictError: partial(expected_outcome, status=HTTP_409_CONFLICT, title="Conflict"),
     RejectedError: partial(expected_outcome, status=HTTP_422_UNPROCESSABLE_ENTITY, title="Unprocessable Content"),

@@ -25,6 +25,8 @@ from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
 from app.core.settings import Settings
+from app.features.respondent_links import service as respondent_links
+from app.features.respondent_links.errors import LinkNotFoundError
 from app.integrations.auth0.auth0 import create_auth0_client
 from app.models.schema.types import UserId
 
@@ -552,3 +554,31 @@ def test_provisioning_returns_the_user_id_for_the_action(configured_client, key,
     assert client.post("/users/provision", json=body, headers={"Authorization": "Bearer " + access_token(key)}).status_code == 403
     assert client.post("/users/provision", json={**body, "email": "not-an-email"}, headers=machine).status_code == 400
     assert len(users) == 1
+
+
+@pytest.mark.parametrize("credentials", ["anonymous", "user", "expired", "wrong_audience", "bad_signature", "machine", "outage"])
+def test_optional_respondent_authentication_still_validates_supplied_tokens(configured_client, key, monkeypatch, credentials):
+    client, lookup, _ = configured_client
+    reached = []
+
+    async def resolve_link(session, user_id, token):
+        reached.append(user_id)
+        raise LinkNotFoundError
+
+    monkeypatch.setattr(respondent_links, "resolve_link", resolve_link)
+    token = access_token(key)
+    expected = 404
+    if credentials == "expired":
+        token, expected = access_token(key, exp=int(time()) - 1), 401
+    elif credentials == "wrong_audience":
+        token, expected = access_token(key, aud="other-api"), 401
+    elif credentials == "bad_signature":
+        token, expected = access_token(rsa.generate_private_key(public_exponent=65537, key_size=2048)), 401
+    elif credentials == "machine":
+        token, expected = machine_token(key), 403
+    elif credentials == "outage":
+        lookup.provider["available"], expected = False, 503
+    headers = {} if credentials == "anonymous" else {"Authorization": "Bearer " + token}
+    response = client.post("/respondent/links/resolve", json={"token": "A" * 43}, headers=headers)
+    assert response.status_code == expected
+    assert reached == ([None if credentials == "anonymous" else ACTOR] if expected == 404 else [])

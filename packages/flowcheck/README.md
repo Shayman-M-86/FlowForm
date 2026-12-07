@@ -553,6 +553,16 @@ distance, cross-domain imports, syntax tokens). Each has a fixed limit: a value 
 over it is marked `!`, within 75% `~`. For every unit, `load`
 sums the strongest value/limit per related signal, rather than counting
 branching, structure, size or import coupling several times.
+
+Pure rejection guards are reported as `validation`, separately from the
+`cognitive`, `conditions` and workflow `paths` measurements used for warnings.
+The original totals remain available as `raw_cognitive`, `raw_conditions` and
+`raw_paths`. Early returns, alternative work, callable predicates and checks
+of explicitly mutated local state keep their branching cost. This conservative
+classification does not try to infer arbitrary side effects across calls.
+File complexity and summed structural limits default to 60 each, allowing a
+cohesive service to keep related workflows together. Function and workflow
+limits remain separate; moving decisions into helpers does not hide them.
 Code metrics are measured too ([codemetrics.py](src/flowcheck/codemetrics.py)):
 each function's token-based maintainability (0-100 from Halstead volume,
 cyclomatic complexity and normalized syntax tokens; lower is worse, with a

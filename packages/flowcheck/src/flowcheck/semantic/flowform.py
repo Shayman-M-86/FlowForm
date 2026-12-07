@@ -254,12 +254,12 @@ class FlowFormApplication:
                 "Multi-method route authentication policy is unresolved",
             )
         bypass = method in {"options", "route"} or path == a.SCHEMA_PATH or path.startswith(a.SCHEMA_PATH + "/")
-        if bypass or (opt.get("exclude_from_auth", UNKNOWN).known and opt["exclude_from_auth"].constant):
+        if bypass or any(opt.get(key, UNKNOWN).known and opt[key].constant for key in ("exclude_from_auth", "optional_auth")):
             return False
         for middleware in self.e.contents(options.get("middleware", UNKNOWN), state):
             middleware_fields = self.fields(middleware, state)
             target = middleware_fields.get("arg0", UNKNOWN)
-            if ("exclude_from_auth" in opt and not opt["exclude_from_auth"].known) or (
+            if any(key in opt and not opt[key].known for key in ("exclude_from_auth", "optional_auth")) or (
                 "exclude" in middleware_fields and middleware_fields["exclude"].constant != a.AUTH_EXCLUSION
             ):
                 self.e.note(

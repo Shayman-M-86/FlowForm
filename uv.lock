@@ -333,6 +333,26 @@ wheels = [
 ]
 
 [[package]]
+name = "auth0-python"
+version = "5.8.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pydantic-core" },
+    { name = "pyjwt" },
+    { name = "requests" },
+    { name = "typing-extensions" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/43/47/c60ed90740dad256700585164e22e07776c8e556c23aa6f43fc6dc4e25df/auth0_python-5.8.0.tar.gz", hash = "sha256:22ae43d97fa2dedfc0ab4cef298904927bac465526b290db7196a9461fcb24ed", size = 810165, upload-time = "2026-06-29T13:13:12.874Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a7/11/8e4c76c0f2cc2429a03354685aea82d7d66062043d8895ac20d658cc3776/auth0_python-5.8.0-py3-none-any.whl", hash = "sha256:9c77d427a946028500853aa53305b10d76539ab5c91703dc222a05e8d9e5dc1b", size = 2452697, upload-time = "2026-06-29T13:13:10.917Z" },
+]
+
+[[package]]
 name = "authlib"
 version = "1.9.10"
 source = { registry = "https://pypi.org/simple" }
@@ -732,6 +752,7 @@ dependencies = [
     { name = "annotated-types" },
     { name = "asyncpg" },
     { name = "auth0-api-python" },
+    { name = "auth0-python" },
     { name = "cryptography" },
     { name = "flowform-cache" },
     { name = "httpx" },
@@ -773,6 +794,7 @@ requires-dist = [
     { name = "annotated-types", specifier = ">=0.7" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "auth0-api-python", specifier = ">=1.0.0b11" },
+    { name = "auth0-python", specifier = ">=5,<6" },
     { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "flowform-cache", path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp314-cp314-manylinux_2_28_x86_64.whl" },
     { name = "httpx", specifier = ">=0.28,<1" },

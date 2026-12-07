@@ -6,7 +6,7 @@ from functools import cached_property
 
 from complexipy import code_complexity
 
-from flowcheck import contribution, egraph, hotspots, structure, timing
+from flowcheck import contribution, decisions, egraph, hotspots, structure, timing
 from flowcheck.architecture import Architecture
 from flowcheck.cfg import CFG, build
 from flowcheck.effects import Effects
@@ -55,6 +55,9 @@ class Context:
 
     def shape(self, function):
         return self.memo(("shape", function.qname()), lambda: structure.profile(function))
+
+    def decisions(self, function):
+        return self.memo(("decisions", function.qname()), lambda: decisions.profile(function))
 
     def region(self, function):
         return self.memo(("region", function.qname()), lambda: structure.region(function))

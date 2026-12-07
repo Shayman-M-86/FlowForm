@@ -190,16 +190,11 @@ def project_repository(monkeypatch):
     """The repository functions deletion and updates use, recording their calls."""
     state: dict[str, Any] = {"exists": True, "submissions": False, "calls": []}
 
-    async def lock_project(session, project_id):
-        state["calls"].append("lock")
-        return project_id if state["exists"] else None
-
-    async def has_submission_sessions(session, project_id):
-        state["calls"].append("submissions")
-        return state["submissions"]
-
     async def delete_project(session, project_id):
         state["calls"].append("delete")
+        if state["submissions"]:
+            raise ProjectHasSubmissionsError
+        return state["exists"]
 
     async def update_project(session, project_id, data):
         state["calls"].append("update")
@@ -212,15 +207,15 @@ def project_repository(monkeypatch):
             **{"name": "Research", "slug": "research", **data.model_dump(exclude_none=True)},
         )
 
-    for function in (lock_project, has_submission_sessions, delete_project, update_project):
+    for function in (delete_project, update_project):
         monkeypatch.setattr(f"app.features.projects.repository.{function.__name__}", function)
     return state
 
 
-def test_project_deletion_locks_checks_submissions_then_deletes(project_repository, transaction):
+def test_a_project_is_deleted(project_repository, transaction):
     session = transaction
     asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
-    assert project_repository["calls"] == ["lock", "submissions", "delete"]
+    assert project_repository["calls"] == ["delete"]
     assert session.outcome == "committed"
 
 
@@ -229,7 +224,7 @@ def test_project_with_submissions_is_not_deleted(project_repository, transaction
     session = transaction
     with pytest.raises(ProjectHasSubmissionsError):
         asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
-    assert project_repository["calls"] == ["lock", "submissions"]
+    assert project_repository["calls"] == ["delete"]
     assert session.outcome == "rolled back"
 
 
@@ -239,7 +234,7 @@ def test_missing_project_is_neither_deleted_nor_updated(project_repository, tran
         asyncio.run(service.delete_project(transaction, ProjectId(1)))  # type: ignore[arg-type]
     with pytest.raises(ProjectNotFoundError):
         asyncio.run(service.update_project(transaction, ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
-    assert project_repository["calls"] == ["lock", "update"]
+    assert project_repository["calls"] == ["delete", "update"]
 
 
 def test_project_update_changes_only_the_supplied_fields(project_repository, transaction):

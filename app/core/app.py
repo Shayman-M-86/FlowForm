@@ -39,9 +39,12 @@ from app.capabilities.fake_encryption.encryption import FakeEncryption
 from app.core.factory_functions import cors_config, http_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.config import database_configs
+from app.features.account.service import AccountService
+from app.features.account_invitations.service import AccountInvitationService
 from app.features.fake_encryption.service import FakeEncryptionService
 from app.features.project_invitations.service import InvitationService
 from app.features.survey_links.service import SurveyLinkService
+from app.integrations.auth0.management import create_auth0_management
 from app.integrations.fake_kms import FakeKMSClient
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.observability import configure_observability
@@ -58,6 +61,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     core_db, response_db = database_configs(settings)
     telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
     fake_kms = FakeKMSClient(key_id="fake-key-1")  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
+    auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
 
     # ── 3. Guards ───────────────────────────────────────────────────────────────
     # Shared instances the route guards delegate to through app state.
@@ -74,6 +78,8 @@ def create_app(settings: Settings | None = None) -> Litestar:
     fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     invitation_service = InvitationService(email, str(settings.site_url))
     survey_link_service = SurveyLinkService(email, str(settings.site_url))
+    account_service = AccountService(auth0_management)
+    account_invitation_service = AccountInvitationService(auth0_management)
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
@@ -87,6 +93,8 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 fake_encryption_service,  # TODO(fake-encryption-demo)
                 invitation_service,
                 survey_link_service,
+                account_service,
+                account_invitation_service,
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],

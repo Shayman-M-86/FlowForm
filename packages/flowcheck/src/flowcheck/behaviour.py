@@ -10,8 +10,10 @@ and the framework hand-offs between them. ``flowcheck complexity`` measures:
     function_score  entry points plus a penalty for deeper delegation behind
                   them; a flat fan-out of exclusively owned helpers is free
     files         files those functions live in
-    cognitive     their summed cognitive complexity (Complexipy)
-    conditions    conditions in them (if, while, match, except, assert, loops)
+    cognitive     summed cognitive complexity after separating pure rejection checks
+    conditions    continuing conditions (if, while, match, except, assert, loops)
+    validation    guard-only rejection checks, shown separately
+    raw_cognitive, raw_conditions  original totals, retained for inspection
     depth         the longest call chain from an entry point
     mechanisms    separate entry points the framework calls for the behaviour
                   (a guard and a handler; three callbacks for one exception)
@@ -25,6 +27,11 @@ what a behaviour reaches of a changed contract counts as its own code (and the
 guarantee it no longer has is reported by the security rules). The
 contract's own functions are still scored by themselves (``functions`` below,
 and hotspots), so its complexity is measured once, where it lives.
+
+A reviewed failure translation (the same module: a provider's failures raised
+as application errors) counts the same way, under the same pin. Its decisions
+run only when a call fails: paths already leave out the exceptions a call may
+raise, and a translation is the code that decides which one.
 
 and combines them into one score (``shape``, reported alongside, is the
 highest structural execution complexity among them: see structure.py):
@@ -176,8 +183,10 @@ def measure(project, findings) -> dict:
     flows = graphs.flows
     pipeline = project.facts.pipeline
     graph = runs(graphs)
-    complexity = function_complexity(project)
-    conditions = {name: len(flows.within(name, "guard")) for name in project.functions}
+    raw_complexity = function_complexity(project)
+    decisions = {name: project.facts.decisions(function) for name, function in project.functions.items()}
+    complexity = {name: profile.cognitive for name, profile in decisions.items()}
+    conditions = {name: max(0, len(flows.within(name, "guard")) - decisions[name].conditions) for name in project.functions}
     shapes = {name: project.facts.shape(f) for name, f in project.functions.items()}
     located: Counter[str] = Counter()
     for finding in findings:
@@ -191,6 +200,9 @@ def measure(project, findings) -> dict:
     def score(roots, units=None) -> dict:
         parts = extent(project, graph, complexity, conditions, roots, units)
         functions = parts.pop("runs")
+        parts["raw_cognitive"] = sum(raw_complexity.get(name, 0) for name in functions)
+        parts["raw_conditions"] = sum(len(flows.within(name, "guard")) for name in functions)
+        parts["validation"] = sum(decisions[name].validation for name in functions)
         parts.update(counts.measure(set(functions), roots))
         parts["function_score"] += len(parts["contracts"])
         parts["boundary_count"] += len(parts["contracts"])

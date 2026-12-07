@@ -48,6 +48,10 @@ class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
         self.auth0 = create_auth0_client(settings, async_client)
 
     async def authenticate_request(self, connection: ASGIConnection) -> AuthenticationResult:
+        # Optional means absent credentials are allowed; supplied credentials
+        # still pass every normal token check.
+        if connection.route_handler.opt.get("optional_auth") and "authorization" not in connection.headers:
+            return AuthenticationResult(user=None, auth={})
         try:
             claims = await self.auth0.verify_request(
                 headers={"authorization": connection.headers.get("authorization", "")},

@@ -78,7 +78,7 @@ lifetime = "request"
 [guarantees.user_authenticated]
 # Authentication distinguishes user and machine tokens. User-only routes also
 # reject machine tokens before any feature or permission inspection runs.
-established_by = ["app.api.guards.user.require_user"]
+established_by = ["app.api.guards.user.require_user", "app.api.guards.permissions.guard.PermissionGuard.__call__"]
 lifetime = "request"
 
 # Operations ----------------------------------------------------------------------
@@ -94,6 +94,17 @@ effects = []
 [operations."GET /health/ready"]
 requires = []
 effects = ["read:database"]  # a ping of each database
+
+[operations."POST /respondent/links/resolve"]
+# Anonymous for general/private links; authenticated links require the assigned account.
+requires = []
+effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:project_subjects"]
+produces = ["SurveyLinkId", "SurveyId", "ProjectId", "SubjectId", "SurveyVersionId"]
+
+[operations."POST /respondent/links/verification/link"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:survey_links", "read:projects", "read:project_subjects", "read:users", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
+produces = ["SurveyLinkId", "SurveyId", "SubjectId"]
 
 # TODO(fake-encryption-demo): TEMPORARY AND FAKE endpoints; delete with the demo.
 [operations."POST /fake-encryption/encrypt"]
@@ -136,9 +147,10 @@ produces = ["ProjectId", "UserId"]
 
 [operations."DELETE /projects/{project_id}"]
 # Refused while the project has submission sessions: they hold the only
-# locators to its responses in the response database.
+# locators to its responses in the response database. Their RESTRICT
+# foreign keys refuse the delete.
 requires = ["authenticated", "user_authenticated", "authorized"]
-effects = ["read:projects", "read:submission_sessions", "write:projects"]
+effects = ["write:projects"]
 
 [operations."GET /projects/{project_id}/members"]
 requires = ["authenticated", "authorized"]
@@ -173,6 +185,76 @@ produces = ["InvitationId", "UserId", "ProjectRoleId"]
 # Existence is read only when nothing was revoked, to tell 404 from 409.
 requires = ["authenticated", "authorized"]
 effects = ["read:project_invitations", "write:project_invitations"]
+
+[operations."GET /account/profile"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+produces = ["UserId"]
+
+[operations."PATCH /account/profile"]
+# display_name in FlowForm and Auth0; nickname and picture only in Auth0.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+produces = ["UserId"]
+
+[operations."POST /account/change-email"]
+# The new address is unverified here and in Auth0, which emails it a link.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+
+[operations."POST /account/change-username"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/change-password"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/clear-mfa"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/resend-verification"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/check-verification"]
+# Asks Auth0 only when FlowForm's record says unverified, and records a yes.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+
+[operations."DELETE /account"]
+# Refused while the user owns a project; the Auth0 identity is deleted before the commit.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "read:project_memberships", "read:project_roles", "write:users"]
+
+[operations."GET /account/invitations"]
+# Only for an email verified here or, when not, in Auth0 (recorded); matched case-insensitively.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "read:project_invitations", "read:projects"]
+produces = ["InvitationId", "ProjectId", "ProjectRoleId", "UserId"]
+
+[operations."POST /account/invitations/{invitation_id}/accept"]
+# Only for a verified email and a pending invitation addressed to it; the invitee joins with its role.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "write:project_invitations", "read:project_invitations", "write:project_memberships"]
+produces = ["MembershipId", "ProjectId", "ProjectRoleId"]
+
+[operations."POST /account/invitations/{invitation_id}/decline"]
+# Only for a verified email and a pending invitation addressed to it.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "write:project_invitations", "read:project_invitations"]
+
+[operations."POST /account/invitations/resolve/{token}/accept"]
+# Holding the emailed token proves the mailbox, so the user's email is marked verified.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:project_invitations", "read:users", "write:project_invitations", "write:project_memberships", "write:users"]
+produces = ["MembershipId", "ProjectId", "ProjectRoleId"]
+
+[operations."GET /account/invitations/resolve/{token}"]
+# Public: anyone holding the token sees the invitation, whatever its status.
+requires = []
+effects = ["read:project_invitations", "read:projects", "read:users"]
 
 [operations."GET /projects/{project_id}/roles"]
 requires = ["authenticated", "authorized"]
@@ -218,9 +300,10 @@ requires = ["authenticated", "user_authenticated"]
 effects = ["read:permissions", "read:project_memberships", "read:project_role_permissions", "read:survey_membership_roles", "read:survey_role_permissions", "read:surveys"]
 
 [operations."PATCH /projects/{project_id}/surveys/{survey_id}"]
-# A public survey has a public slug and only a public survey has one.
+# A public survey has a public slug and only a public survey has one. The
+# update is written first and the survey it returns is checked.
 requires = ["authenticated", "user_authenticated", "authorized"]
-effects = ["read:surveys", "write:surveys"]
+effects = ["write:surveys"]
 produces = ["SurveyId", "ProjectId", "ResponseStoreId", "SurveyVersionId", "UserId"]
 
 [operations."DELETE /projects/{project_id}/surveys/{survey_id}"]

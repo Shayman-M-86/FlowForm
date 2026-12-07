@@ -189,7 +189,17 @@ def test_contracts_report_changed_security_models(app_copy, capsys):
     rows = {row["symbol"]: row for row in json.loads(capsys.readouterr().out)["contracts"]}
     changed = rows["app.api.guards.permissions.tokens.read"]
     assert changed["status"] == "changed"
+    assert changed["kind"] == "security"
     assert changed["reviewed"] == contracts.SECURITY_CONTRACTS[changed["symbol"]]
+
+
+def test_contracts_report_failure_translations_apart_from_security(app_copy, capsys, monkeypatch):
+    monkeypatch.setattr(contracts, "TRANSLATION_CONTRACTS", {"app.integrations.provider.translated": "0" * 64})
+    assert main(["contracts", "--root", str(app_copy)]) == 1
+    out = capsys.readouterr().out
+    assert " missing  app.integrations.provider.translated (failure translation)" in out
+    assert "update TRANSLATION_CONTRACTS" in out
+    assert "Security guarantees are withheld" not in out
 
 
 def test_same_module_logger_is_modeled(app_copy):

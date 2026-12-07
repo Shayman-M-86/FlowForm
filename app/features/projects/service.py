@@ -3,7 +3,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.projects import repository
-from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotFoundError
+from app.features.projects.errors import ProjectNotFoundError
 from app.features.projects.schemas import CreateProjectRequest, ProjectPermissions, ProjectRead, UpdateProjectRequest
 from app.models.schema.types import ProjectId, UserId
 
@@ -47,8 +47,5 @@ async def delete_project(session: AsyncSession, project_id: ProjectId) -> None:
     in the response database, so a project with any is not deleted: its
     responses are deleted through their sessions first."""
     async with session.begin():
-        if await repository.lock_project(session, project_id) is None:
+        if not await repository.delete_project(session, project_id):
             raise ProjectNotFoundError
-        if await repository.has_submission_sessions(session, project_id):
-            raise ProjectHasSubmissionsError
-        await repository.delete_project(session, project_id)

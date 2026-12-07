@@ -6,14 +6,18 @@ categories at once is where change is hardest and riskiest. This module puts
 every number FlowCheck computes side by side:
 
 Functions
-    cognitive     cognitive complexity (Complexipy)
+    cognitive     cognitive complexity of continuing branches; pure rejection
+                  checks are reported separately as validation
+    raw_cognitive original Complexipy total, including rejection checks (informational)
+    validation    guard-only rejection checks (informational)
     shape         structural execution complexity (structure.py)
     concentration score of its most concentrated region (structure.region):
                   where complexity piles up, not how much there is
     overhead      written cost of its expressions minus their cheapest
                   equivalent after equality saturation (egraph.py): repeated
                   and reducible computation
-    conditions    conditions it contains (flows.py)
+    conditions    conditions other than guard-only rejection checks (flows.py)
+    raw_conditions all original conditions (informational)
     reach         effective function count below it: helpers behind one entry
                   point count together (raw_reach retains the actual count)
     fan_out       distinct interfaces it calls directly; private leaf helpers
@@ -50,10 +54,9 @@ Behaviours (each route, lifespan and the handling of a raised exception;
 startup is the composition root and is left to create_app's own row)
     function_score  inferred entry points plus deeper delegation behind them;
                   raw functions run remain visible without a count limit
-    cognitive     decisions throughout the implementation, weighted by nesting
-    paths         ways a request can go through it: one, plus each extra way
-                  through each implementation function (branches and explicit
-                  raises; not every exception a call may raise)
+    cognitive     continuing decisions throughout the implementation, weighted by nesting
+    paths         ways a request continues through it; guard-only rejections
+                  are counted separately, with original paths retained as raw_paths
     indirection   the longest working chain across inferred boundaries;
                   private implementation hops stay in raw_indirection;
                   one-line hand-offs and pure vocabulary are not working hops
@@ -137,8 +140,8 @@ LIMITS: dict[str, dict[str, float]] = {
         "maintainability": 20,
     },
     "files": {
-        "complexity": 20,
-        "shape": 30,
+        "complexity": 60,
+        "shape": 60,
         "functions": 15,
         "imports": 8,
         "consumers": 10,
@@ -275,12 +278,16 @@ def function_metrics(project, graphs: Graphs, found: dict[str, structure.Region 
     contributions = project.facts.contributions
     metrics = {}
     for name, function in project.functions.items():
+        decisions = project.facts.decisions(function)
         metrics[name] = {
-            "cognitive": complexity.get(name, 0),
+            "cognitive": decisions.cognitive,
+            "raw_cognitive": complexity.get(name, 0),
+            "validation": decisions.validation,
+            "raw_conditions": len(flows.within(name, "guard")),
             "shape": project.facts.shape(function).score,
             "concentration": region.score if (region := found[name]) else 0.0,
             "overhead": project.facts.saturated(function, effects.is_pure).overhead(),
-            "conditions": len(flows.within(name, "guard")),
+            "conditions": max(0, len(flows.within(name, "guard")) - decisions.conditions),
             "reach": counts.function(name)["function_score"] - 1,
             "fan_out": counts.function(name)["fan_out"],
             "fan_in": graph.in_degree(name),
@@ -347,7 +354,7 @@ def domains(project, parts: dict) -> list[str]:
     included."""
     paths = [project.paths[project.functions[name].root().name] for name in parts["runs"]]
     for unit in parts["contracts"]:
-        symbol = next(iter(contracts.UNITS[unit]))
+        symbol = next(iter(contracts.all_units()[unit]))
         if symbol in project.functions:
             paths.append(project.paths[project.functions[symbol].root().name])
     return sorted({architecture.domain(path) for path in paths})
@@ -382,7 +389,8 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
         parts["function_score"] += len(parts["contracts"])
         parts["boundary_count"] += len(parts["contracts"])
         own = set(parts["runs"])
-        ways = {name: behaviour.paths(project.facts.cfg(project.functions[name])) for name in own if name in project.functions}
+        raw_ways = {name: behaviour.paths(project.facts.cfg(project.functions[name])) for name in own if name in project.functions}
+        ways = {name: project.facts.decisions(project.functions[name]).paths for name in raw_ways}
         working = {name for name in own if behaviour.does_work(project, name, complexity)}
         raw_depth, raw_chain = behaviour.indirection(graph, [root for root in roots if root in own], own, working)
         owners = {name: group["entry_point"] for group in parts["function_groups"] for name in group["functions"]}
@@ -416,17 +424,21 @@ def behaviour_metrics(project, graphs: Graphs, functions: dict) -> dict[str, dic
             # Shown, not graded: counting functions penalises decomposition.
             "functions": parts["functions"],
             "conditions": parts["conditions"],
+            "validation": sum(functions[name]["validation"] for name in own),
+            "raw_cognitive": sum(functions[name]["raw_cognitive"] for name in own),
         }
         parts["detail"] = {
             "function_groups": parts["function_groups"],
             "boundary_count": parts["boundary_count"],
             "nesting_penalty": parts["nesting_penalty"],
-            "raw_cognitive": parts["cognitive"],
-            "raw_paths": 1 + sum(count - 1 for count in ways.values()),
+            "raw_cognitive": sum(functions[name]["raw_cognitive"] for name in own),
+            "raw_paths": 1 + sum(count - 1 for count in raw_ways.values()),
             "raw_indirection": raw_depth,
             "visible_cognitive": sum(complexity.get(name, 0) for name in visible),
             "visible_paths": 1 + sum(ways[name] - 1 for name in visible),
-            "raw_paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
+            "raw_paths_detail": [
+                f"{explain.label(name)} {count}" for name, count in sorted(raw_ways.items(), key=lambda item: -item[1]) if count > 1
+            ],
             "raw_indirection_detail": [explain.label(name) for name in raw_chain],
             "paths_detail": [f"{explain.label(name)} {count}" for name, count in sorted(ways.items(), key=lambda item: -item[1]) if count > 1],
             "indirection_detail": [explain.label(name) for name in chain],

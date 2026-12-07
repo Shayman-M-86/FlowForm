@@ -39,7 +39,7 @@ def test_tables_have_stores_and_identity_columns(model):
 
 def test_guarantees_are_established_by_entry_points(model):
     established = model.established(model.endpoints[SURVEY])
-    assert set(established) == {"authenticated", "authorized"}
+    assert set(established) == {"authenticated", "authorized", "user_authenticated"}
 
 
 @pytest.mark.parametrize("operation", ["POST /projects", "GET /projects", "GET /projects/{project_id}", "GET /projects/{project_id}/my-permissions"])

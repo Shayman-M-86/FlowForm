@@ -1376,7 +1376,7 @@ CASES = [
     Case(
         "FF-C-003",
         "app/features/surveys/hotspot_probe.py",
-        bad=many_functions(16, decisions=True, padding=240),
+        bad=many_functions(24, decisions=True, padding=240),
         clean=(
             many_functions(16, decisions=False, padding=0),
             many_functions(4, decisions=True, padding=240),
@@ -1405,7 +1405,7 @@ CASES = [
         clean=(
             many_functions(4, decisions=False, padding=0),
             # Over in many: reported once, as a hotspot (FF-C-003).
-            many_functions(16, decisions=True, padding=240),
+            many_functions(24, decisions=True, padding=240),
         ),
     ),
     Case(

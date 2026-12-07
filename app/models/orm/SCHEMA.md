@@ -189,6 +189,7 @@ survey_versions                             -- one immutable-once-published defi
   created_at          timestamptz  = now()
   updated_at          timestamptz  = now()
   unique (survey_id, id)
+  unique (survey_id, version_number)
 
 survey_links
   id                       uuid         pk  = gen_random_uuid()

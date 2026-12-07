@@ -15,6 +15,9 @@ def specimen_contracts(request, monkeypatch):
         return
     pins = json.loads((MINIMAL / "contracts.json").read_text())
     monkeypatch.setattr(contracts, "SECURITY_CONTRACTS", pins)
+    # The specimens have no failure translation; a test that adds one pins it.
+    monkeypatch.setattr(contracts, "TRANSLATION_CONTRACTS", {})
+    monkeypatch.setattr(contracts, "TRANSLATION_UNITS", {})
 
 
 @pytest.fixture(autouse=True)
