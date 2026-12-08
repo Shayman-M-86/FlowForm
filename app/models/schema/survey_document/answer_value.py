@@ -6,11 +6,11 @@ from pydantic import Field, StrictBool
 
 from app.models.schema.survey_document.base import DataModel
 from app.models.schema.survey_document.types import (
+    COLLECTION_MAX,
     AnswerInteger,
     AnswerNumber,
     CalendarDate,
     ChoiceOptionUuid,
-    LimitedList,
     LongString,
     MatchingMatchUuid,
     MatchingPromptUuid,
@@ -27,10 +27,12 @@ class MatchingPair(DataModel):
 class MatchingValue(DataModel):
     """Documented matching answer structure."""
 
-    pairs: LimitedList[MatchingPair]
+    # Litestar's OpenAPI generator needs collection aliases expanded at this
+    # transport boundary; PEP 695 generic aliases are not resolved there.
+    pairs: Annotated[list[MatchingPair], Field(max_length=COLLECTION_MAX)]
 
 
-ChoiceValues = LimitedList[ChoiceOptionUuid]
+ChoiceValues = Annotated[list[ChoiceOptionUuid], Field(max_length=COLLECTION_MAX)]
 # No arbitrary dictionaries, recursive JSON, or null answered values.
 AnswerValue = Annotated[
     LongString | AnswerInteger | AnswerNumber | StrictBool | CalendarDate | ChoiceValues | MatchingValue,

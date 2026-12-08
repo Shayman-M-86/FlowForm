@@ -1,4 +1,12 @@
-from app.core.errors import ApplicationError
+from app.core.errors import ApplicationError, RejectedError
+
+
+class UnsupportedDefinitionError(RejectedError):
+    detail = "The survey cannot be submitted under the supported validation profile."
+
+
+class InvalidProtectedMaterialError(ApplicationError):
+    detail = "Protected submission material could not be recovered."
 
 
 class UnknownProtocolVersionError(ApplicationError):

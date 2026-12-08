@@ -12,8 +12,8 @@ X25519 private scalar (32, RFC 7748).
 Public key, 1,216 bytes: ML-KEM-768 encapsulation key (1,184) followed by the
 X25519 public key (32), the same component order as X-Wing.
 
-Both survey and session keys use this representation. It is part of draft
-profile 1 and is not durable until that profile is marked final.
+Both survey and session keys use this representation. It is frozen as part
+of profile 1 (docs/architecture/submission-profile-v1.md).
 """
 
 from dataclasses import dataclass
@@ -60,20 +60,20 @@ class HybridPrivateKey:
         except ValueError as error:
             raise MalformedKeyMaterialError("hybrid private key component rejected") from error
 
-    def private_bytes(self) -> bytes:  # flowcheck: ignore[FF-R8-001] scaffold; issuance and recovery code will call it
+    def private_bytes(self) -> bytes:
         """The 96-byte FlowForm representation. Secret: protect it before it leaves memory."""
         return self.mlkem_key.private_bytes_raw() + self.x25519_key.private_bytes_raw()
 
-    def public_bytes(self) -> bytes:  # flowcheck: ignore[FF-R8-001] scaffold; issuance and recovery code will call it
+    def public_bytes(self) -> bytes:
         """The 1,216-byte public key, derived from the components."""
         return self.mlkem_key.public_key().public_bytes_raw() + self.x25519_key.public_key().public_bytes_raw()
 
-    def hpke_private_key(self) -> hpke.MLKEM768X25519PrivateKey:  # flowcheck: ignore[FF-R8-001] scaffold; issuance and recovery code will call it
+    def hpke_private_key(self) -> hpke.MLKEM768X25519PrivateKey:
         """The combined key the HPKE suite decrypts with."""
         return hpke.MLKEM768X25519PrivateKey(self.mlkem_key, self.x25519_key)
 
 
-def load_public_key(data: bytes) -> hpke.MLKEM768X25519PublicKey:  # flowcheck: ignore[FF-R8-001] scaffold; issuance and recovery code will call it
+def load_public_key(data: bytes) -> hpke.MLKEM768X25519PublicKey:
     """Rebuild the combined HPKE public key from its 1,216-byte representation.
 
     The library rejects a malformed ML-KEM encoding here; a low-order X25519

@@ -11,7 +11,9 @@ from uuid import UUID
 
 import pytest
 
-from app.features.respondent_links import errors, repository, service
+from app.capabilities.respondents import repository
+from app.capabilities.respondents.service import COOKIE_NAME
+from app.features.respondent_links import errors, service
 from app.features.respondent_links.schemas import LinkRead, PublishedVersionRead, ResolvedLink, SurveyRead
 from app.models.schema.types import SubjectId, UserId
 from app.repositories import users
@@ -117,11 +119,11 @@ def test_verification_requires_a_person(feature_client, http_calls, authorizatio
 
 
 def test_verification_sets_a_secure_scoped_cookie(feature_client, http_calls):
-    response = feature_client.post(VERIFY, json={"token": TOKEN}, headers={**HEADERS, "Cookie": f"{service.COOKIE_NAME}=existing"})
+    response = feature_client.post(VERIFY, json={"token": TOKEN}, headers={**HEADERS, "Cookie": f"{COOKIE_NAME}=existing"})
     assert response.status_code == 200
     assert http_calls == [("verify", USER, TOKEN, "existing")]
     cookie = response.headers["set-cookie"]
-    for attribute in (f"{service.COOKIE_NAME}=new-recognition", "HttpOnly", "Secure", "SameSite=lax", "Path=/respondent", "Max-Age=31536000"):
+    for attribute in (f"{COOKIE_NAME}=new-recognition", "HttpOnly", "Secure", "SameSite=lax", "Path=/respondent", "Max-Age=31536000"):
         assert attribute in cookie
     assert "recognition" not in response.json()
 
@@ -176,7 +178,7 @@ def stored(monkeypatch, data):
     async def get_resolution(session, token):
         return state["row"]
 
-    async def lock_link(session, token):
+    async def get_link(session, token):
         return state["row"].SurveyLink if state["row"] is not None else None
 
     async def get_assigned_subjects(session, project_id, subject_id):
@@ -194,6 +196,9 @@ def stored(monkeypatch, data):
         state["writes"].append(("attach", user_id, subject_id))
         state["subject"].user_id = user_id
 
+    async def release_account(session, subject_id):
+        state["writes"].append(("release", subject_id))
+
     async def merge_subject(session, project_id, source_id, target_id):
         state["writes"].append(("merge", source_id, target_id))
 
@@ -208,10 +213,11 @@ def stored(monkeypatch, data):
 
     for fn in (
         get_resolution,
-        lock_link,
+        get_link,
         get_assigned_subjects,
         get_user_subject,
         attach_account,
+        release_account,
         merge_subject,
         get_recognition,
         revoke_recognition,
@@ -325,11 +331,11 @@ def test_wrong_account_cannot_bind_an_assigned_subject(assigned, transaction, fi
     assert assigned["writes"] == [] and transaction.outcome == "rolled back"
 
 
-def test_an_existing_account_subject_is_merged_before_binding(assigned, transaction):
+def test_an_existing_account_subject_releases_its_account_and_merges_before_binding(assigned, transaction):
     previous_id = SubjectId(UUID(int=30))
     assigned["previous"] = SimpleNamespace(id=previous_id)
     run(service.verify_link(transaction, USER, TOKEN, None))  # type: ignore[arg-type]
-    assert assigned["writes"][:2] == [("merge", previous_id, SUBJECT), ("attach", USER, SUBJECT)]
+    assert assigned["writes"][:3] == [("release", previous_id), ("merge", previous_id, SUBJECT), ("attach", USER, SUBJECT)]
 
 
 def test_already_bound_accounts_do_not_need_the_old_contact_email(assigned, transaction):

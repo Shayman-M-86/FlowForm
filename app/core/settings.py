@@ -69,6 +69,18 @@ class Settings(BaseSettings):
     site_url: HttpUrl
     email_from_address: str | None = Field(default=None, min_length=3)
     aws_region: str = "ap-southeast-2"
+    # Submission authority is separate from Auth0 and permission tokens. Unset
+    # private key disables issuance; public keys alone enable a save-only role.
+    submission_signing_private_key: SecretStr | None = None
+    submission_signing_key_id: str = Field(default="primary", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    submission_verification_keys: dict[str, str] = {}
+    submission_issuer: str = "flowform:submissions"
+    submission_audience: str = "flowform:submission-snapshots"
+    submission_lifetime_seconds: int = Field(default=604_800, ge=60, le=604_800)
+    submission_environment: str = Field(default="development", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    submission_store_namespace: str = Field(default="response", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    submission_encryption_kms_key: str | None = Field(default=None, min_length=1)
+    submission_linkage_kms_key: str | None = Field(default=None, min_length=1)
     # The standard OpenTelemetry switch, unprefixed. Other OTEL_* variables are
     # read by the OpenTelemetry SDK itself.
     otel_sdk_disabled: bool = Field(
@@ -80,4 +92,10 @@ class Settings(BaseSettings):
     def management_credentials_paired(self) -> Settings:
         if (self.auth0_management_client_id is None) != (self.auth0_management_client_secret is None):
             raise ValueError("Set both FLOWFORM_AUTH0_MANAGEMENT_CLIENT_ID and FLOWFORM_AUTH0_MANAGEMENT_CLIENT_SECRET, or neither")
+        return self
+
+    @model_validator(mode="after")
+    def submission_kms_keys_paired(self) -> Settings:
+        if (self.submission_encryption_kms_key is None) != (self.submission_linkage_kms_key is None):
+            raise ValueError("Set both submission KMS keys or neither")
         return self

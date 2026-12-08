@@ -1,41 +1,16 @@
-"""Crypto protocol profiles named by every ``protocol_version`` column.
+"""Immutable stored encryption profiles.
 
-DRAFT, NOT FINALIZED. Profile 1 was redrafted on 3 December 2026 for the hybrid
-post-quantum design (04-encryption-protocol.md). The earlier classical X25519 /
-HMAC-addressing draft never produced durable data and no longer exists.
+Profile 1 is frozen by docs/architecture/submission-profile-v1.md and
+ tests/fixtures/submission_profile_v1.json (8 December 2026). Earlier draft
+profile 1 did not produce durable application data. Changes to ciphertext,
+contexts, validation or key representation require a new profile number.
 
-Agreed so far:
-
-- Both asymmetric layers (snapshots to PK_session, SK_session to PK_survey) use
-  hybrid HPKE in single-shot base mode: ML-KEM-768 + X25519 (X-Wing) /
-  HKDF-SHA256 / AES-256-GCM, through the ``cryptography`` HPKE API. ``enc`` is
-  1,120 bytes, the AEAD tag 16, and a public key 1,216 (1,184 + 32).
-- Snapshots and SK_session are stored as ``enc || ciphertext``; the response
-  locator as ``nonce (12) || ciphertext (32 + 16)`` under K_link. The whole
-  context goes in HPKE ``info`` with empty AAD. Plaintext and context are
-  deterministic CBOR, with no compression or padding.
-- Key representation 1 (keys.py): FlowForm-specific, not standard X-Wing.
-  Private keys are the ML-KEM-768 seed (64) followed by the X25519 scalar (32),
-  96 bytes; public keys are 1,216 bytes. A protected SK_session is 1,232 bytes.
-- Snapshot context, in order: purpose ``flowform:submission-snapshot``,
-  protocol version, store namespace, response locator, revision.
-
-Still open (design-decisions.md, "Decisions still needed"): the exact hybrid
-draft revision and codepoints, key-protection context bytes, the namespace
-representation, CBOR value semantics, the answer vocabulary, size limits and
-test vectors. Until those are decided and a profile is marked final here:
-
-- profile 1 may still change, so nothing encrypted under it is durable;
-- the integer format numbers below are placeholders, not specifications.
-
-Once a profile is final it is immutable. Any change, however small, needs a new
-version, and every version that stored data uses stays here and stays readable.
-
-One numbering covers every table. A survey key row uses the profile's survey key
-wrapping; a session row uses its key representation and its session-key and
-locator protection; a response row uses its snapshot format. A response row's
-version always equals its session's, because the session JWT carries it to the
-save endpoint and recovery rejects a mismatch.
+The hybrid construction uses cryptography 50.0.2's MLKEM768_X25519 /
+HKDF_SHA256 / AES_256_GCM single-shot API at both asymmetric layers.
+Survey KMS protection, locator AEAD, snapshot CBOR, key representation and
+validation contracts are all part of that profile. Keep old decoders and
+fixtures when adding a new profile; protocol_version never negotiates
+arbitrary algorithms from a request.
 """
 
 from dataclasses import dataclass
@@ -69,8 +44,7 @@ XWING_HKDF_SHA256_AES_256_GCM: Final = HpkeSuite(
 class ProtocolProfile:
     """Everything needed to produce or read data stored under one protocol_version.
 
-    Each format field names a versioned byte layout owned by the doc section in
-    its comment. Those layouts are not yet frozen (see the module docstring).
+    Each format field names an immutable byte layout documented in the profile.
     """
 
     version: ProtocolVersion
@@ -96,7 +70,7 @@ class ProtocolProfile:
     survey_key_wrapping: int
 
 
-# DRAFT: placeholder format numbers; see the module docstring before relying on it.
+# Frozen format numbers; see submission-profile-v1.md.
 PROFILE_1: Final = ProtocolProfile(
     version=ProtocolVersion(1),
     hpke_suite=XWING_HKDF_SHA256_AES_256_GCM,
@@ -114,7 +88,7 @@ PROFILES: Final = MappingProxyType({PROFILE_1.version: PROFILE_1})
 CURRENT_PROFILE: Final = PROFILE_1
 
 
-def get_profile(version: ProtocolVersion) -> ProtocolProfile:  # flowcheck: ignore[FF-R8-001] scaffold; no encryption code calls it yet
+def get_profile(version: ProtocolVersion) -> ProtocolProfile:
     """Return the profile for a stored or signed version; unknown versions are refused."""
     try:
         return PROFILES[version]

@@ -49,7 +49,14 @@ def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig
         engine_dependency_key="response_engine",
         session_dependency_key="response_session",
         metadata=ResponseBase.metadata,
-        engine_config=EngineConfig(hide_parameters=True, pool_pre_ping=True),
+        # Bound in-flight writes before retention cleanup's drain interval.
+        engine_config=EngineConfig(
+            hide_parameters=True,
+            pool_pre_ping=True,
+            connect_args={"server_settings": {"statement_timeout": "30000", "lock_timeout": "10000"}}
+            if settings.response_database_url.get_secret_value().scheme == "postgresql+asyncpg"
+            else {},
+        ),
         session_config=AsyncSessionConfig(expire_on_commit=False),
         set_default_exception_handler=False,
     )

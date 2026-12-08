@@ -35,18 +35,25 @@ from app.api.middleware.authentication import Auth0AuthenticationMiddleware
 from app.api.routers import routers
 from app.capabilities.email.api import email_lifespan
 from app.capabilities.email.service import EmailService
+from app.capabilities.encryption.recovery import ResponseRecovery
+from app.capabilities.encryption.survey_keys import SurveyKeys
+from app.capabilities.encryption.tokens import MAX_CREDENTIAL_LIFETIME, SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.capabilities.fake_encryption.encryption import FakeEncryption
-from app.core.factory_functions import cors_config, http_lifespan, logging_config, openapi_config, provide_services
+from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.config import database_configs
 from app.features.account.service import AccountService
 from app.features.account_invitations.service import AccountInvitationService
 from app.features.fake_encryption.service import FakeEncryptionService
 from app.features.project_invitations.service import InvitationService
+from app.features.submission_results.service import ResultService
+from app.features.submission_sessions.service import SessionService
+from app.features.submission_snapshots.service import SnapshotService
 from app.features.survey_links.service import SurveyLinkService
 from app.integrations.auth0.management import create_auth0_management
 from app.integrations.fake_kms import FakeKMSClient
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
+from app.integrations.kms import KMS
 from app.integrations.observability import configure_observability
 
 
@@ -62,6 +69,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
     fake_kms = FakeKMSClient(key_id="fake-key-1")  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
+    kms = KMS(settings.aws_region, settings.submission_encryption_kms_key is not None)
 
     # ── 3. Guards ───────────────────────────────────────────────────────────────
     # Shared instances the route guards delegate to through app state.
@@ -72,6 +80,22 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # Reusable application functionality. Uses: settings, integrations.
     fake_encryption = FakeEncryption(fake_kms)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     email = EmailService(settings.email_from_address, settings.aws_region)  # SES opens in email_lifespan
+    submission_issuer = SubmissionIssuer(
+        settings.submission_signing_private_key.get_secret_value() if settings.submission_signing_private_key else None,
+        settings.submission_signing_key_id,
+        settings.submission_issuer,
+        settings.submission_audience,
+        settings.submission_lifetime_seconds,
+    )
+    submission_verifier = SubmissionVerifier(
+        verification_keys(settings.submission_verification_keys, submission_issuer),
+        settings.submission_issuer,
+        settings.submission_audience,
+        MAX_CREDENTIAL_LIFETIME,
+        frozenset({settings.submission_store_namespace}),
+    )
+    survey_keys = SurveyKeys(kms, settings.submission_environment, settings.submission_encryption_kms_key, settings.submission_linkage_kms_key)
+    response_recovery = ResponseRecovery(survey_keys, settings.submission_store_namespace)
 
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
@@ -80,6 +104,9 @@ def create_app(settings: Settings | None = None) -> Litestar:
     survey_link_service = SurveyLinkService(email, str(settings.site_url))
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
+    submission_session_service = SessionService(survey_keys, submission_issuer, response_recovery)
+    snapshot_service = SnapshotService(submission_verifier)
+    submission_result_service = ResultService(response_recovery)
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
@@ -95,6 +122,9 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 survey_link_service,
                 account_service,
                 account_invitation_service,
+                submission_session_service,
+                snapshot_service,
+                submission_result_service,
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
@@ -103,6 +133,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             partial(http_lifespan, http=http),
             partial(key_cache_lifespan, settings=settings),
             partial(email_lifespan, email=email),
+            partial(kms_lifespan, kms=kms),
             *telemetry_lifespans,
         ],
         logging_config=logging_config(settings),

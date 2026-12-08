@@ -29,6 +29,7 @@ dependencies = [
     "aiobotocore>=2.25",
     "jinja2>=3.1,<4",
     "auth0-python>=5,<6",
+    "cbor2>=6.3.0",
 ]
 
 [dependency-groups]
@@ -37,7 +38,7 @@ dev = [
     "pyrefly>=1.5,<2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
-    "types-aiobotocore[sesv2]>=3.10.0",
+    "types-aiobotocore[kms,sesv2]>=3.10.0",
     "types-networkx>=3.4",
     "vulture>=2.16,<3",
 ]
@@ -152,6 +153,7 @@ files = { cross_domain = 8 }
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
+    "submission_latency: opt-in real HTTP and Docker PostgreSQL latency measurements",
     "live_source: verifies a selected slice of the current application source",
     "inferred_types: integration with real Pyrefly inferred types and process lifecycle",
 ]

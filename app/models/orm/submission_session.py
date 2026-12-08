@@ -71,6 +71,10 @@ class SubmissionSession(CoreBase, kw_only=True):
     # The logical response-store namespace signed into the session JWT and
     # resolved through local routing; never a DSN in the token.
     response_store_id: Mapped[ResponseStoreId] = mapped_column(BigInteger, nullable=False)
+    # Historical destination, independent of later edits to response-store configuration.
+    store_namespace: Mapped[str] = mapped_column(Text, nullable=False)
+    # Completion authority only: cannot read or resume answers, and is not a save credential.
+    completion_token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     link_id: Mapped[SurveyLinkId | None] = mapped_column(Uuid, nullable=True, default=None)
     project_subject_id: Mapped[SubjectId | None] = mapped_column(Uuid, nullable=True, default=None)
     session_status: Mapped[SubmissionSessionStatus] = mapped_column(
@@ -81,6 +85,8 @@ class SubmissionSession(CoreBase, kw_only=True):
     )
     started_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
     completed_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # Observed at completion, not a promise that subsequent authorized saves are blocked.
+    completion_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True, default=None)
     # Upper bound on write authority: no submission JWT for the session expires
     # later than this, so cleanup can select by it (10-execution-lifecycle.md).
     expires_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -142,6 +148,17 @@ class SubmissionSession(CoreBase, kw_only=True):
             name="fk_submission_sessions_project_subject_same_project",
         ),
         CheckConstraint("protocol_version > 0", name="ck_submission_sessions_protocol_version_valid"),
+        CheckConstraint("store_namespace ~ '^[a-zA-Z0-9_-]{1,64}$'", name="ck_submission_sessions_namespace_valid"),
+        CheckConstraint("completion_token_hash ~ '^[a-f0-9]{64}$'", name="ck_submission_sessions_completion_hash_valid"),
+        CheckConstraint("session_status IN ('in_progress', 'completed', 'abandoned')", name="ck_submission_sessions_status_valid"),
+        CheckConstraint("expires_at > started_at", name="ck_submission_sessions_expiry_valid"),
+        CheckConstraint("completion_revision IS NULL OR completion_revision > 0", name="ck_submission_sessions_completion_revision_valid"),
+        CheckConstraint(
+            "(session_status = 'completed' AND completed_at IS NOT NULL AND completion_revision IS NOT NULL) OR "
+            "(session_status <> 'completed' AND completed_at IS NULL AND completion_revision IS NULL)",
+            name="ck_submission_sessions_completion_valid",
+        ),
+        CheckConstraint("completed_at IS NULL OR completed_at >= started_at", name="ck_submission_sessions_completion_time_valid"),
         CheckConstraint("octet_length(session_public_key) > 0", name="ck_submission_sessions_session_public_key_len"),
         CheckConstraint("octet_length(protected_private_key) > 0", name="ck_submission_sessions_protected_private_key_len"),
         CheckConstraint("octet_length(protected_response_locator) > 0", name="ck_submission_sessions_protected_response_locator_len"),

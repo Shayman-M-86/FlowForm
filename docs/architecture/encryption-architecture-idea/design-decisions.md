@@ -2,8 +2,13 @@
 
 [Overview](README.md)
 
-**Status: revised architecture agreed 3 December 2026; documentation only.
-ORM mappings, SQL schema and protocol code await a separate update.**
+**Status: implementation decisions frozen 8 December 2026.**
+
+See the [endpoint contract](../submission-endpoints.md) and
+[profile 1](../submission-profile-v1.md) for the implemented choices, wire formats,
+limits and remaining deployment checks. The tables below preserve the design
+rationale; earlier "not implemented"/"still needed" notes are historical.
+
 
 ## Current design decisions
 
@@ -72,7 +77,7 @@ Authorised result recovery remains separate from participant write authority.
 ## Implementation gap
 
 The existing [ORM schema](../../../app/models/orm/SCHEMA.md),
-[encrypted answer mapping](../../../app/models/orm/encrypted_answer.py),
+[encrypted answer mapping](../../../app/models/orm/encrypted_response.py),
 [session mapping](../../../app/models/orm/submission_session.py),
 [survey key mapping](../../../app/models/orm/survey_key.py) and
 [protocol scaffold](../../../app/capabilities/encryption/protocol.py) have

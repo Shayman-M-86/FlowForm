@@ -10,11 +10,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     LargeBinary,
     PrimaryKeyConstraint,
     SmallInteger,
     Text,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +64,9 @@ class SurveyKeyVersion(CoreBase, kw_only=True):
 
     __table_args__ = (
         PrimaryKeyConstraint("survey_id", "version", name="pk_survey_key_versions"),
+        # One active version per survey. Sessions that start at the same time on a
+        # survey without keys all try to insert one; the first wins and the rest read it.
+        Index("uq_survey_key_versions_active", "survey_id", unique=True, postgresql_where=text("retired_at IS NULL")),
         CheckConstraint("version > 0", name="ck_survey_key_versions_version_valid"),
         CheckConstraint("protocol_version > 0", name="ck_survey_key_versions_protocol_version_valid"),
         CheckConstraint("octet_length(public_key) > 0", name="ck_survey_key_versions_public_key_len"),

@@ -73,6 +73,7 @@ PathSurveyRoleId = Annotated[SurveyRoleId, PathParameter(gt=0, schema_extra=POSI
 PathVersionNumber = Annotated[int, PathParameter(ge=1, schema_extra={"minimum": 1})]
 PathSurveyLinkId = Annotated[SurveyLinkId, PathParameter()]
 PathSubjectId = Annotated[SubjectId, PathParameter()]
+PathSubmissionSessionId = Annotated[SubmissionSessionId, PathParameter()]
 # The emailed invitation token: secrets.token_urlsafe(32), 43 URL-safe characters.
 PathInvitationToken = Annotated[str, PathParameter(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 # A positive id with no entity of its own: reviewed security code (contracts.py) uses it until re-reviewed.

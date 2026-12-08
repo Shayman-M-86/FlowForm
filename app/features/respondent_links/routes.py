@@ -5,6 +5,7 @@ from litestar.datastructures import CacheControlHeader, State
 from litestar.params import JSONBody
 
 from app.api.guards import require_optional_user, require_user
+from app.capabilities.respondents.service import COOKIE_MAX_AGE, COOKIE_NAME
 from app.database.sessions import DbSession
 from app.features.respondent_links import service
 from app.features.respondent_links.schemas import LinkRead, ResolvedLink, ResolveLinkRequest
@@ -19,12 +20,10 @@ async def resolve_link(data: JSONBody[ResolveLinkRequest], request: Request[User
 
 @post("/verification/link", status_code=200, guards=[require_user], cache_control=CacheControlHeader(no_store=True))
 async def verify_link(data: JSONBody[ResolveLinkRequest], request: Request[UserId, dict, State], core_session: DbSession) -> Response[LinkRead]:
-    link, raw_token = await service.verify_link(core_session, request.user, data.token, request.cookies.get(service.COOKIE_NAME))
+    link, raw_token = await service.verify_link(core_session, request.user, data.token, request.cookies.get(COOKIE_NAME))
     response = Response(link)
     if raw_token is not None:
-        response.set_cookie(
-            service.COOKIE_NAME, raw_token, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=service.COOKIE_MAX_AGE
-        )
+        response.set_cookie(COOKIE_NAME, raw_token, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=COOKIE_MAX_AGE)
     return response
 
 

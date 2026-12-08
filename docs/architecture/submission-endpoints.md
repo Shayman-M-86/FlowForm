@@ -1,0 +1,184 @@
+# Submission sessions, snapshots and results
+
+Implemented 8 December 2026. This is the concrete API contract for the design
+in `encryption-architecture-idea/`. Database changes and AWS configuration must
+be applied separately; no database or AWS resources are provisioned at API startup.
+
+## Implementation plan and outcome
+
+The session migration and the subsequent answers/results work form one vertical
+slice. The implementation follows these steps:
+
+1. Define shared snapshot values and authenticated answer definitions. Reuse the
+   authored survey specifications, but never accept a participant's specification
+   as authority. Compile field definitions from the retained published document.
+2. Implement profile 1 key/locator protection, snapshot encryption and recovery.
+   Use the existing hybrid key representation and the library's single-shot HPKE.
+3. Issue an independent asymmetric write JWT. Start a session and consume its
+   assigned link in one core transaction. Provision survey keys lazily while the
+   survey is locked, including for surveys published before this migration.
+4. Implement complete-snapshot saves with one conditional PostgreSQL upsert.
+   Keep Auth0, permissions, core access and KMS off this execution path.
+5. Implement completion as an idempotent lifecycle acknowledgement of an observed
+   revision, with an independent opaque completion credential.
+6. Add paginated staff session listings and separately permissioned plaintext
+   retrieval. Recover one locator and one snapshot; never expose recovery material.
+7. Add a retention worker which settles write authority before deleting responses,
+   then removes core sessions. Preserve the session as its retry record on failure.
+
+These steps are implemented. Verification includes signed credentials, actual
+hybrid encryption/decryption, negative contexts and service/HTTP tests with fake
+persistence. PostgreSQL concurrency and live KMS checks remain deployment checks;
+they have not been run against a database or AWS account.
+
+## HTTP contract
+
+All endpoints return `Cache-Control: no-store`.
+
+| Endpoint | Authority | Result |
+| --- | --- | --- |
+| `POST /respondent/submission-sessions` | Public slug or link; optional Auth0 user | 201, attempt credentials and pinned version |
+| `PUT /respondent/submission-sessions/current/snapshot` | Submission JWT in JSON body | 200, accepted revision; 409 if equal/older |
+| `POST /respondent/submission-sessions/current/complete` | Opaque completion credential in JSON body | 200, observed completion revision/time |
+| `GET /projects/{project_id}/surveys/{survey_id}/submissions` | Current `submission:view`, scoped to survey | Paginated session metadata |
+| `GET /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response` | Current `submission:view`, scoped to survey | Session metadata, current revision and decrypted snapshot |
+
+Result routes ignore cached permission grants (`fresh=true`). The write JWT and
+completion credential cannot retrieve answers. A missing response row returns
+`snapshot: null, revision: null`; it is distinct from an empty saved snapshot.
+
+Start accepts either:
+
+```json
+{"access": {"type": "public_slug", "public_slug": "study"}}
+```
+
+```json
+{"access": {"type": "link_token", "token": "the-link-token"}}
+```
+
+The response includes `status`, `started_at`, `expires_at`, `survey_version_id`, `survey_content`,
+`subject_code`, `submission_token` and `completion_token`. The recognition cookie
+is Secure, HttpOnly and SameSite=Lax, scoped to `/respondent`; its database form
+is a SHA-256 hash. Recognition associates a project subject, not an old attempt.
+Render the document returned by start: it is the pinned version even if publishing
+changed after a prior link resolve. Configured CORS origins allow credentials;
+cross-origin clients must opt into sending cookies to retain browser recognition.
+
+Every start generates new independent material. No participant resume endpoint,
+session cookie, credential refresh or answer restoration is provided. A consumed
+single-use link cannot be retried after a lost start acknowledgement: issue a new
+invitation. Nothing replaces the original recovery material.
+
+Snapshot example:
+
+```json
+{
+  "submission_token": "the-write-jwt",
+  "revision": "12",
+  "answers": [
+    {"field_uuid": "00000000-0000-0000-0000-000000000015", "state": "answered", "answer_value": 5},
+    {"field_uuid": "00000000-0000-0000-0000-000000000016", "state": "cleared"}
+  ]
+}
+```
+
+Omission means unanswered and removes any earlier value. `cleared` carries no
+value. Unknown/duplicate fields, unknown/duplicate options, extra members and
+values outside signed constraints are rejected. Draft snapshots can be partial.
+An answer cannot submit its own `answer_spec`.
+
+Revisions are canonical positive decimal **strings**, from 1 through
+9223372036854775807. The database stores BIGINT. Gaps are allowed; equal/lower
+revisions change nothing. A lost save acknowledgement followed by a conflict
+does not prove that the original write failed. The client retries the original
+snapshot/revision, never relabels an old retry as a newer snapshot.
+
+Completion accepts `{"completion_token": "...", "revision": "12"}`. It checks
+that the current response has that revision and records the observation. Repeating
+the same completion returns the same result; a different completion revision
+conflicts. It does not validate requiredness, freeze answers, or revoke an
+unexpired write JWT. A concurrent/later higher revision may replace the response.
+Result reads always return the latest stored snapshot, not an immutable final
+snapshot. Session metadata includes `completion_revision` so staff can distinguish
+the completion observation from a later current revision. Permanent closure would require an additional save-side gate and a
+different contract. The old per-field analytics endpoint is not part of this
+snapshot protocol.
+
+## Authority and limits
+
+Write JWTs use Ed25519 (`alg=EdDSA`), `typ=flowform-submission+jwt`, a configured
+`kid`, issuer and dedicated audience, and `purpose=submission_write`. Required
+claims are `iss`, `aud`, `iat`, `nbf`, `exp`, `jti`, `purpose`, `protocol_version`,
+`session_public_key`, `response_locator`, `store_namespace`, `answer_definitions`.
+`jti` is independent random credential identity, not a core session ID.
+Binary claims use canonical unpadded base64url. Unsupported headers, keys,
+namespaces/profiles and malformed/lifetime-invalid claims are rejected locally.
+
+The issuer holds the private signing key; the snapshot service receives only
+the verifier and its public keys. The initial monolith still holds all roles
+in one process; this is logical separation, not process-compromise isolation.
+
+Initial bounds: 1,000 fields/answers, 100 options per choice field, 256 KiB JWT,
+1 MiB encoded snapshot and 2 MiB save body. Text and collection bounds also come
+from the shared survey models. Integer answers are within JavaScript's exact
+signed integer range; finite floating-point numbers use the existing number
+specification, without invented decimal-step semantics. Dates use canonical
+YYYY-MM-DD. Matching/loops/repeated instances and workflow execution are not
+supported by profile 1. Visibility does not revoke a field's signed write authority.
+
+The session TTL defaults to seven days, configurable down to 60 seconds. JWT
+clock skew is 30 seconds. The core `expires_at` records nominal credential expiry.
+Reducing the issuance TTL does not invalidate outstanding longer-lived tokens;
+verification retains the profile's seven-day maximum. Cleanup additionally waits
+for skew and a five-minute in-flight drain interval.
+Save transactions are bounded by a 30-second handler timeout and PostgreSQL
+statement timeout (10-second lock timeout).
+
+## Configuration and rollout
+
+Configure these `FLOWFORM_` settings:
+
+- `SUBMISSION_SIGNING_PRIVATE_KEY`: Ed25519 PKCS8 PEM; absent disables issuance.
+- `SUBMISSION_SIGNING_KEY_ID`: current signing key ID, default `primary`.
+- `SUBMISSION_VERIFICATION_KEYS`: JSON map of key IDs to public PEMs. The issuer's
+  public key is included automatically; a conflicting mapping fails startup.
+- `SUBMISSION_ISSUER`, `SUBMISSION_AUDIENCE`, `SUBMISSION_LIFETIME_SECONDS`.
+- `SUBMISSION_ENVIRONMENT`: a stable, distinct deployment identifier included in
+  protected-material contexts; changing it breaks existing recovery.
+- `SUBMISSION_STORE_NAMESPACE`: immutable logical destination for this deployment,
+  default `response`. The first implementation supports this deployment's configured
+  response database (`connection_reference={"bind_key":"response"}`). Other
+  destinations fail closed instead of being silently redirected.
+- `SUBMISSION_ENCRYPTION_KMS_KEY`, `SUBMISSION_LINKAGE_KMS_KEY`: both or neither.
+  SDK credentials use the provider chain. Ciphertext rows retain returned immutable
+  KMS key ARNs, so an alias change does not redirect historical decryption.
+
+Retain old verification keys until all their credentials and skew expire. A
+save-only deployment needs public keys and response write credentials, not the
+issuer private key or KMS. The current app also hosts other roles; actual process
+separation requires a dedicated deployment composition and IAM/database roles.
+
+Apply the additive core schema change in `submission-session-schema.sql` only
+after reviewing the destination schema. It refuses pre-existing sessions because
+new completion credentials cannot be fabricated or backfilled from old hashes.
+For new databases, generate the independent core/response Alembic baselines from
+the current ORM using the existing repository workflow. No migration or resource
+creation runs at startup. The response table retains its current four-column shape.
+
+Run retention deliberately, for example:
+
+```bash
+uv run python -m app.core.submission_cleanup --retention-days 30 --batch-size 25
+```
+
+Each batch locks eligible sessions, recovers locators, commits response deletion,
+then deletes core sessions. A crash before core commit leaves sufficient protected
+state to repeat deletion safely. Completed and unfinished attempts share the
+explicitly chosen retention interval after credential expiry. Backups, WAL and
+exports have separate retention; deleting one live row does not erase those copies.
+
+Before production rollout, apply schema changes, configure signing/KMS/routing,
+run PostgreSQL concurrent-revision and link-consumption checks, verify AWS KMS
+context round trips, and exercise recovery with deployment secrets. These are
+operational verification steps, not missing participant endpoints.

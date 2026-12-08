@@ -2,9 +2,10 @@
 
 [Overview](README.md) · [Previous: key hierarchy](03-key-hierarchy.md) · [Next: linkage](05-cryptographic-linkage.md)
 
-**Status: hybrid post-quantum direction agreed; X-Wing preferred. Exact suite,
-key encodings, context bytes, limits and conformance vectors remain draft.**
-The old classical profile in code is not the specification for this rework.
+**Status: implemented profile frozen 8 December 2026.**
+
+[Profile 1](../submission-profile-v1.md) defines the exact implemented contexts,
+representation and validation contract. It supersedes draft/open wording below.
 
 ## Hybrid profile
 

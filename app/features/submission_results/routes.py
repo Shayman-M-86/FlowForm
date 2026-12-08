@@ -1,0 +1,43 @@
+from litestar import Router, get
+from litestar.datastructures import CacheControlHeader
+from litestar.di import NamedDependency
+
+from app.api.guards import PERMISSIONS, require_permission, require_user
+from app.api.pagination import Page, PageNumber, PageSize
+from app.database.sessions import DbSession
+from app.features.submission_results.schemas import ResponseRead, SessionRead
+from app.features.submission_results.service import ResultService
+from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
+
+
+@get(cache_control=CacheControlHeader(no_store=True))
+async def list_sessions(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    core_session: DbSession,
+    submission_result_service: NamedDependency[ResultService],
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+) -> Page[SessionRead]:
+    return await submission_result_service.list(core_session, project_id, survey_id, page, page_size)
+
+
+@get("/{session_id:uuid}/response", cache_control=CacheControlHeader(no_store=True))
+async def get_response(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    session_id: PathSubmissionSessionId,
+    core_session: DbSession,
+    response_session: DbSession,
+    submission_result_service: NamedDependency[ResultService],
+) -> ResponseRead:
+    return await submission_result_service.get(core_session, response_session, project_id, survey_id, session_id)
+
+
+router = Router(
+    path="/projects/{project_id:int}/surveys/{survey_id:int}/submissions",
+    route_handlers=[list_sessions, get_response],
+    guards=[require_user, require_permission],
+    opt={"permission": PERMISSIONS.submission.view, "resource": "survey", "fresh": True},
+    tags=["Submission results"],
+)

@@ -1,0 +1,1 @@
+"""Stateless complete-snapshot ingestion."""

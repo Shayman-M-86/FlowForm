@@ -1,6 +1,13 @@
 # FlowForm encryption architecture idea
 
-**Status: revised proposal, not implemented. Updated 3 December 2026.**
+**Status: implemented API contract available as of 8 December 2026.**
+
+The concrete [endpoint contract](../submission-endpoints.md) and immutable
+[profile 1](../submission-profile-v1.md) take precedence over the exploratory
+status notes and open choices below. ORM mappings, issuance, snapshots, completion,
+result recovery and retention code now exist; live database/AWS verification and
+resource configuration remain separate deployment steps.
+
 
 Each save replaces one independently encrypted submission snapshot. The browser
 sends its complete current answer set, one signed JWT containing the survey's
@@ -108,7 +115,7 @@ not enforce that separation.
 ## Repository status
 
 These documents are the revised design contract. The existing
-[ORM schema](../../../app/models/orm/SCHEMA.md), [response mapping](../../../app/models/orm/encrypted_answer.py),
+[ORM schema](../../../app/models/orm/SCHEMA.md), [response mapping](../../../app/models/orm/encrypted_response.py),
 [session mapping](../../../app/models/orm/submission_session.py) and
 [protocol scaffold](../../../app/capabilities/encryption/protocol.py) still
 describe the earlier individual-answer design and must be updated separately.

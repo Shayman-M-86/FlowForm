@@ -103,8 +103,36 @@ produces = ["SurveyLinkId", "SurveyId", "ProjectId", "SubjectId", "SurveyVersion
 
 [operations."POST /respondent/links/verification/link"]
 requires = ["authenticated", "user_authenticated"]
-effects = ["read:survey_links", "read:projects", "read:project_subjects", "read:users", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
+effects = ["read:survey_links", "read:project_subjects", "read:users", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
 produces = ["SurveyLinkId", "SurveyId", "SubjectId"]
+
+[operations."POST /respondent/submission-sessions"]
+# Public entry or assigned-link authority, revalidated and consumed in the core transaction.
+requires = []
+effects = ["read:surveys", "read:survey_versions", "read:survey_links", "write:survey_links", "read:response_stores", "read:survey_key_versions", "write:survey_key_versions", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens", "write:submission_sessions"]
+produces = ["SurveyVersionId", "SubjectCode"]
+
+[operations."PUT /respondent/submission-sessions/current/snapshot"]
+# The dedicated JWT verifier authorizes locator, recipient, namespace and definitions.
+# Auth0 is intentionally excluded. There is no core dependency on this path.
+requires = []
+effects = ["write:encrypted_responses"]
+
+[operations."POST /respondent/submission-sessions/current/complete"]
+# A hashed, session-bound opaque credential authorizes this lifecycle marker only.
+requires = []
+effects = ["read:submission_sessions", "write:submission_sessions", "read:survey_key_versions", "read:encrypted_responses"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/submissions"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions"]
+produces = ["SubmissionSessionId", "SurveyVersionId", "SubjectId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response"]
+# fresh=true: plaintext recovery always checks current submission:view authority.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_key_versions", "read:survey_versions", "read:encrypted_responses"]
+produces = ["SubmissionSessionId", "SurveyVersionId", "SubjectId"]
 
 # TODO(fake-encryption-demo): TEMPORARY AND FAKE endpoints; delete with the demo.
 [operations."POST /fake-encryption/encrypt"]

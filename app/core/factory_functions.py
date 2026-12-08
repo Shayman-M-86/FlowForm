@@ -19,6 +19,7 @@ from litestar.openapi.plugins import ScalarRenderPlugin
 
 from app.api.services import FeatureService
 from app.core.settings import Settings
+from app.integrations.kms import KMS
 
 
 def logging_config(settings: Settings) -> LoggingConfig:
@@ -40,6 +41,7 @@ def cors_config(settings: Settings) -> CORSConfig | None:
         return None
     return CORSConfig(
         allow_origins=settings.cors_origins,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token"],
         expose_headers=["FlowForm-Permission-Token"],
@@ -81,4 +83,10 @@ async def http_lifespan(app: Litestar, *, http: httpx.AsyncClient) -> AsyncGener
     SQLAlchemy plugin, which runs its own lifespan.
     """
     async with http:
+        yield
+
+
+@asynccontextmanager
+async def kms_lifespan(app: Litestar, *, kms: KMS) -> AsyncGenerator[None]:
+    async with kms.connected():
         yield

@@ -12,6 +12,9 @@ from app.features.project_roles.routes import router as project_role_router
 from app.features.projects.routes import router as project_router
 from app.features.respondent_links.routes import router as respondent_link_router
 from app.features.subjects.routes import router as subject_router
+from app.features.submission_results.routes import router as submission_result_router
+from app.features.submission_sessions.routes import router as submission_session_router
+from app.features.submission_snapshots.routes import router as submission_snapshot_router
 from app.features.survey_links.routes import router as survey_link_router
 from app.features.survey_members.routes import router as survey_member_router
 from app.features.survey_publishing.routes import router as survey_publishing_router
@@ -38,6 +41,9 @@ routers = [
     survey_member_router,
     survey_link_router,
     respondent_link_router,
+    submission_session_router,
+    submission_snapshot_router,
+    submission_result_router,
     user_router,
     fake_encryption_router,  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
 ]

@@ -224,6 +224,7 @@ survey_key_versions                         -- both survey keys, rotated togethe
   linkage_kms_key_arn     text
   created_at              timestamptz  = now()
   retired_at              timestamptz  null
+  unique (survey_id) where retired_at is null   -- one active version
 ```
 
 ## Respondents
@@ -238,11 +239,15 @@ project_subjects                            -- one person within a project; a pa
   user_id               uuid         null  -> users.id          on delete set null
   enrolled_at           timestamptz  null
   canonical_subject_id  uuid         null
+  is_canonical          bool         generated (canonical_subject_id is null)
+  is_alias              bool         generated (canonical_subject_id is not null)
   created_at            timestamptz  = now()
-  (project_id, canonical_subject_id) -> project_subjects.(project_id, id)  on delete restrict
+  (project_id, canonical_subject_id, is_alias) -> project_subjects.(project_id, id, is_canonical)  on delete restrict
   unique (project_id, id)
+  unique (project_id, id, is_canonical)   -- the alias key's target
   unique (project_id, subject_code)
   unique (project_id, user_id)
+  check canonical_subject_id is null or user_id is null
 
 project_subject_tokens
   id                  uuid         pk  = gen_random_uuid()
@@ -254,6 +259,18 @@ project_subject_tokens
   created_at          timestamptz  = now()
 ```
 
+Respondent writes take no locks. These rules make Postgres refuse the races
+instead:
+
+- **The alias key** lets an alias point only at a canonical subject, so aliases
+  stay one hop deep and cannot form a cycle. A merge re-points the source and
+  its aliases in one statement, and the key is checked when that statement
+  ends. A merge racing another merge of the same subjects breaks the key.
+- **The check** keeps an account off aliases. A merge racing a bind of an account
+  to its source fails, so the account is not dropped.
+- **The active-key index** lets only one start insert the first key. The others
+  insert nothing and read that key.
+
 ## Sessions
 
 ```
@@ -263,11 +280,14 @@ submission_sessions                         -- one attempt at one pinned survey 
   survey_id                    bigint
   survey_version_id            bigint
   response_store_id            bigint
+  store_namespace              text         -- immutable historical infrastructure destination
+  completion_token_hash        text         unique -- SHA-256; completion only, never answer retrieval
   link_id                      uuid         null
   project_subject_id           uuid         null
   session_status               text         = 'in_progress'
   started_at                   timestamptz  = now()
   completed_at                 timestamptz  null
+  completion_revision          bigint       null -- observed revision; completion does not revoke saves
   expires_at                   timestamptz
   key_version                  smallint
   protocol_version             smallint

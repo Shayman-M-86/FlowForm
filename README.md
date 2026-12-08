@@ -119,6 +119,14 @@ logs a warning with its cause; anything reported as a 500 logs its traceback.
 
 ## Database migrations
 
+To measure real session-start and answer-save latency against disposable Docker
+PostgreSQL, use the [submission latency test](docs/testing/submission-latency.md).
+
+Submission session/snapshot endpoints, signing and KMS configuration, response
+recovery and retention are documented in
+[the submission endpoint contract](docs/architecture/submission-endpoints.md).
+The frozen wire format is [profile 1](docs/architecture/submission-profile-v1.md).
+
 Use `CoreBase` for core tables and `ResponseBase` for response tables. Register new ORM modules in `app/models/orm/__init__.py` so Alembic autogeneration sees the mapped tables. The two databases have independent migration histories. Run migrations explicitly before starting an API version that requires them.
 
 ```sh
