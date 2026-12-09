@@ -8,7 +8,8 @@ from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.orm import Survey, SurveyVersion
-from app.models.schema.types import SurveyContent, SurveyId, SurveyVersionId, UserId
+from app.models.schema.survey_document import SurveyContent
+from app.models.schema.types import SurveyId, SurveyVersionId, UserId
 
 
 def live(survey_id: SurveyId, version_number: int):

@@ -16,12 +16,12 @@ from app.models.schema.survey_document.answer_spec import AnswerSpec
 from app.models.schema.survey_document.base import DataModel
 from app.models.schema.survey_document.conditions import FieldBehaviour
 from app.models.schema.survey_document.types import (
+    LIMITED_LIST,
     ChoiceOptionLabel,
     ChoiceOptionUuid,
     FieldPrompt,
     InputAffix,
     InputPlaceholder,
-    LimitedList,
     LongString,
     ReadableId,
     SurveyFieldUuid,
@@ -66,7 +66,7 @@ class SingleChoiceInteraction(DataModel):
 
     kind: Literal["single_choice"]
     presentation: SingleChoicePresentation | None = None
-    options: LimitedList[ChoiceOption]
+    options: Annotated[list[ChoiceOption], LIMITED_LIST]
 
 
 class MultipleChoiceInteraction(DataModel):
@@ -74,7 +74,7 @@ class MultipleChoiceInteraction(DataModel):
 
     kind: Literal["multiple_choice"]
     presentation: MultipleChoicePresentation | None = None
-    options: LimitedList[ChoiceOption]
+    options: Annotated[list[ChoiceOption], LIMITED_LIST]
 
 
 class BooleanInteraction(DataModel):

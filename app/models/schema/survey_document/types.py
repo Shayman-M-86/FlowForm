@@ -11,6 +11,7 @@ from datetime import date
 from typing import Annotated, NewType
 from uuid import UUID
 
+from annotated_types import Len, MaxLen
 from pydantic import BeforeValidator, Field, StrictBool, StrictFloat, StrictInt, StringConstraints
 
 from app.models.schema.limits import LONG_TEXT
@@ -48,10 +49,11 @@ MatchingMatchUuid = NewType("MatchingMatchUuid", UUID)
 type ReadableId = Annotated[str, trimmed(READABLE_ID_MAX)]
 type OutcomeId = ReadableId
 
-# Collections
-type LimitedList[T] = Annotated[list[T], Field(max_length=COLLECTION_MAX)]
-type SurveyBlocks[T] = Annotated[list[T], Field(max_length=SURVEY_BLOCKS_MAX)]
-type ConditionList[T] = Annotated[list[T], Field(min_length=1, max_length=COLLECTION_MAX)]
+# Collections, written Annotated[list[X], LIMITED_LIST] where used: Litestar's
+# OpenAPI generation cannot resolve a generic type alias such as List[T].
+LIMITED_LIST = MaxLen(COLLECTION_MAX)
+SURVEY_BLOCKS = MaxLen(SURVEY_BLOCKS_MAX)
+CONDITION_LIST = Len(1, COLLECTION_MAX)
 
 # Texts
 type LongString = Annotated[str, StringConstraints(max_length=LONG_STRING_MAX)]

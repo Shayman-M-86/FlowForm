@@ -6,11 +6,11 @@ Link credentials and subject contact details are never echoed in responses.
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.schema.enums import SurveyLinkAssignmentSource, SurveyLinkType, SurveyVisibility
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import (
     ProjectId,
     Slug,
     SubjectId,
-    SurveyContent,
     SurveyId,
     SurveyLinkId,
     SurveyLinkName,

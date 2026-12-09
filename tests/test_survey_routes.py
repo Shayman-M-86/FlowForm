@@ -26,7 +26,7 @@ ROUTES = [
     (
         "PUT",
         "/projects/1/surveys/5/versions/2/content",
-        {"expected_revision": 0, "content": {}},
+        {"expected_revision": 0, "content": {"title": "Study", "sections": []}},
         "survey_versions.service.save_content",
         "survey:edit",
         5,

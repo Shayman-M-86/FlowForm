@@ -9,7 +9,7 @@
 # hold for every writer belong in a database CHECK constraint as well.
 
 from ipaddress import IPv4Address, IPv6Address
-from typing import Annotated, Any, NewType
+from typing import Annotated, NewType
 from uuid import UUID
 
 # flowcheck: ignore[FF-R3-001] routes ignore Pydantic constraints on path params, so each ID type declares its PathParameter beside the Pydantic one
@@ -104,6 +104,5 @@ type ResponseStoreName = Annotated[str, str_cons(SHORT_TEXT)]
 type SurveyTitle = Annotated[str, str_cons(MEDIUM_TEXT)]
 type SurveyVersionNumber = Annotated[int, Field(ge=1)]
 type DocumentRevision = Annotated[int, Field(ge=0)]
-type SurveyContent = dict[str, Any]
 type SurveyLinkName = Annotated[str, str_cons(SHORT_TEXT)]
 type SurveyLinkToken = Annotated[str, str_cons(MEDIUM_TEXT)]

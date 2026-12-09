@@ -4,6 +4,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     DateTime,
+    Dialect,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -14,15 +15,16 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator, TypeEngine
 
 from app.models.orm.base import CoreBase, TimestampMixin
 from app.models.schema.enums import SurveyVersionStatus, SurveyVisibility
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import (
     DocumentRevision,
     ProjectId,
     ResponseStoreId,
     Slug,
-    SurveyContent,
     SurveyId,
     SurveyTitle,
     SurveyVersionId,
@@ -33,6 +35,23 @@ from app.models.schema.types import (
 
 if TYPE_CHECKING:
     from app.models.orm.user import User
+
+
+class SurveyDocument(TypeDecorator[SurveyContent]):
+    """A survey document: stored as JSON (JSONB on PostgreSQL) and read back
+    as a validated SurveyContent."""
+
+    impl = JSON
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: Dialect) -> TypeEngine:
+        return dialect.type_descriptor(JSONB() if dialect.name == "postgresql" else JSON())
+
+    def process_bind_param(self, value: SurveyContent | None, dialect: Dialect) -> dict | None:
+        return value.model_dump(mode="json") if value is not None else None
+
+    def process_result_value(self, value: dict | None, dialect: Dialect) -> SurveyContent | None:
+        return SurveyContent.model_validate(value) if value is not None else None
 
 
 class Survey(TimestampMixin, CoreBase, kw_only=True):
@@ -109,8 +128,7 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     version_number: Mapped[SurveyVersionNumber] = mapped_column(Integer, nullable=False)
     status: Mapped[SurveyVersionStatus] = mapped_column(Text, default="draft", nullable=False)
     revision: Mapped[DocumentRevision] = mapped_column(Integer, nullable=False, default=0)
-    # JSONB on PostgreSQL, JSON elsewhere.
-    content: Mapped[SurveyContent | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=None)
+    content: Mapped[SurveyContent | None] = mapped_column(SurveyDocument(), nullable=True, default=None)
     published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
         Uuid,

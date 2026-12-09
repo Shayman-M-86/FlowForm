@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator
 
 from app.models.schema.submissions import RevisionText, SubmissionModel, revision_value
-from app.models.schema.types import Slug, SurveyContent, SurveyLinkToken, SurveyVersionId, Timestamp
+from app.models.schema.survey_document import SurveyContent
+from app.models.schema.types import Slug, SurveyLinkToken, SurveyVersionId, Timestamp
 
 
 class PublicSlugAccess(SubmissionModel):

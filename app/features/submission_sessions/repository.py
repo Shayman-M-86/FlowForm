@@ -1,17 +1,91 @@
 """Core session persistence; no independent transaction ownership."""
 
-from sqlalchemy import func, select, update
+from dataclasses import dataclass
+
+from sqlalchemy import false, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.models.orm import ResponseStore, SubmissionSession, SurveyKeyVersion
+from app.capabilities.respondents.identity import Identity, identity_of
+from app.capabilities.respondents.repository import with_identity
+from app.features.submission_sessions.schemas import LinkTokenAccess, PublicSlugAccess
+from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion
 from app.models.orm.survey_link import SurveyLink
-from app.models.schema.types import ResponseStoreId, SubmissionSessionId, SurveyId, SurveyKeyVersionId, SurveyLinkId, Timestamp
+from app.models.schema.types import SubmissionSessionId, SurveyId, SurveyKeyVersionId, SurveyLinkId, Timestamp, UserId
 
 
-async def get_store(session: AsyncSession, store_id: ResponseStoreId, project_id: int) -> ResponseStore | None:
-    return await session.scalar(
-        select(ResponseStore).where(ResponseStore.id == store_id, ResponseStore.project_id == project_id, ResponseStore.is_active.is_(True))
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """What a session start reads in one statement. Everything after survey
+    is outer-joined, so missing parts reach the service's own checks."""
+
+    survey: Survey
+    # The published version.
+    version: SurveyVersion | None
+    link: SurveyLink | None
+    # The survey's default store, only while active.
+    store: ResponseStore | None
+    # The survey's one unretired key.
+    key: SurveyKeyVersion | None
+    # The link's assigned subject, followed to its canonical subject.
+    target: ProjectSubject | None
+    assigned_user_id: UserId | None
+    identity: Identity
+
+
+async def get_entry(session: AsyncSession, user_id: UserId | None, access: PublicSlugAccess | LinkTokenAccess, token_hash: str | None) -> Entry | None:
+    """Read the entry, destination, active key and identity in one statement.
+
+    Outer joins preserve missing/inactive destinations and unpublished surveys
+    for the service's existing error checks. The active-key unique index makes
+    the key join at most one row, including when older versions are retained.
+    """
+    target = aliased(ProjectSubject, name="target")
+    statement = (
+        select(
+            Survey,
+            SurveyVersion,
+            SurveyLink,
+            ResponseStore,
+            SurveyKeyVersion,
+            target,
+            func.coalesce(target.user_id, ProjectSubject.user_id).label("assigned_user_id"),
+        )
+        .select_from(Survey)
+        .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
+        .outerjoin(
+            SurveyLink,
+            (SurveyLink.survey_id == Survey.id)
+            & (SurveyLink.project_id == Survey.project_id)
+            & (SurveyLink.token == access.token if isinstance(access, LinkTokenAccess) else false()),
+        )
+        .outerjoin(ProjectSubject, (ProjectSubject.project_id == Survey.project_id) & (ProjectSubject.id == SurveyLink.assigned_subject_id))
+        .outerjoin(
+            target,
+            (target.project_id == ProjectSubject.project_id) & (target.id == func.coalesce(ProjectSubject.canonical_subject_id, ProjectSubject.id)),
+        )
+        .outerjoin(
+            ResponseStore,
+            (ResponseStore.id == Survey.default_response_store_id)
+            & (ResponseStore.project_id == Survey.project_id)
+            & ResponseStore.is_active.is_(True),
+        )
+        .outerjoin(SurveyKeyVersion, (SurveyKeyVersion.survey_id == Survey.id) & SurveyKeyVersion.retired_at.is_(None))
+        .where(SurveyLink.token == access.token if isinstance(access, LinkTokenAccess) else Survey.public_slug == access.public_slug)
+    )
+    row = (await session.execute(with_identity(statement, Survey.project_id, user_id, token_hash))).one_or_none()
+    if row is None:
+        return None
+    return Entry(
+        survey=row.Survey,
+        version=row.SurveyVersion,
+        link=row.SurveyLink,
+        store=row.ResponseStore,
+        key=row.SurveyKeyVersion,
+        target=row.target,
+        assigned_user_id=row.assigned_user_id,
+        identity=identity_of(row),
     )
 
 
@@ -41,8 +115,7 @@ async def insert_key(session: AsyncSession, key: SurveyKeyVersion) -> SurveyKeyV
     return await session.scalar(insert(SurveyKeyVersion).values(values).on_conflict_do_nothing().returning(SurveyKeyVersion))
 
 
-async def create_session(session: AsyncSession, session_id: SubmissionSessionId, record: SubmissionSession, started_at: Timestamp) -> None:
-    record.id, record.started_at = session_id, started_at
+async def create_session(session: AsyncSession, record: SubmissionSession) -> None:
     session.add(record)
     await session.flush()
 

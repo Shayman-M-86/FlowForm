@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.respondents import repository
@@ -30,9 +31,10 @@ from app.capabilities.respondents.errors import (
     SurveyNoResponseStoreError,
     SurveyNotPublishedError,
 )
+from app.capabilities.respondents.identity import Identity, Recognition
 from app.models.orm import ProjectSubject, Survey, SurveyLink, SurveyVersion
-from app.models.schema.types import ProjectId, SubjectId, UserId
-from app.repositories import users
+from app.models.schema.survey_document import SurveyContent
+from app.models.schema.types import ProjectId, SubjectId, Timestamp, UserId
 
 COOKIE_NAME = "flowform_subject_recognition"
 COOKIE_MAX_AGE = 365 * 24 * 60 * 60
@@ -41,17 +43,14 @@ COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 async def bind_account(
     session: AsyncSession,
     user_id: UserId,
-    link: SurveyLink,
+    context: Row,
 ) -> ProjectSubject:
     """Bind the assigned subject to its verified account."""
 
     # Resolve the assigned and canonical subjects.
-    subjects = await repository.get_assigned_subjects(session, link.project_id, link.assigned_subject_id)
-
-    if subjects is None:
+    link, assigned, subject = context.SurveyLink, context.assigned, context.target
+    if assigned is None or subject is None:
         raise LinkAssignmentRequiredError
-
-    assigned, subject = subjects
 
     if subject.canonical_subject_id is not None:
         raise SubjectResolutionError
@@ -68,13 +67,11 @@ async def bind_account(
         if assigned.contact_email is None:
             raise LinkEmailRequiredError
 
-        account = await users.get_identity(session, user_id)
-
-        if account is None or account.email.casefold() != assigned.contact_email.casefold():
+        if context.account_email is None or context.account_email.casefold() != assigned.contact_email.casefold():
             raise LinkEmailMismatchError
 
     # Consolidate and attach the account.
-    previous = await repository.get_user_subject(session, user_id, link.project_id)
+    previous = context.account_subject
 
     if previous is not None and previous.id != subject.id:
         await repository.release_account(session, previous.id)
@@ -85,19 +82,18 @@ async def bind_account(
     return subject
 
 
+def new_recognition() -> tuple[str, str, Timestamp]:
+    """A raw browser token for the cookie, the hash stored for it, and its expiry."""
+    token = token_urlsafe(32)
+    return token, sha256(token.encode()).hexdigest(), datetime.now(UTC) + timedelta(seconds=COOKIE_MAX_AGE)
+
+
 async def reconcile_recognition(
     session: AsyncSession,
-    user_id: UserId | None,
     subject: ProjectSubject,
-    raw_token: str | None,
+    row: Recognition | None,
 ) -> str | None:
     """Retain a matching browser token or issue a replacement."""
-
-    row = None
-
-    if raw_token is not None:
-        token_hash = sha256(raw_token.encode()).hexdigest()
-        row = await repository.get_recognition(session, subject.project_id, token_hash)
 
     if row is not None:
         # The browser already recognises the correct subject.
@@ -110,18 +106,11 @@ async def reconcile_recognition(
         if source.id != subject.id and source.user_id is None:
             await repository.merge_subject(session, subject.project_id, source.id, subject.id)
 
-        await repository.revoke_recognition(session, row.ProjectSubjectToken.token_hash)
+        await repository.revoke_recognition(session, row.token_hash)
 
     # Issue a replacement token and store only its hash.
-    new_token = token_urlsafe(32)
-    expires_at = datetime.now(UTC) + timedelta(seconds=COOKIE_MAX_AGE)
-
-    await repository.insert_recognition(
-        session,
-        subject.id,
-        sha256(new_token.encode()).hexdigest(),
-        expires_at,
-    )
+    new_token, token_hash, expires_at = new_recognition()
+    await repository.insert_recognition(session, subject.id, token_hash, expires_at)
 
     return new_token
 
@@ -145,7 +134,8 @@ def validate_link(link: SurveyLink) -> None:
 
 def validate_entry(
     survey: Survey, version: SurveyVersion | None, link: SurveyLink | None, user_id: UserId | None, assigned_user_id: UserId | None
-) -> SurveyVersion:
+) -> tuple[SurveyVersion, SurveyContent]:
+    """The published version and its content, when this entry may use them."""
     if link is not None:
         validate_link(link)
         if link.link_type == "authenticated":
@@ -163,35 +153,61 @@ def validate_entry(
         raise SurveyNotPublishedError
     if survey.default_response_store_id is None:
         raise SurveyNoResponseStoreError
-    return version
+    return version, version.content
+
+
+def browser_subject(user_id: UserId | None, recognized: Recognition | None) -> ProjectSubject | None:
+    """The subject the browser token names, unless it belongs to another account."""
+    if recognized is None:
+        return None
+
+    subject = recognized.canonical or recognized.subject
+    if subject.canonical_subject_id is not None:
+        raise SubjectResolutionError
+
+    if user_id is not None and subject.user_id not in (None, user_id):
+        return None
+
+    return subject
+
+
+async def start_subject(
+    session: AsyncSession, user_id: UserId | None, project_id: ProjectId, recognized: Recognition | None
+) -> tuple[ProjectSubject, str]:
+    """A new subject with its first browser token, replacing any token the browser had."""
+    new_token, token_hash, expires_at = new_recognition()
+    subject = await repository.create_recognized_subject(session, user_id, project_id, token_urlsafe(12), token_hash, expires_at)
+
+    if recognized is not None:
+        await repository.revoke_recognition(session, recognized.token_hash)
+
+    return subject, new_token
 
 
 async def resolve_subject(
-    session: AsyncSession, user_id: UserId | None, project_id: ProjectId, assigned_id: SubjectId | None, raw_token: str | None
+    session: AsyncSession,
+    user_id: UserId | None,
+    project_id: ProjectId,
+    assigned_id: SubjectId | None,
+    target: ProjectSubject | None,
+    identity: Identity,
 ) -> tuple[ProjectSubject, str | None]:
+    """Resolve identity from the start query; only necessary writes follow.
+
+    target is the assigned subject's canonical subject, read with the entry.
+    Without an assignment, the account's subject comes first, then the browser's."""
+    recognized = identity.recognition
+
     if assigned_id is not None:
-        pair = await repository.get_assigned_subjects(session, project_id, assigned_id)
-        if pair is None or pair[1].canonical_subject_id is not None:
+        if target is None or target.canonical_subject_id is not None:
             raise SubjectResolutionError
-        target = pair[1]
-        return target, await reconcile_recognition(session, user_id, target, raw_token)
-
-    target = await repository.get_user_subject(session, user_id, project_id) if user_id is not None else None
-    if target is not None:
-        return target, await reconcile_recognition(session, user_id, target, raw_token)
-
-    recognized = await repository.get_recognition(session, project_id, sha256(raw_token.encode()).hexdigest()) if raw_token else None
-    candidate = (recognized.canonical or recognized.subject) if recognized is not None else None
-    if candidate is not None and candidate.canonical_subject_id is not None:
-        raise SubjectResolutionError
-    if candidate is not None and user_id is not None and candidate.user_id not in (None, user_id):
-        candidate = None
-    if candidate is None:
-        target = await repository.create_subject(session, project_id, user_id, token_urlsafe(12))
+        subject = target
     else:
-        target = candidate
-        if user_id is not None and target.user_id is None:
-            await repository.attach_account(session, user_id, target.id)
-    if recognized is not None and recognized.subject.id == target.id:
-        return target, None
-    return target, await reconcile_recognition(session, user_id, target, raw_token)
+        subject = identity.account_subject or browser_subject(user_id, recognized)
+        if subject is None:
+            return await start_subject(session, user_id, project_id, recognized)
+
+        if user_id is not None and subject.user_id is None:
+            await repository.attach_account(session, user_id, subject.id)
+
+    return subject, await reconcile_recognition(session, subject, recognized)

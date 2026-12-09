@@ -5,9 +5,12 @@ Verification binds the assigned subject to an account and reconciles browser
 recognition within a single transaction.
 """
 
+from hashlib import sha256
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.respondents import repository
+from app.capabilities.respondents.identity import identity_of
 from app.capabilities.respondents.service import bind_account, reconcile_recognition, validate_entry, validate_link
 from app.features.respondent_links.errors import (
     LinkAuthRequiredError,
@@ -56,17 +59,25 @@ async def verify_link(
     """Bind an authenticated link and reconcile browser recognition."""
 
     async with session.begin():
-        link = await repository.get_link(session, token)
-
-        if link is None:
+        token_hash = sha256(recognition_token.encode()).hexdigest() if recognition_token is not None else None
+        context = await repository.get_verification(session, user_id, token, token_hash)
+        if context is None:
             raise LinkNotFoundError
+        link = context.SurveyLink
 
         validate_link(link)
 
         if link.link_type != "authenticated":
             raise LinkAuthRequiredError
 
-        subject = await bind_account(session, user_id, link)
-        raw_token = await reconcile_recognition(session, user_id, subject, recognition_token)
+        subject = await bind_account(session, user_id, context)
+        identity = identity_of(context)
+        recognized = identity.recognition
+        previous = identity.account_subject
+        if token_hash is not None and recognized is not None and previous is not None and previous.id != subject.id:
+            # Binding merged an existing account subject. Re-read recognition
+            # so reconciliation observes that write, including its new alias.
+            recognized = await repository.get_recognition(session, subject.project_id, token_hash)
+        raw_token = await reconcile_recognition(session, subject, recognized)
 
         return LinkRead.model_validate(link), raw_token

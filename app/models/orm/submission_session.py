@@ -40,6 +40,7 @@ from app.models.schema.types import (
 )
 
 if TYPE_CHECKING:
+    from app.capabilities.encryption.material import SessionMaterial
     from app.models.orm.project_subject import ProjectSubject
     from app.models.orm.response_store import ResponseStore
     from app.models.orm.survey import Survey, SurveyVersion
@@ -163,6 +164,43 @@ class SubmissionSession(CoreBase, kw_only=True):
         CheckConstraint("octet_length(protected_private_key) > 0", name="ck_submission_sessions_protected_private_key_len"),
         CheckConstraint("octet_length(protected_response_locator) > 0", name="ck_submission_sessions_protected_response_locator_len"),
     )
+
+    @classmethod
+    def create(
+        cls,
+        session_id: SubmissionSessionId,
+        *,
+        survey: Survey,
+        version: SurveyVersion,
+        store: ResponseStore,
+        key: SurveyKeyVersion,
+        material: SessionMaterial,
+        subject: ProjectSubject,
+        link: SurveyLink | None,
+        store_namespace: str,
+        completion_token_hash: str,
+        started_at: Timestamp,
+        expires_at: Timestamp,
+    ) -> SubmissionSession:
+        """A new in-progress session pinned to the version, store and key it was issued under."""
+        record = cls(
+            project_id=survey.project_id,
+            survey_id=survey.id,
+            survey_version_id=version.id,
+            response_store_id=store.id,
+            store_namespace=store_namespace,
+            completion_token_hash=completion_token_hash,
+            link_id=link.id if link else None,
+            project_subject_id=subject.id,
+            expires_at=expires_at,
+            key_version=key.version,
+            protocol_version=key.protocol_version,
+            session_public_key=material.public_key,
+            protected_private_key=material.protected_private_key,
+            protected_response_locator=material.protected_locator,
+        )
+        record.id, record.started_at = session_id, started_at
+        return record
 
     link: Mapped[SurveyLink | None] = relationship(
         "SurveyLink",

@@ -1,107 +1,142 @@
-# Submission latency integration test
+# Respondent and submission latency
 
 The opt-in test starts an isolated PostgreSQL container, creates independent core
-and response databases, seeds a published survey and links, and runs the real API
-under Uvicorn. A synchronous HTTP client calls it over loopback TCP. The ordinary
-test suite skips this test and does not start Docker.
+and response databases, seeds a published survey and participant links, and runs
+the real API under Uvicorn. A synchronous HTTP client calls it over loopback TCP.
+The ordinary test suite skips it and does not start Docker.
 
-Run from the repository root with Docker running:
+For the measured phase breakdown, pool-check experiments, GC pauses and profiling
+controls, see [the detailed timing analysis](submission-timing-analysis.md).
+Driver comparisons and pool experiments are in
+[the PostgreSQL driver/pooling research](postgres-driver-pooling-research.md).
 
 ```bash
 FLOWFORM_RUN_SUBMISSION_LATENCY=1 uv run pytest -q -s --disable-warnings tests/test_submission_latency.py
 ```
 
-This prints a latency table and writes `.artifacts/submission-latency.json`.
-The Docker container and its anonymous volumes are removed when the fixture exits.
-All databases are created inside that generated container; no existing database
-URL or application `.env` database setting is used. The fixture supports the
-Docker Desktop WSL CLI path when `docker` is absent from `PATH`.
+The test prints a latency table and writes `.artifacts/submission-latency.json`.
+Its generated Docker container and anonymous volumes are removed on exit. No
+existing database URL or application `.env` database setting is used. The fixture
+supports the Docker Desktop WSL CLI path when `docker` is absent from `PATH`.
 
-## What is measured
+## Scenarios and boundaries
 
-Defaults: surveys with **1, 30 and 100 fields**, 3 unrecorded warmup iterations per
-entry scenario, and 20 recorded starts per scenario. Every started session saves
-its full answer set and then replaces it with a changed snapshot. Saves are pooled
-across scenarios: 80 samples each for insertion and replacement per survey size.
-The fields mix text, bounded integers and multiple-choice values.
+The default survey has **50 fields**, mixing text, bounded integers and choices.
+Each scenario has three unrecorded warmups and 20 recorded requests:
 
-| Row | Meaning |
-| --- | --- |
-| `first_start_with_key_provisioning` | First request to that API instance: new core pool and lazy survey-key provisioning; one sample |
-| `first_save` | First snapshot write through that API instance's response pool; one sample |
-| `start_public_new_browser` | Public slug, new anonymous browser, survey keys already present |
-| `start_public_recognized_browser` | Public slug and an existing valid recognition cookie |
-| `start_general_link` | Reusable general link and new anonymous browser |
-| `start_assigned_link` | New single-use private assigned link for each attempt |
-| `save_insert` | First complete snapshot for a new session, after pool warmup |
-| `save_replace` | Higher-revision complete snapshot replacing the existing row |
+- Resolve general, private and authenticated links, with and without recognition.
+- Verify authenticated invitations that are either account-bound or not yet
+  bound, with and without a matching recognition token.
+- Start from a public slug, general link, private invitation or authenticated
+  invitation, with and without recognition.
+- Save each attempt's full answer set, then replace it with a newer snapshot.
 
-Request timing starts immediately before the client serializes/sends JSON and
-ends after it receives the response body. It includes HTTP, middleware, request
-validation, signing/encryption where applicable, database work and commit. JSON
-decoding by the test occurs afterward. Docker startup, database creation, schema
-creation, seeding, API startup, and result verification are outside these timings.
-The first-start row includes multiple initialization costs and is not an isolated
-measurement of key generation. The measurements are sequential latency, not a
-concurrent-load/throughput benchmark.
+Verification cases have separate invitations from the resolution/start cases.
+Recognition cases use live browser tokens for the arriving subject. Account
+consolidation, cross-project/expired/revoked tokens and subject races are covered
+by `tests/test_respondents_postgres.py`, rather than these common-path timings.
 
-The JSON file contains raw samples plus n, median, p95 (nearest rank), minimum,
-maximum, request size, per-database SQL counts/cursor timings, transaction events,
-and KMS-call counts. It records Python/package versions and the actual PostgreSQL
-version/image ID. It stores no answer bodies, JWTs, cookies, keys or database
-credentials. The artifact directory is ignored by Git.
+Timing starts before request serialization and ends after receiving the response
+body. It includes HTTP, middleware, validation, signing/encryption, database work
+and commit. Client response JSON decoding, Docker/database/schema creation,
+seeding, API startup and persistence verification are outside the measurements.
+The first start includes lazy survey-key creation after the core pool has already
+served resolution and verification. First save is the response engine's first
+SQL use; a native pool may already have physical connections open. These are
+single samples, not isolated initialization benchmarks. This measures sequential
+latency, not throughput under concurrent load.
 
-SQL counts come from SQLAlchemy cursor events; transaction counts are its
-begin/commit/rollback events. These are not packet-level network-round-trip
-counts. Driver preparation and pool health checks may add exchanges not visible
-to those cursor hooks. Their elapsed cost still contributes to request latency.
-Cursor timings include driver work around executing a statement and exclude some
-transaction/pool work; subtracting them from request time does not isolate crypto.
+Repositories, PostgreSQL transactions, JWTs and hybrid encryption are real.
+Auth0's SDK boundary is substituted, including for authenticated-user cases.
+KMS uses authenticated local AES-GCM wrapping with encryption-context checks.
+**No AWS or Auth0 network latency is included.** Browser networking and TLS are
+also outside the loopback test. Secure recognition cookies are supplied explicitly
+in request headers because the local server uses HTTP.
 
-## External-service boundaries
+The JSON includes raw samples, median, p95 (nearest rank), min/max, request and
+response sizes, per-database SQL counts/cursor timings, transaction events, KMS
+counts, package versions and the PostgreSQL version/image ID. It stores no
+answers, credentials, cookies, key material or database credentials.
 
-Repositories, PostgreSQL transactions, JWT signing/verification and hybrid
-encryption/recovery are real. Auth0's SDK boundary is substituted and the measured
-entry cases are anonymous. KMS is replaced with authenticated local AES-GCM
-wrapping, preserving encryption-context checks. **No AWS network latency is
-included in the default numbers.** TLS and a remote browser/network are also
-outside this loopback HTTP test. Recognition-cookie requests explicitly supply
-the cookie header because the production cookie is Secure and this local server
-uses HTTP.
+SQL counts come from SQLAlchemy cursor events, **not network packet captures**.
+Driver preparation, pool health checks and transaction exchanges may add network
+round trips. Their cost contributes to request latency. A data-modifying CTE is
+one statement, even though it inserts into two tables. Subtracting cursor time
+from HTTP latency does not isolate cryptography.
 
-An optional delay models a chosen amount of latency per KMS call:
+The test checks persisted invitation consumption and account binding, ensures
+verification leaves invitations unconsumed, and decrypts the final committed
+snapshot. Warm saves must execute one response upsert and commit, with no core
+SQL or KMS calls. Equal-revision retries must return 409.
 
-```bash
-FLOWFORM_RUN_SUBMISSION_LATENCY=1 \
-FLOWFORM_LATENCY_FIELDS=30 \
-FLOWFORM_LATENCY_KMS_DELAY_MS=25 \
-FLOWFORM_LATENCY_REPORT=.artifacts/submission-latency-kms25.json \
-uv run pytest -q -s --disable-warnings tests/test_submission_latency.py
-```
+## Round-trip experiments, 8 December 2026
 
-That delay is a simulation, not an AWS measurement. Initial survey provisioning
-makes two KMS encrypt calls and one decrypt call; subsequent starts make one
-decrypt call. Saves make none. The test asserts that each warmed save executes
-one conditional response upsert and commits it, with zero core SQL/KMS calls.
-An equal-revision retry must return 409. It finally reads the actual committed
-row and decrypts it, checking its full answer collection and revision. Assigned
-links are checked for persisted consumption.
+The original implementation is checkpointed at `e405174`. Three approaches were
+measured incrementally:
+
+1. Join the survey, published version, active response destination and active key
+   in the start read. This removes two sequential SELECTs from every start.
+2. Include assigned, account and browser identity in that read, then reconcile
+   from the returned data. An initial version included all joins unconditionally;
+   it added avoidable cost for new anonymous browsers. The retained version omits
+   account/token joins when those credentials are absent. Verification reuses the
+   same identity-query construction to combine its ownership/email reads.
+3. Insert a new subject and its first recognition token using a data-modifying
+   CTE. This removes another statement for new public/general participants. Both
+   inserts remain in the caller's transaction and fail together.
+
+Single-use invitation consumption remains a conditional UPDATE. Verification
+that consolidates an existing account subject and has valid browser recognition
+re-reads recognition after the merge, so reconciliation sees its own writes.
+There is no new cache, resolution JWT, API contract or schema requirement.
+
+The final comparison ran the same HTTP harness against the checkpoint in a
+separate checkout and the optimized implementation: 50 fields, **60 samples per
+scenario**, three warmups, PostgreSQL 17.10 and no simulated KMS delay.
+
+| Scenario | Core SQL before → after | Median ms before → after |
+| --- | --- | --- |
+| Start public, new browser | 6 → 3 | 8.12 → 7.64 |
+| Start public, recognized browser | 5 → 2 | 8.37 → 7.36 |
+| Start general link, new browser | 6 → 3 | 8.84 → 7.90 |
+| Start general link, recognized browser | 5 → 2 | 9.16 → 7.79 |
+| Start private invitation, new browser | 7 → 4 | 10.18 → 9.19 |
+| Start private invitation, recognized browser | 7 → 3 | 11.16 → 8.88 |
+| Start authenticated invitation, new browser | 7 → 4 | 10.23 → 9.14 |
+| Start authenticated invitation, recognized browser | 7 → 3 | 11.20 → 8.68 |
+| Verify unbound account, new browser | 6 → 3 | 7.53 → 6.51 |
+| Verify unbound account, recognized browser | 6 → 2 | 8.17 → 6.61 |
+| Verify bound account, new browser | 3 → 2 | 5.73 → 5.69 |
+| Verify bound account, recognized browser | 3 → 1 | 5.74 → 4.95 |
+
+Resolution remains one SQL statement, with final medians of 3.43–3.48 ms. Saves
+retain their independent one-statement path. Local median improvements do not
+establish a production latency guarantee: some p95 values increased with machine
+contention. SQL counts and local HTTP timings do not measure the benefit of
+removing exchanges to a remotely hosted database.
+
+Raw comparison reports are in the ignored `.artifacts/` directory:
+`submission-latency-baseline-final.json` and
+`submission-latency-optimized-final.json`. Intermediate experiment reports are
+also retained there. Reproduce with `FLOWFORM_LATENCY_SAMPLES=60` and a distinct
+`FLOWFORM_LATENCY_REPORT` for each checkout.
 
 ## Controls
 
 | Environment variable | Default |
 | --- | --- |
 | `FLOWFORM_RUN_SUBMISSION_LATENCY` | Unset; set `1` to run |
-| `FLOWFORM_LATENCY_FIELDS` | `1,30,100` |
-| `FLOWFORM_LATENCY_SAMPLES` | `20` per start scenario |
+| `FLOWFORM_LATENCY_FIELDS` | `50`; comma-separated sizes supported |
+| `FLOWFORM_LATENCY_SAMPLES` | `20` per scenario |
 | `FLOWFORM_LATENCY_WARMUP` | `3` per scenario |
 | `FLOWFORM_LATENCY_KMS_DELAY_MS` | `0` per call |
 | `FLOWFORM_LATENCY_POSTGRES_IMAGE` | `postgres:17` |
 | `FLOWFORM_LATENCY_REPORT` | `.artifacts/submission-latency.json` |
 | `FLOWFORM_DOCKER` | Auto-detected Docker executable |
 
-Docker must expose published ports on the local machine. The test uses one real
-PostgreSQL instance with two databases and its ordinary disk-backed container
-volume; it does not turn off fsync or synchronous commit. Match the image and
-machine/load when comparing runs. There are no hard latency assertions: normal
-machine contention should not become a flaky correctness failure.
+An optional KMS delay models a chosen latency per call, not an AWS measurement.
+Initial survey provisioning makes two encrypt calls and one decrypt call;
+subsequent starts make one decrypt call. Saves make none. Docker must expose
+published ports locally. PostgreSQL retains fsync and synchronous commit. Match
+the image and machine/load when comparing runs; there are no hard latency
+assertions that turn normal timing variation into correctness failures.

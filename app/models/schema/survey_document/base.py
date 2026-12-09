@@ -1,6 +1,8 @@
 """The base of every survey-document model."""
 
-from pydantic import BaseModel, ConfigDict
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from app.models.schema.limits import LONG_TEXT
 
@@ -16,3 +18,9 @@ class DataModel(BaseModel):
         extra="forbid",
         serialize_by_alias=True,
     )
+
+    @model_serializer(mode="wrap")
+    def omit_unset_optionals(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Leave out optional properties that are not set (None never carries
+        meaning in the document), so a document serializes as it was authored."""
+        return {key: value for key, value in handler(self).items() if value is not None}

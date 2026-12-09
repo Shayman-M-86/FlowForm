@@ -39,6 +39,7 @@ from app.features.surveys.errors import SurveyVisibilitySlugError
 from app.features.surveys.repository import blocked_by_submission_sessions
 from app.features.surveys.schemas import UpdateSurveyRequest
 from app.features.surveys.service import check_visibility_slug
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyRoleId, UserId
 
 NOW = datetime.now(UTC)
@@ -102,10 +103,11 @@ def test_survey_update_keeps_public_exactly_with_a_slug(current, change, allowed
 
 
 def test_new_draft_copies_the_content_of_copy_from(monkeypatch, transaction):
-    repo = Recorder(get_version=version(status="published", content={"a": 1}), create_version=version())
+    content = SurveyContent(title="Study", sections=[])
+    repo = Recorder(get_version=version(status="published", content=content), create_version=version())
     monkeypatch.setattr(versions, "repository", repo)
     run(versions.create_version(transaction, USER, SURVEY, CreateVersionRequest(copy_from=1)))  # type: ignore[arg-type]
-    assert repo.calls == [("lock_survey", 5), ("get_version", 5, 1), ("create_version", USER, 5, {"a": 1})]
+    assert repo.calls == [("lock_survey", 5), ("get_version", 5, 1), ("create_version", USER, 5, content)]
     assert transaction.outcome == "committed"
 
 
@@ -128,7 +130,7 @@ def test_content_saves_only_over_the_read_revision_of_a_draft(monkeypatch, trans
     repo = Recorder(lock_version=stored)
     monkeypatch.setattr(versions, "repository", repo)
     with pytest.raises(error):
-        run(versions.save_content(transaction, SURVEY, 2, SaveContentRequest(expected_revision=2, content={})))  # type: ignore[arg-type]
+        run(versions.save_content(transaction, SURVEY, 2, SaveContentRequest(expected_revision=2, content=SurveyContent(title="Study", sections=[]))))  # type: ignore[arg-type]
     assert not any(call[0] == "save_content" for call in repo.calls)
 
 

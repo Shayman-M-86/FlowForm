@@ -2,8 +2,9 @@
 
 from pydantic import BaseModel, ConfigDict
 
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_versions import VersionRead
-from app.models.schema.types import DocumentRevision, SurveyContent, SurveyVersionNumber
+from app.models.schema.types import DocumentRevision, SurveyVersionNumber
 
 
 class CreateVersionRequest(BaseModel):

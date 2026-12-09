@@ -17,6 +17,7 @@ import platform
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -47,6 +48,8 @@ from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.respondents.service import COOKIE_NAME
 from app.core.app import create_app
 from app.core.settings import Settings
+from app.features.respondent_links import service as respondent_links
+from app.features.submission_snapshots import repository as snapshot_repository
 from app.integrations.kms import KMS
 from app.models.orm import (
     CoreBase,
@@ -64,6 +67,10 @@ from app.models.orm import (
     User,
 )
 from app.models.schema.submissions import SubmissionSnapshot
+from app.models.schema.survey_document import SurveyContent
+from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings, read_only_resolution
+from tests.latency_profiling import Timings
+from tests.latency_sql_templates import UPSERT_VARIANTS
 
 pytestmark = [
     pytest.mark.submission_latency,
@@ -71,11 +78,14 @@ pytestmark = [
 ]
 
 RESOLVE = "/respondent/links/resolve"
+VERIFY = "/respondent/links/verification/link"
 START = "/respondent/submission-sessions"
 SAVE = "/respondent/submission-sessions/current/snapshot"
 FIELD_COUNTS = [int(value) for value in os.environ.get("FLOWFORM_LATENCY_FIELDS", "50").split(",")]
+UPSERT_VARIANT = os.environ.get("FLOWFORM_LATENCY_UPSERT", "reusable" if os.environ.get("FLOWFORM_LATENCY_SQL_TEMPLATE") == "1" else "current")
 ENTRIES = ("public", "general", "private", "authenticated")
 LINKS = ENTRIES[1:]
+VERIFY_ENTRIES = ("verify_unbound", "verify_bound")
 
 
 def docker_command() -> str:
@@ -168,6 +178,7 @@ class DatabaseActivity:
     begins: int = 0
     commits: int = 0
     rollbacks: int = 0
+    connects: int = 0
 
     def since(self, earlier: DatabaseActivity) -> DatabaseActivity:
         return DatabaseActivity(
@@ -176,15 +187,28 @@ class DatabaseActivity:
             self.begins - earlier.begins,
             self.commits - earlier.commits,
             self.rollbacks - earlier.rollbacks,
+            self.connects - earlier.connects,
         )
 
 
 class SQLCapture:
     def __init__(self) -> None:
         self.databases = {"core": DatabaseActivity(), "response": DatabaseActivity()}
+        self.timings: Timings | None = None
+        self.native_pools: dict[str, Any] = {}
+
+    def connections(self) -> dict[str, int]:
+        return {
+            name: self.native_pools[name].get_stats().get("connections_num", 0) if name in self.native_pools else activity.connects
+            for name, activity in self.databases.items()
+        }
 
     def attach(self, name: str, engine: AsyncEngine) -> None:
         activity = self.databases[name]
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def connect(dbapi_connection, record) -> None:
+            activity.connects += 1
 
         @event.listens_for(engine.sync_engine, "before_cursor_execute")
         def before(connection: Connection, cursor, statement: str, parameters, context, executemany: bool) -> None:
@@ -216,6 +240,7 @@ class Sample:
     kms_calls: dict[str, int]
     request_bytes: int
     response_bytes: int
+    profile: dict | None = None
 
 
 def measured(
@@ -224,7 +249,9 @@ def measured(
     before = copy.deepcopy(capture.databases)
     kms_before = kms.calls.copy()
     started = time.perf_counter_ns()
-    response = client.request(method, path, json=body, headers=headers)
+    request = client.build_request(method, path, json=body, headers=headers)
+    built = time.perf_counter_ns()
+    response = client.send(request)
     elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
     assert response.status_code == status, response.text
     sample = Sample(
@@ -234,6 +261,20 @@ def measured(
         len(response.request.content),
         len(response.content),
     )
+    if capture.timings is not None:
+        profile = capture.timings.completed.get(timeout=5)
+        assert not profile.stack and all(value >= 0 for value in profile.exclusive_ns.values())
+        assert sum(profile.exclusive_ns.values()) == profile.inclusive_ns["framework.other"]
+        sample.profile = {
+            "client_build_ms": (built - started) / 1_000_000,
+            "server_until_body_ms": profile.until_body_ms,
+            "server_after_body_ms": profile.after_body_ms,
+            "exclusive_ms": {name: value / 1_000_000 for name, value in profile.exclusive_ns.items()},
+            "inclusive_ms": {name: value / 1_000_000 for name, value in profile.inclusive_ns.items()},
+            "calls": dict(profile.calls),
+            "gc_ms": profile.gc_ms,
+            "gc_collections": dict(profile.gc_collections),
+        }
     return response, sample
 
 
@@ -356,7 +397,7 @@ async def seed(postgres: Postgres, field_count: int, attempts: int) -> Seeded:
             version_id = (
                 await connection.execute(
                     insert(SurveyVersion)
-                    .values(survey_id=survey_id, version_number=1, status="published", content=content)
+                    .values(survey_id=survey_id, version_number=1, status="published", content=SurveyContent.model_validate(content))
                     .returning(SurveyVersion.id)
                 )
             ).scalar_one()
@@ -368,22 +409,27 @@ async def seed(postgres: Postgres, field_count: int, attempts: int) -> Seeded:
             )
             # Each visit gets its own person. A subject token is a live recognition
             # token for the subject the visit lands on, so the browser is a returning one.
-            for entry in ENTRIES:
+            for entry in (*ENTRIES, *VERIFY_ENTRIES):
                 for recognized in (False, True):
                     name = scenario(entry, recognized)
                     visits[name] = []
                     for index in range(attempts):
-                        user_id = uuid4() if entry == "authenticated" else None
+                        user_id = uuid4() if entry == "authenticated" or entry in VERIFY_ENTRIES else None
                         if user_id is not None:
                             await connection.execute(
                                 insert(User).values(id=user_id, auth0_user_id=f"auth0|{user_id}", email=f"{user_id}@x.io", email_verified=True)
                             )
                         subject_id = None
-                        if entry in ("private", "authenticated") or recognized:
+                        if entry in ("private", "authenticated", *VERIFY_ENTRIES) or recognized:
                             subject_id = (
                                 await connection.execute(
                                     insert(ProjectSubject)
-                                    .values(project_id=project_id, subject_code=f"{name}-{index}", user_id=user_id)
+                                    .values(
+                                        project_id=project_id,
+                                        subject_code=f"{name}-{index}",
+                                        user_id=user_id if entry != "verify_unbound" else None,
+                                        contact_email=f"{user_id}@x.io" if entry in VERIFY_ENTRIES else None,
+                                    )
                                     .returning(ProjectSubject.id)
                                 )
                             ).scalar_one()
@@ -399,7 +445,7 @@ async def seed(postgres: Postgres, field_count: int, attempts: int) -> Seeded:
                         access: dict = {"type": "public_slug", "public_slug": "latency-survey"}
                         if entry == "general":
                             access = {"type": "link_token", "token": general_token}
-                        elif entry in ("private", "authenticated"):
+                        elif entry in ("private", "authenticated", *VERIFY_ENTRIES):
                             access = {"type": "link_token", "token": token_urlsafe(32)}
                             await connection.execute(
                                 insert(SurveyLink).values(
@@ -407,7 +453,7 @@ async def seed(postgres: Postgres, field_count: int, attempts: int) -> Seeded:
                                     survey_id=survey_id,
                                     name=f"{name} {index}",
                                     token=access["token"],
-                                    link_type=entry,
+                                    link_type="authenticated" if entry in VERIFY_ENTRIES else entry,
                                     assignment_source="manual",
                                     assigned_subject_id=subject_id,
                                 )
@@ -442,6 +488,22 @@ async def verify_persistence(data: Seeded, completion_token: str, expected: dict
                     select(func.count()).select_from(SurveyLink).where(SurveyLink.link_type != "general", SurveyLink.used_at.is_not(None))
                 )
             ) == data.assigned
+            verification_tokens = [
+                visit.access["token"]
+                for entry in VERIFY_ENTRIES
+                for recognized in (False, True)
+                for visit in data.visits[scenario(entry, recognized)]
+            ]
+            verified = (
+                await session.execute(
+                    select(ProjectSubject.user_id, SurveyLink.used_at)
+                    .select_from(SurveyLink)
+                    .join(ProjectSubject, ProjectSubject.id == SurveyLink.assigned_subject_id)
+                    .where(SurveyLink.token.in_(verification_tokens))
+                )
+            ).all()
+            assert len(verified) == len(verification_tokens)
+            assert all(user_id is not None and used_at is None for user_id, used_at in verified)
         async with async_sessionmaker(response, expire_on_commit=False)() as session:
             row = (await session.scalars(select(EncryptedResponse).where(EncryptedResponse.response_locator == locator))).one()
             assert row.revision == 2
@@ -458,7 +520,7 @@ def percentile(values: list[float], fraction: float) -> float:
 
 def summarize(samples: list[Sample]) -> dict[str, Any]:
     elapsed = [sample.elapsed_ms for sample in samples]
-    return {
+    result: dict[str, Any] = {
         "n": len(samples),
         "p50_ms": median(elapsed),
         "p95_ms": percentile(elapsed, 0.95),
@@ -470,6 +532,21 @@ def summarize(samples: list[Sample]) -> dict[str, Any]:
         "request_bytes_p50": median(sample.request_bytes for sample in samples),
         "response_bytes_p50": median(sample.response_bytes for sample in samples),
     }
+    profiles = [sample.profile for sample in samples if sample.profile is not None]
+    if profiles:
+        labels = sorted({label for profile in profiles for label in profile["exclusive_ms"]})
+        result["profile"] = {
+            "exclusive_ms_mean": {label: sum(profile["exclusive_ms"].get(label, 0) for profile in profiles) / len(profiles) for label in labels},
+            "exclusive_ms_p50": {label: median(profile["exclusive_ms"].get(label, 0) for profile in profiles) for label in labels},
+            "inclusive_ms_mean": {label: sum(profile["inclusive_ms"].get(label, 0) for profile in profiles) / len(profiles) for label in labels},
+            "server_until_body_ms_mean": sum(profile["server_until_body_ms"] for profile in profiles) / len(profiles),
+            "server_after_body_ms_mean": sum(profile["server_after_body_ms"] for profile in profiles) / len(profiles),
+            "client_build_ms_mean": sum(profile["client_build_ms"] for profile in profiles) / len(profiles),
+            "http_ms_mean": sum(sample.elapsed_ms for sample in samples) / len(samples),
+            "gc_ms_max": max(profile["gc_ms"] for profile in profiles),
+            "gc_ms_p50": median(profile["gc_ms"] for profile in profiles),
+        }
+    return result
 
 
 @pytest.fixture(scope="session")
@@ -479,12 +556,27 @@ def latency_report() -> Iterator[list[dict]]:
     if cases:
         destination = Path(os.environ.get("FLOWFORM_LATENCY_REPORT", ".artifacts/submission-latency.json"))
         destination.parent.mkdir(parents=True, exist_ok=True)
-        report = {
+        report: dict[str, Any] = {
             "schema_version": 1,
             "recorded_at": datetime.now(UTC).isoformat(),
             "transport": "loopback HTTP to Uvicorn",
             "kms": "local AES-GCM substitute; optional artificial per-call delay",
             "sql_capture": "SQLAlchemy cursor and transaction events, not wire round trips",
+            "profiling": os.environ.get("FLOWFORM_LATENCY_PROFILE") == "1",
+            "pool_pre_ping": os.environ.get("FLOWFORM_LATENCY_POOL_PRE_PING", "1") != "0",
+            "driver": os.environ.get("FLOWFORM_LATENCY_DRIVER", "asyncpg"),
+            "pool": os.environ.get("FLOWFORM_LATENCY_POOL", "sqlalchemy"),
+            "pool_lifo": os.environ.get("FLOWFORM_LATENCY_POOL_LIFO") == "1",
+            "pool_size": int(os.environ.get("FLOWFORM_LATENCY_POOL_SIZE", "5")),
+            "max_overflow": int(os.environ.get("FLOWFORM_LATENCY_MAX_OVERFLOW", "10")),
+            "native_max_size": int(os.environ.get("FLOWFORM_LATENCY_NATIVE_MAX_SIZE", "15")),
+            "read_autocommit": os.environ.get("FLOWFORM_LATENCY_READ_AUTOCOMMIT") == "1",
+            "single_query_ping": os.environ.get("FLOWFORM_LATENCY_SINGLE_QUERY_PING") == "1",
+            "reusable_upsert": UPSERT_VARIANT == "reusable",
+            "upsert_variant": UPSERT_VARIANT,
+            "prepare_threshold": os.environ.get("FLOWFORM_LATENCY_PREPARE_THRESHOLD", "driver default"),
+            "gc_disabled": os.environ.get("FLOWFORM_LATENCY_DISABLE_GC") == "1",
+            "cpu_profiling": bool(os.environ.get("FLOWFORM_LATENCY_CPROFILE_REPORT")),
             "runtime": {
                 "python": platform.python_version(),
                 "platform": platform.platform(),
@@ -493,18 +585,47 @@ def latency_report() -> Iterator[list[dict]]:
             },
             "cases": cases,
         }
+        for package in ("psycopg", "psycopg-pool", "psycopg-binary"):
+            try:
+                report["runtime"]["packages"][package] = importlib.metadata.version(package)
+            except importlib.metadata.PackageNotFoundError:
+                pass
         destination.write_text(json.dumps(report, indent=2) + "\n")
         print(f"\nLatency report: {destination.resolve()}")
 
 
 @pytest.mark.parametrize("field_count", FIELD_COUNTS, ids=lambda count: f"{count}-fields")
-def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict], field_count: int, monkeypatch, mock_user_auth, health_settings):
+def test_submission_latency(
+    docker_postgres: Postgres, latency_report: list[dict], field_count: int, monkeypatch, mock_user_auth, health_settings, request
+):
     samples = int(os.environ.get("FLOWFORM_LATENCY_SAMPLES", "20"))
     warmup = int(os.environ.get("FLOWFORM_LATENCY_WARMUP", "3"))
     delay_ms = float(os.environ.get("FLOWFORM_LATENCY_KMS_DELAY_MS", "0"))
     assert 1 <= field_count <= 1000 and 1 <= samples <= 1000 and 0 <= warmup <= 100 and math.isfinite(delay_ms) and delay_ms >= 0
     data = asyncio.run(seed(docker_postgres, field_count, samples + warmup))
     kms = LocalKMS(delay_ms)
+    if UPSERT_VARIANT != "current":
+        monkeypatch.setattr(snapshot_repository, "upsert", UPSERT_VARIANTS[UPSERT_VARIANT])
+    if os.environ.get("FLOWFORM_LATENCY_SINGLE_QUERY_PING") == "1":
+        install_single_query_ping(monkeypatch)
+    if os.environ.get("FLOWFORM_LATENCY_READ_AUTOCOMMIT") == "1":
+        monkeypatch.setattr(respondent_links, "resolve_link", read_only_resolution(respondent_links.resolve_link))
+    timings = Timings() if os.environ.get("FLOWFORM_LATENCY_PROFILE") == "1" else None
+    if timings is not None:
+        timings.install(monkeypatch, LocalKMS)
+        request.addfinalizer(timings.close)
+    if any(
+        name in os.environ
+        for name in (
+            "FLOWFORM_LATENCY_DRIVER",
+            "FLOWFORM_LATENCY_POOL",
+            "FLOWFORM_LATENCY_POOL_PRE_PING",
+            "FLOWFORM_LATENCY_POOL_LIFO",
+            "FLOWFORM_LATENCY_POOL_SIZE",
+            "FLOWFORM_LATENCY_MAX_OVERFLOW",
+        )
+    ):
+        monkeypatch.setattr("app.core.app.database_configs", pool_settings)
     monkeypatch.setattr("app.core.app.KMS", lambda region, enabled: kms)
     signing_key = (
         Ed25519PrivateKey.generate()
@@ -533,17 +654,22 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
     }
     app = create_app(Settings(**values))
     capture = SQLCapture()
+    capture.timings = timings
     plugin = app.plugins.get(SQLAlchemyPlugin)
     for name, config in zip(("core", "response"), plugin.config, strict=True):
         engine = config.get_engine()
         assert isinstance(engine, AsyncEngine)
         capture.attach(name, engine)
+        if os.environ.get("FLOWFORM_LATENCY_POOL") == "psycopg":
+            capture.native_pools[name] = config.__dict__["_latency_native_pool"]
     resolves = [scenario(entry, recognized) for entry in LINKS for recognized in (False, True)]
+    verifies = [scenario(entry, recognized) for entry in VERIFY_ENTRIES for recognized in (False, True)]
     starts = [scenario(entry, recognized) for entry in ENTRIES for recognized in (False, True)]
     measurements: dict[str, list[Sample]] = {
         name: []
         for name in (
             *(f"resolve {name}" for name in resolves),
+            *(f"verify {name}" for name in verifies),
             "start first (creates survey key)",
             *(f"start {name}" for name in starts),
             "save first",
@@ -551,7 +677,9 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
             "save replace",
         )
     }
-    with http_server(app) as origin, httpx.Client(base_url=origin, timeout=30, trust_env=False) as client:
+    concurrency_results = {}
+    sustained_results = {}
+    with http_server(timings.middleware(app) if timings else app) as origin, httpx.Client(base_url=origin, timeout=30, trust_env=False) as client:
         # Resolution is read-only. It runs before any start, which would consume the assigned links.
         for name in resolves:
             for iteration, visit in enumerate(data.visits[name]):
@@ -562,6 +690,13 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
                 assert not sample.databases["response"].statements and not sample.kms_calls
                 if iteration >= warmup:
                     measurements[f"resolve {name}"].append(sample)
+        for name in verifies:
+            for iteration, visit in enumerate(data.visits[name]):
+                verified, sample = measured(client, capture, kms, "POST", VERIFY, {"token": visit.access["token"]}, 200, visit.headers())
+                assert (COOKIE_NAME in verified.cookies) is (visit.cookie is None), name
+                assert not sample.databases["response"].statements and not sample.kms_calls
+                if iteration >= warmup:
+                    measurements[f"verify {name}"].append(sample)
         initial, sample = measured(client, capture, kms, "POST", START, {"access": {"type": "public_slug", "public_slug": data.slug}}, 201)
         measurements["start first (creates survey key)"].append(sample)
         assert not sample.databases["response"].statements
@@ -599,7 +734,52 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
         assert latest is not None
         completion_token, final_body = latest
         assert client.put(SAVE, json=final_body).status_code == 409
+        if timings is not None:
+            timings.completed.get(timeout=5)
         asyncio.run(verify_persistence(data, completion_token, {"answers": final_body["answers"]}, kms))
+        levels = [int(value) for value in os.environ.get("FLOWFORM_LATENCY_CONCURRENCY", "").split(",") if value]
+        assert timings is None or not levels, "The request profiler supports the sequential benchmark only"
+        if os.environ.get("FLOWFORM_LATENCY_SEPARATE_LOAD") == "1":
+            assert timings is None
+            loaded = subprocess.run(  # noqa: S603 - explicit local benchmark client; no shell interpolation
+                [sys.executable, os.environ.get("FLOWFORM_LATENCY_LOAD_CLIENT", ".artifacts/quick_concurrency_client.py")],
+                input=json.dumps(
+                    {
+                        "origin": origin,
+                        "token": data.visits[scenario("general", False)][0].access["token"],
+                        "slug": data.slug,
+                        "answers": data.answers,
+                        "server_pid": os.getpid(),
+                    }
+                ),
+                text=True,
+                capture_output=True,
+                timeout=300,
+                check=True,
+            )
+            load_result = json.loads(loaded.stdout)
+            if load_result.get("threshold_ms") == 100:
+                sustained_results = load_result["levels"]
+                for operation, result in sustained_results.items():
+                    concurrency_results.setdefault(str(result["sustained_concurrency"]), {})[operation] = result["confirmation"]
+                    result["confirmation"]["new_physical_connections"] = {}
+            else:
+                concurrency_results = load_result["levels"]
+        for level in levels:
+            assert 1 <= level <= 128
+            concurrency_results[str(level)] = asyncio.run(
+                concurrent_load(
+                    origin,
+                    token=data.visits[scenario("general", False)][0].access["token"],
+                    slug=data.slug,
+                    answers=data.answers,
+                    concurrency=level,
+                    iterations=int(os.environ.get("FLOWFORM_LATENCY_CONCURRENT_ITERATIONS", "8")),
+                    connections=capture.connections,
+                )
+            )
+    if timings is not None:
+        timings.write_cpu_profile()
     summaries = {name: summarize(values) for name, values in measurements.items()}
     latency_report.append(
         {
@@ -612,6 +792,8 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
             "kms_delay_ms": delay_ms,
             "summary": summaries,
             "samples": {name: [asdict(value) for value in values] for name, values in measurements.items()},
+            "concurrent": concurrency_results,
+            "sustained": sustained_results,
         }
     )
     print(f"\n{field_count} fields; PostgreSQL {docker_postgres.version}; simulated KMS delay {delay_ms:g} ms/call")
@@ -621,3 +803,70 @@ def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict
             f"{name:46} {summary['n']:4} {summary['p50_ms']:9.2f} {summary['p95_ms']:9.2f} {summary['core_sql_p50']:9g}"
             f" {summary['response_sql_p50']:9g} {summary['response_bytes_p50'] / 1024:8.1f}"
         )
+    for level, operations in concurrency_results.items():
+        for operation, values in operations.items():
+            print(
+                f"Concurrent {operation} c={level}: p50={values['p50_ms']:.2f}ms p95={values['p95_ms']:.2f}ms "
+                f"rps={values['requests_per_second']:.0f} new_connections={values['new_physical_connections']}"
+            )
+
+
+@pytest.mark.skipif(os.environ.get("FLOWFORM_LATENCY_SINGLE_QUERY_PING") != "1", reason="opt-in experimental ping verification")
+def test_single_query_ping_reconnects_and_preserves_write_transactions(docker_postgres, monkeypatch):
+    install_single_query_ping(monkeypatch)
+
+    async def scenario():
+        engine = create_async_engine(docker_postgres.url("postgres"), pool_size=1, max_overflow=0, pool_pre_ping=True)
+        admin = create_async_engine(docker_postgres.url("postgres"))
+        try:
+            async with engine.connect() as connection:
+                await connection.execute(text("CREATE TABLE ping_rollback_check (value integer)"))
+                await connection.commit()
+                await connection.execute(text("INSERT INTO ping_rollback_check VALUES (1)"))
+                await connection.rollback()
+                assert await connection.scalar(text("SELECT count(*) FROM ping_rollback_check")) == 0
+                old_pid = await connection.scalar(text("SELECT pg_backend_pid()"))
+            # Terminate only this disposable test engine's idle backend.
+            async with admin.begin() as connection:
+                assert await connection.scalar(text("SELECT pg_terminate_backend(:pid)"), {"pid": old_pid})
+            async with engine.connect() as connection:
+                assert await connection.scalar(text("SELECT pg_backend_pid()")) != old_pid
+                assert await connection.scalar(text("SHOW transaction_isolation")) == "read committed"
+                await connection.execute(text("INSERT INTO ping_rollback_check VALUES (2)"))
+                await connection.rollback()
+                assert await connection.scalar(text("SELECT count(*) FROM ping_rollback_check")) == 0
+        finally:
+            await admin.dispose()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(UPSERT_VARIANT == "current", reason="opt-in upsert equivalence check")
+@pytest.mark.parametrize("upsert", [snapshot_repository.upsert, *UPSERT_VARIANTS.values()], ids=["current", *UPSERT_VARIANTS])
+def test_upsert_revision_and_protocol_contract(docker_postgres, upsert):
+    async def scenario():
+        engine = create_async_engine(docker_postgres.url("postgres"))
+        locator = token_bytes(32)
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(ResponseBase.metadata.create_all)
+            async with async_sessionmaker(engine, expire_on_commit=False)() as session, session.begin():
+                assert await upsert(session, locator, 1, 2, b"first") == 2
+                assert await upsert(session, locator, 1, 2, b"equal") is None
+                assert await upsert(session, locator, 1, 1, b"older") is None
+                assert await upsert(session, locator, 2, 3, b"wrong-protocol") is None
+                assert await upsert(session, locator, 1, 3, b"newer") == 3
+            async with async_sessionmaker(engine)() as session:
+                row = (await session.scalars(select(EncryptedResponse).where(EncryptedResponse.response_locator == locator))).one()
+                assert (row.protocol_version, row.revision, row.encrypted_payload) == (1, 3, b"newer")
+            async with async_sessionmaker(engine)() as session, session.begin():
+                assert await upsert(session, locator, 1, 4, b"rolled-back") == 4
+                await session.rollback()
+            async with async_sessionmaker(engine)() as session:
+                row = (await session.scalars(select(EncryptedResponse).where(EncryptedResponse.response_locator == locator))).one()
+                assert (row.protocol_version, row.revision, row.encrypted_payload) == (1, 3, b"newer")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())

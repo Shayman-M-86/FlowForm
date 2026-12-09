@@ -6,10 +6,10 @@ from pydantic import Field, StrictBool
 
 from app.models.schema.survey_document.base import DataModel
 from app.models.schema.survey_document.types import (
-    ConditionList,
+    CONDITION_LIST,
+    LIMITED_LIST,
     ConditionScalar,
     ConditionText,
-    LimitedList,
     OrderedConditionValue,
     OutcomeId,
     ReadableId,
@@ -57,13 +57,13 @@ ComparisonCondition = Annotated[
 class AllCondition(DataModel):
     """Conjunction of one or more conditions."""
 
-    all: ConditionList[Condition]
+    all: Annotated[list[Condition], CONDITION_LIST]
 
 
 class AnyCondition(DataModel):
     """Disjunction of one or more conditions."""
 
-    any: ConditionList[Condition]
+    any: Annotated[list[Condition], CONDITION_LIST]
 
 
 class NotCondition(DataModel):
@@ -115,4 +115,4 @@ class WorkflowRule(DataModel):
 class SurveyWorkflow(DataModel):
     """Survey-level rule collection."""
 
-    rules: LimitedList[WorkflowRule]
+    rules: Annotated[list[WorkflowRule], LIMITED_LIST]

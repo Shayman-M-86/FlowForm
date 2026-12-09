@@ -8,20 +8,64 @@ transaction rolls back.
 """
 
 from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, UniqueViolationError
-from sqlalchemy import Row, func, insert, or_, select, update
+from sqlalchemy import Row, Select, case, func, insert, literal, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from app.capabilities.respondents.errors import SubjectChangedError
-from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion
-from app.models.schema.types import ProjectId, Slug, SubjectCode, SubjectId, SurveyLinkToken, Timestamp, UserId
+from app.capabilities.respondents.identity import Recognition
+from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion, User
+from app.models.schema.types import ProjectId, SubjectCode, SubjectId, SurveyLinkToken, Timestamp, UserId
 
 SUBJECT_RULES = {
     "fk_project_subjects_canonical_subject",
     "ck_project_subjects_alias_has_no_account",
     "uq_project_subjects_project_user",
 }
+
+
+def with_identity(statement: Select, project_id: InstrumentedAttribute[ProjectId], user_id: UserId | None, token_hash: str | None) -> Select:
+    """Add account and browser identity to an entry's existing read.
+
+    Omit unused joins for anonymous/new browsers. A token from another project
+    must behave like no recognition, even when its hash exists globally.
+    """
+    account_subject = aliased(ProjectSubject, name="account_subject")
+    if user_id is not None:
+        statement = statement.add_columns(account_subject).outerjoin(
+            account_subject, (account_subject.project_id == project_id) & (account_subject.user_id == user_id)
+        )
+    else:
+        statement = statement.add_columns(literal(None).label("account_subject"))
+    if token_hash is None:
+        return statement.add_columns(literal(None).label("subject"), literal(None).label("canonical"), literal(None).label("token_hash"))
+    subject = aliased(ProjectSubject, name="subject")
+    canonical = aliased(ProjectSubject, name="canonical")
+    return (
+        statement.add_columns(subject, canonical, case((subject.id.is_not(None), ProjectSubjectToken.token_hash)).label("token_hash"))
+        .outerjoin(
+            ProjectSubjectToken,
+            (ProjectSubjectToken.token_hash == token_hash) & ProjectSubjectToken.revoked_at.is_(None) & (ProjectSubjectToken.expires_at > func.now()),
+        )
+        .outerjoin(subject, (subject.id == ProjectSubjectToken.project_subject_id) & (subject.project_id == project_id))
+        .outerjoin(canonical, (canonical.project_id == subject.project_id) & (canonical.id == subject.canonical_subject_id))
+    )
+
+
+async def get_verification(session: AsyncSession, user_id: UserId, token: SurveyLinkToken, token_hash: str | None) -> Row | None:
+    """Read invitation ownership, account email and browser identity together."""
+    assigned = aliased(ProjectSubject, name="assigned")
+    target = aliased(ProjectSubject, name="target")
+    statement = (
+        select(SurveyLink, assigned, target, User.email.label("account_email"))
+        .select_from(SurveyLink)
+        .outerjoin(assigned, (assigned.project_id == SurveyLink.project_id) & (assigned.id == SurveyLink.assigned_subject_id))
+        .outerjoin(target, (target.project_id == assigned.project_id) & (target.id == func.coalesce(assigned.canonical_subject_id, assigned.id)))
+        .outerjoin(User, User.id == user_id)
+        .where(SurveyLink.token == token)
+    )
+    return (await session.execute(with_identity(statement, SurveyLink.project_id, user_id, token_hash))).one_or_none()
 
 
 def translate(error: IntegrityError) -> Exception:
@@ -44,33 +88,6 @@ async def get_resolution(session: AsyncSession, token: SurveyLinkToken) -> Row |
         .where(SurveyLink.token == token)
     )
     return (await session.execute(statement)).one_or_none()
-
-
-async def get_link(session: AsyncSession, token: SurveyLinkToken) -> SurveyLink | None:
-    return await session.scalar(select(SurveyLink).where(SurveyLink.token == token))
-
-
-async def get_assigned_subjects(
-    session: AsyncSession, project_id: ProjectId, subject_id: SubjectId | None
-) -> tuple[ProjectSubject, ProjectSubject] | None:
-    """The assignment and its canonical subject in one read. An unmerged
-    assignment joins itself. Both sides stay project-scoped."""
-    assigned = aliased(ProjectSubject, name="assigned")
-    canonical = aliased(ProjectSubject, name="canonical")
-    row = (
-        await session.execute(
-            select(assigned, canonical)
-            .join(
-                canonical, (canonical.project_id == assigned.project_id) & (canonical.id == func.coalesce(assigned.canonical_subject_id, assigned.id))
-            )
-            .where(assigned.project_id == project_id, assigned.id == subject_id)
-        )
-    ).one_or_none()
-    return (row.assigned, row.canonical) if row is not None else None
-
-
-async def get_user_subject(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> ProjectSubject | None:
-    return await session.scalar(select(ProjectSubject).where(ProjectSubject.project_id == project_id, ProjectSubject.user_id == user_id))
 
 
 async def attach_account(session: AsyncSession, user_id: UserId, subject_id: SubjectId) -> None:
@@ -108,11 +125,11 @@ async def merge_subject(session: AsyncSession, project_id: ProjectId, source_id:
         raise translate(error) from error
 
 
-async def get_recognition(session: AsyncSession, project_id: ProjectId, token_hash: str) -> Row | None:
+async def get_recognition(session: AsyncSession, project_id: ProjectId, token_hash: str) -> Recognition | None:
     subject = aliased(ProjectSubject, name="subject")
     canonical = aliased(ProjectSubject, name="canonical")
     statement = (
-        select(ProjectSubjectToken, subject, canonical)
+        select(ProjectSubjectToken.token_hash, subject, canonical)
         .join(subject, subject.id == ProjectSubjectToken.project_subject_id)
         .outerjoin(canonical, (canonical.project_id == subject.project_id) & (canonical.id == subject.canonical_subject_id))
         .where(
@@ -122,7 +139,8 @@ async def get_recognition(session: AsyncSession, project_id: ProjectId, token_ha
             ProjectSubjectToken.expires_at > func.now(),
         )
     )
-    return (await session.execute(statement)).one_or_none()
+    row = (await session.execute(statement)).one_or_none()
+    return Recognition(row.token_hash, row.subject, row.canonical) if row is not None else None
 
 
 async def revoke_recognition(session: AsyncSession, token_hash: str) -> None:
@@ -133,21 +151,17 @@ async def insert_recognition(session: AsyncSession, subject_id: SubjectId, token
     await session.execute(insert(ProjectSubjectToken).values(project_subject_id=subject_id, token_hash=token_hash, expires_at=expires_at))
 
 
-async def public_resolution(session: AsyncSession, slug: Slug) -> Row | None:
-    return (
-        await session.execute(
-            select(Survey, SurveyVersion)
-            .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
-            .where(Survey.public_slug == slug)
-        )
-    ).one_or_none()
-
-
-async def create_subject(session: AsyncSession, project_id: ProjectId, user_id: UserId | None, code: SubjectCode) -> ProjectSubject:
-    """A new canonical subject. An account that got a subject concurrently is a SubjectChangedError."""
+async def create_recognized_subject(
+    session: AsyncSession, user_id: UserId | None, project_id: ProjectId, code: SubjectCode, token_hash: str, expires_at: Timestamp
+) -> ProjectSubject:
+    """Create a subject and its first browser token in one PostgreSQL statement."""
+    created = insert(ProjectSubject).values(project_id=project_id, user_id=user_id, subject_code=code).returning(ProjectSubject).cte("new_subject")
+    token = (
+        insert(ProjectSubjectToken)
+        .from_select(["project_subject_id", "token_hash", "expires_at"], select(created.c.id, literal(token_hash), literal(expires_at)))
+        .cte("new_recognition")
+    )
     try:
-        return (
-            await session.scalars(insert(ProjectSubject).values(project_id=project_id, user_id=user_id, subject_code=code).returning(ProjectSubject))
-        ).one()
+        return (await session.scalars(select(aliased(ProjectSubject, created)).add_cte(token))).one()
     except IntegrityError as error:
         raise translate(error) from error

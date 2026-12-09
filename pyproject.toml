@@ -130,6 +130,10 @@ ignore_names = [
 # (FF-C-002, FF-C-003). Limits default to hotspots.LIMITS; override any here,
 # e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
 categories = 3
+# A service that opens a transaction and guards its preconditions reaches
+# shape 13-14; reach above 10 is normal for one that calls into the encryption
+# capabilities. 14 and 12 still flag functions well past that.
+functions = { shape = 14, reach = 12 }
 # A repository or service legitimately imports the ORM models, schema types and
 # enums, the permission vocabulary and the database config: five layers before
 # anything unusual. 8 flags files reaching well beyond that.
@@ -146,6 +150,19 @@ files = { cross_domain = 8 }
 "app/database/sessions.py" = ["consumers"]
 # The composition root constructs and wires every layer: importing them all is its job.
 "app/core/app.py" = ["imports", "cross_domain"]
+
+# Respondent submission routes are public by design: the link token, the
+# submission JWT or the completion token is the authority, not a project
+# permission. FF-R5-006 reports at the write, not the route, so this lists the
+# files those routes write through. respondents/service.py is shared with
+# respondent links; their verification route is guarded and is not affected.
+[[tool.flowcheck.paths]]
+match = [
+    "app/features/submission_sessions/**",
+    "app/features/submission_snapshots/**",
+    "app/capabilities/respondents/service.py",
+]
+ignore = ["FF-R5-006"]
 
 [tool.pytest.ini_options]
 # The application's tests only. FlowCheck's suite (packages/flowcheck/tests)

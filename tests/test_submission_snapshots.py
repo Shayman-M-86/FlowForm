@@ -34,6 +34,7 @@ from app.features.submission_snapshots.errors import InvalidSnapshotError, Stale
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
 from app.features.submission_snapshots.service import SnapshotService
 from app.models.schema.submissions import AnswerDefinition, SubmissionSnapshot
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 FIELD = UUID(int=21)
@@ -255,7 +256,7 @@ def test_compiler_refuses_mismatched_field_semantics():
         ],
     }
     with pytest.raises(UnsupportedDefinitionError):
-        compile_definitions(content)
+        compile_definitions(SurveyContent.model_validate(content))
 
 
 def test_frozen_profile_fixture_recovers_with_exact_context_bytes():

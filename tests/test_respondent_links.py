@@ -15,8 +15,8 @@ from app.capabilities.respondents import repository
 from app.capabilities.respondents.service import COOKIE_NAME
 from app.features.respondent_links import errors, service
 from app.features.respondent_links.schemas import LinkRead, PublishedVersionRead, ResolvedLink, SurveyRead
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SubjectId, UserId
-from app.repositories import users
 
 USER = UserId(UUID(int=11))
 OTHER = UserId(UUID(int=12))
@@ -56,7 +56,7 @@ def data():
         created_at=NOW,
         updated_at=NOW,
     )
-    version = SimpleNamespace(id=4, status="published", deleted_at=None, content={"sections": []})
+    version = SimpleNamespace(id=4, status="published", deleted_at=None, content=SurveyContent(title="Study", sections=[]))
     return SimpleNamespace(SurveyLink=link, Survey=survey, SurveyVersion=version, assigned_user_id=None)
 
 
@@ -92,7 +92,7 @@ def test_resolution_accepts_anonymous_and_authenticated_people(feature_client, h
     assert http_calls == [("resolve", user_id, TOKEN)]
     payload = response.json()
     assert payload["survey"]["title"] == "Study"
-    assert payload["published_version"] == {"version_id": 4, "content": {"sections": []}}
+    assert payload["published_version"] == {"version_id": 4, "content": {"title": "Study", "sections": []}}
     assert "token" not in payload["link"] and "assigned_subject_email" not in payload["link"]
     assert response.headers["cache-control"] == "no-store"
     assert "set-cookie" not in response.headers
@@ -178,19 +178,20 @@ def stored(monkeypatch, data):
     async def get_resolution(session, token):
         return state["row"]
 
-    async def get_link(session, token):
-        return state["row"].SurveyLink if state["row"] is not None else None
-
-    async def get_assigned_subjects(session, project_id, subject_id):
-        if subject_id is None or state["subject"] is None:
+    async def get_verification(session, user_id, token, token_hash):
+        if state["row"] is None:
             return None
-        return state.get("assigned", state["subject"]), state["subject"]
-
-    async def get_user_subject(session, user_id, project_id):
-        return state["previous"]
-
-    async def get_identity(session, user_id):
-        return state["account"]
+        recognition = state["recognition"]
+        return SimpleNamespace(
+            SurveyLink=state["row"].SurveyLink,
+            assigned=state.get("assigned", state["subject"]),
+            target=state["subject"],
+            account_subject=state["previous"],
+            account_email=state["account"].email if state["account"] is not None else None,
+            subject=recognition.subject if recognition is not None else None,
+            canonical=recognition.canonical if recognition is not None else None,
+            token_hash=recognition.token_hash if recognition is not None else None,
+        )
 
     async def attach_account(session, user_id, subject_id):
         state["writes"].append(("attach", user_id, subject_id))
@@ -213,9 +214,7 @@ def stored(monkeypatch, data):
 
     for fn in (
         get_resolution,
-        get_link,
-        get_assigned_subjects,
-        get_user_subject,
+        get_verification,
         attach_account,
         release_account,
         merge_subject,
@@ -224,7 +223,6 @@ def stored(monkeypatch, data):
         insert_recognition,
     ):
         monkeypatch.setattr(repository, fn.__name__, fn)
-    monkeypatch.setattr(users, "get_identity", get_identity)
     return state
 
 
@@ -356,7 +354,7 @@ def test_recognition_keeps_or_rotates_with_safe_subject_merging(assigned, transa
         else SimpleNamespace(
             subject=source,
             canonical=subject if kind == "alias" else None,
-            ProjectSubjectToken=SimpleNamespace(token_hash="old-hash"),
+            token_hash="old-hash",
         )
     )
     _, token = run(service.verify_link(transaction, USER, TOKEN, "old-token"))  # type: ignore[arg-type]

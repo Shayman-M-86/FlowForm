@@ -9,14 +9,14 @@ from app.models.schema.survey_document.base import DataModel
 from app.models.schema.survey_document.conditions import SurveyWorkflow
 from app.models.schema.survey_document.fields import SurveyField
 from app.models.schema.survey_document.types import (
+    LIMITED_LIST,
+    SURVEY_BLOCKS,
     ContentText,
     HeadingLevel,
-    LimitedList,
     LongString,
     NoticeTitle,
     ReadableId,
     SectionTitle,
-    SurveyBlocks,
 )
 from app.models.schema.types import SurveyTitle
 
@@ -93,7 +93,7 @@ class SurveySection(DataModel):
     id: ReadableId
     title: SectionTitle
     description: LongString | None = None
-    blocks: SurveyBlocks[Block]
+    blocks: Annotated[list[Block], SURVEY_BLOCKS]
 
 
 class SurveyContent(DataModel):
@@ -101,5 +101,5 @@ class SurveyContent(DataModel):
 
     title: SurveyTitle
     description: LongString | None = None
-    sections: LimitedList[SurveySection]
+    sections: Annotated[list[SurveySection], LIMITED_LIST]
     workflow: SurveyWorkflow | None = None

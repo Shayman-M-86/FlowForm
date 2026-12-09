@@ -8,8 +8,9 @@ from app.features.survey_versions import repository
 from app.features.survey_versions.errors import RevisionConflictError, VersionNotDraftError, VersionNotFoundError
 from app.features.survey_versions.schemas import CreateVersionRequest, SaveContentRequest, VersionDetail
 from app.models.orm import SurveyVersion
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_versions import VersionRead
-from app.models.schema.types import SurveyContent, SurveyId, UserId
+from app.models.schema.types import SurveyId, UserId
 
 
 def found(version: SurveyVersion | None) -> SurveyVersion:

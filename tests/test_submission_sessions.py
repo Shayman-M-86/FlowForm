@@ -15,7 +15,6 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.respondents import repository as respondents
 from app.capabilities.respondents.errors import LinkAlreadyUsedError
 from app.features.submission_results import repository as result_repository
 from app.features.submission_results.service import ResultService
@@ -25,6 +24,7 @@ from app.features.submission_sessions.schemas import CompleteSessionRequest, Sta
 from app.integrations.kms import KMS
 from app.models.orm import EncryptedResponse
 from app.models.schema.submissions import SubmissionSnapshot
+from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SnapshotRevision, SurveyId, SurveyKeyVersionId
 from app.repositories import responses
 from app.workers.submission_cleanup import cleanup_batch
@@ -52,21 +52,22 @@ def issued(monkeypatch, transaction, credential):
     keys = SurveyKeys(kms, "test", "encryption-arn", "linkage-arn")
     rows = {}
     survey = SimpleNamespace(id=2, project_id=1, default_response_store_id=3)
-    version = SimpleNamespace(id=4, content={"title": "Study", "sections": []})
+    content = SurveyContent(title="Study", sections=[])
+    version = SimpleNamespace(id=4, content=content)
     link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6))
     subject = SimpleNamespace(id=UUID(int=6), subject_code="subject")
 
-    async def create_session(session, session_id, record, started_at):
-        record.id, record.started_at = session_id, started_at
+    async def create_session(session, record):
         rows["record"] = record
 
     async def insert_key(session, key):
         rows["key"] = key
         return key
 
-    monkeypatch.setattr(service, "resolve_entry", AsyncMock(return_value=(survey, version, link)))
+    store = SimpleNamespace(id=3, connection_reference={"bind_key": "response"})
+    entry = SimpleNamespace(survey=survey, version=version, link=link, store=store, key=None, target=subject, identity=None)
+    monkeypatch.setattr(service, "resolve_entry", AsyncMock(return_value=(entry, version, content, store)))
     monkeypatch.setattr(service, "resolve_subject", AsyncMock(return_value=(subject, "recognition")))
-    monkeypatch.setattr(repository, "get_store", AsyncMock(return_value=SimpleNamespace(id=3, connection_reference={"bind_key": "response"})))
     monkeypatch.setattr(repository, "active_key", AsyncMock(return_value=None))
     monkeypatch.setattr(repository, "next_key_version", AsyncMock(return_value=SurveyKeyVersionId(1)))
     monkeypatch.setattr(repository, "insert_key", insert_key)
@@ -101,31 +102,33 @@ def test_start_commits_core_with_protected_material(issued, transaction):
 
 
 def test_start_uses_the_key_a_concurrent_start_inserted_first(issued, monkeypatch, transaction):
-    active_key = AsyncMock(side_effect=[None, issued.key])
+    active_key = AsyncMock(return_value=issued.key)
     create_session = AsyncMock()
     monkeypatch.setattr(repository, "active_key", active_key)
     monkeypatch.setattr(repository, "insert_key", AsyncMock(return_value=None))
     monkeypatch.setattr(repository, "create_session", create_session)
     asyncio.run(issued.service.start(transaction, None, StartSessionRequest(access={"type": "link_token", "token": "A" * 43}), None))
-    assert active_key.await_count == 2 and transaction.outcome == "committed"
-    record = create_session.await_args_list[0].args[2]
+    assert active_key.await_count == 1 and transaction.outcome == "committed"
+    record = create_session.await_args_list[0].args[1]
     assert record.key_version == issued.key.version and record.session_public_key != issued.record.session_public_key
 
 
 @pytest.mark.parametrize("assigned,claimed,error", [(True, True, None), (True, False, LinkAlreadyUsedError), (False, None, None)])
 def test_entry_claims_only_an_assigned_link_with_one_conditional_write(monkeypatch, assigned, claimed, error):
     link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6) if assigned else None)
-    row = SimpleNamespace(SurveyLink=link, Survey=SimpleNamespace(id=2), SurveyVersion=SimpleNamespace(id=4), assigned_user_id=None)
-    monkeypatch.setattr(respondents, "get_resolution", AsyncMock(return_value=row))
-    monkeypatch.setattr(service, "validate_entry", lambda survey, version, *args: version)
+    store = SimpleNamespace(connection_reference={"bind_key": "response"})
+    entry = SimpleNamespace(link=link, survey=SimpleNamespace(id=2), version=SimpleNamespace(id=4), store=store, assigned_user_id=None)
+    monkeypatch.setattr(repository, "get_entry", AsyncMock(return_value=entry))
+    monkeypatch.setattr(service, "validate_entry", lambda survey, version, *args: (version, "content"))
     consume = AsyncMock(return_value=link.id if claimed else None)
     monkeypatch.setattr(repository, "consume_link", consume)
     request = StartSessionRequest(access={"type": "link_token", "token": "A" * 43})
     if error:
         with pytest.raises(error):
-            asyncio.run(service.resolve_entry(None, None, request))  # type: ignore[arg-type]
+            asyncio.run(service.resolve_entry(None, None, request, None))  # type: ignore[arg-type]
     else:
-        assert asyncio.run(service.resolve_entry(None, None, request))[2] is link  # type: ignore[arg-type]
+        resolved, version, content, resolved_store = asyncio.run(service.resolve_entry(None, None, request, None))  # type: ignore[arg-type]
+        assert resolved.link is link and version is entry.version and content == "content" and resolved_store is store
     assert consume.await_count == (1 if assigned else 0)
 
 
@@ -170,7 +173,7 @@ def test_completion_does_not_claim_an_unobserved_revision(issued, monkeypatch, t
 
 def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch, transaction):
     material = SimpleNamespace(
-        SubmissionSession=issued.record, SurveyKeyVersion=issued.key, SurveyVersion=SimpleNamespace(content={"title": "Study", "sections": []})
+        SubmissionSession=issued.record, SurveyKeyVersion=issued.key, SurveyVersion=SimpleNamespace(content=SurveyContent(title="Study", sections=[]))
     )
     monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
     monkeypatch.setattr(responses, "get_response", AsyncMock(return_value=None))

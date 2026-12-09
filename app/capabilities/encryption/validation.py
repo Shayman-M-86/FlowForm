@@ -27,10 +27,11 @@ def compile_field(field: SurveyField) -> AnswerDefinition:
     return AnswerDefinition(field_uuid=field.uuid, answer_spec=field.answerSpec, allowed_options=options)
 
 
-def compile_definitions(content: dict) -> tuple[AnswerDefinition, ...]:
+def compile_definitions(content: SurveyContent | None) -> tuple[AnswerDefinition, ...]:
+    if content is None:
+        raise UnsupportedDefinitionError
     try:
-        document = SurveyContent.model_validate(content)
-        definitions = tuple(compile_field(block.field) for section in document.sections for block in section.blocks if isinstance(block, InputBlock))
+        definitions = tuple(compile_field(block.field) for section in content.sections for block in section.blocks if isinstance(block, InputBlock))
         if len(definitions) > MAX_FIELDS or len({definition.field_uuid for definition in definitions}) != len(definitions):
             raise ValueError("too many fields or duplicate field identities")
         return definitions
