@@ -14,14 +14,16 @@ email. A message ID means SES accepted the message, not that it was delivered.
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from aiobotocore.session import get_session
 from botocore.exceptions import BotoCoreError, ClientError
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
-from types_aiobotocore_sesv2 import SESV2Client
 
 from app.capabilities.email.errors import EmailNotConfiguredError, EmailSendError
+
+if TYPE_CHECKING:
+    from types_aiobotocore_sesv2 import SESV2Client
 
 
 class EmailService:

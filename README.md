@@ -15,6 +15,86 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 - [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
 - [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
 
+## Migration adapters
+
+The following entry points are intended to survive importing this repository as
+FlowForm's `backend/` directory. Run scripts from any working directory.
+
+```sh
+bash scripts/export-openapi.sh                         # writes openapi.yaml
+bash scripts/export-openapi.sh --check                 # fails on missing/stale output; never writes
+bash scripts/export-openapi.sh --output /tmp/api.yaml  # alternate destination
+python scripts/healthcheck.py                          # readiness on localhost:5000
+bash scripts/start.sh                                  # ASGI server on port 5000, two workers
+bash scripts/run-tests.sh --ai                         # compact application tests
+bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts
+bash scripts/run_backend_security.sh                   # locked dependency audit and Bandit
+bash scripts/export-schema.sh core                     # writes schema/core.sql
+bash scripts/export-schema.sh response                 # writes schema/response.sql
+```
+
+The exporter lives in `scripts/export_openapi.py`, alongside the other migration
+and development tools; it is excluded from the runtime image. Run it through
+the shell wrapper or `uv run python -m scripts.export_openapi` from the root.
+It needs the development dependencies, but no `.env`, credentials,
+database, running server, or external connections. It registers the actual
+routers with schema-only dependency declarations and uses the same OpenAPI
+configuration and route-documentation plugin as the running app. Tests compare
+the full exported and runtime schemas. Permission-protected operations carry
+`x-flowform-rbac: {permission: ...}`, as consumed by FlowForm's existing frontend
+generator. Authentication and Problem Details documentation are retained.
+The wrapper also accepts the leading `--` forwarded by pnpm. `.redocly.yaml`
+preserves FlowForm's existing validation configuration.
+
+The test wrapper passes pytest options through, including `-k` and explicit test
+paths; `--ai` selects compact output and `--verbose` selects verbose output.
+Pytest's configured default runs application tests, not FlowCheck's own suite.
+It does not create or rebuild Docker services. Legacy Docker-only flags fail
+with an explanation. PostgreSQL tests still require an explicitly configured
+disposable `FLOWFORM_TEST_POSTGRES_URL`; the latency benchmark remains opt-in.
+
+Checks can also run individually, for example `bash scripts/run-checks.sh types
+contracts`. All selected checks run before the script returns a combined failure
+status. Application typing covers `app`, `tests` and `scripts`; FlowCheck package
+fixtures are checked separately. Architecture checks report regressions against
+HEAD through `flowcheck diff`.
+
+The schema exporter compiles PostgreSQL DDL from the registered ORM metadata
+without a connection or application settings. Both database snapshots are
+checked by the `contracts` gate. It supports `--output` and read-only `--check`.
+FlowForm's SQL bootstrap can consume these in place of its old schema files,
+keeping its role creation, schema ownership, search paths and grants. The core
+snapshot includes deferred foreign keys after table creation. Apply these only
+to fresh databases: they are not Alembic upgrade revisions and do not convert
+existing data. Permission seeding remains a separate command.
+
+The security wrapper uses the locked `security` dependency group and retains
+FlowForm's High-severity/High-confidence Bandit thresholds. It audits public
+dependencies from all groups, including the workspace's dependencies. The local
+FlowCheck project and native cache wheel are excluded from public package lookup;
+the audit does not assess their own source or native code. Temporary audit input
+is removed on exit, and scans never create a repository `requirements.txt`.
+
+Build the runtime with `docker build -t flowform-api .`. After importing it as
+`backend/`, use `docker build -f backend/Dockerfile -t flowform-api backend`.
+The image installs the checked-in Python 3.14/Linux x86-64 cache wheel and
+production dependencies, without Rust or developer tools. It includes the
+regional RDS CA bundle. `HOST`, `PORT`, and `WEB_CONCURRENCY` configure the
+launch script; extra arguments are passed to Uvicorn. Changing `PORT` also
+requires overriding the health probe's `--url`.
+
+Supply deployment settings through environment variables and `/run/secrets`.
+Docker's writable `/dev/shm` supplies the cache's private tmpfs directory, even
+with `--read-only`; workers in this container share it. Size shared memory for
+the configured cache capacity. Do not bake `.env` or secrets into the image.
+The probe accepts `--url` and `--timeout`, and returns 0 only for HTTP 200.
+The image performs no schema migrations or permission seeding on startup.
+
+These adapters do not yet add RDS IAM authentication, versioned database
+migrations, or the surrounding FlowForm deployment changes. Browser tracing
+headers (`traceparent`, `tracestate`, `baggage`) are allowed by CORS alongside
+the permission-token header.
+
 Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; IAM authentication is not supported yet). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
 
 ## Architecture

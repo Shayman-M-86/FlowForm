@@ -12,11 +12,23 @@ A handler's own ``responses`` entries and ``security`` win. Litestar builds the
 schema on first use, after every route is registered.
 """
 
+from dataclasses import dataclass, field
+from functools import partial
+from typing import cast
+
+from litestar.openapi.spec import Operation
 from litestar.plugins import ReceiveRoutePlugin
 from litestar.routes import BaseRoute, HTTPRoute
 
 from app.api.middleware.authentication import security_for
 from app.api.problems import error_responses
+
+
+@dataclass
+class PermissionOperation(Operation):
+    """The permission extension consumed by FlowForm's frontend generator."""
+
+    rbac: dict[str, str] | None = field(default=None, metadata={"alias": "x-flowform-rbac"})
 
 
 class RouteDocumentation(ReceiveRoutePlugin):
@@ -28,3 +40,7 @@ class RouteDocumentation(ReceiveRoutePlugin):
             responses.update(handler.responses or {})
             handler.responses = responses
             handler.security = handler.security or security_for(handler)
+            if permission := handler.opt.get("permission"):
+                # Litestar calls operation_class with the operation's fields.
+                # Bind the route's permission without a class per endpoint.
+                handler.operation_class = cast(type[Operation], partial(PermissionOperation, rbac={"permission": permission}))

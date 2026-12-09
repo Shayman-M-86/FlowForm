@@ -6,14 +6,16 @@ personal data or secrets. Construction does no network I/O.
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
 from botocore.exceptions import BotoCoreError, ClientError
-from types_aiobotocore_kms import KMSClient
 
 from app.core.errors import ApplicationError, UnavailableError
+
+if TYPE_CHECKING:
+    from types_aiobotocore_kms import KMSClient
 
 
 class KMSUnavailableError(UnavailableError):

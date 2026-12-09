@@ -45,7 +45,7 @@ def cors_config(settings: Settings) -> CORSConfig | None:
         allow_origins=settings.flowform.cors.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token"],
+        allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token", "traceparent", "tracestate", "baggage"],
         expose_headers=["FlowForm-Permission-Token"],
     )
 
@@ -54,6 +54,9 @@ def openapi_config() -> OpenAPIConfig:
     return OpenAPIConfig(
         title="FlowForm API",
         version="0.1.0",
+        # Public operations inherit no bearer requirement; protected operations
+        # declare theirs through RouteDocumentation. Also satisfies Redocly.
+        security=[],
         render_plugins=[ScalarRenderPlugin()],
         components=Components(security_schemes=SECURITY_SCHEMES),
     )

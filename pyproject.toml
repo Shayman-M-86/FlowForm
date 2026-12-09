@@ -35,6 +35,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pyyaml>=6,<7",
     "opentelemetry-test-utils>=0.66b2",
     "pyrefly>=1.5,<2",
     "pytest>=9.2.0",
@@ -42,9 +43,14 @@ dev = [
     "types-aiobotocore[kms,sesv2]>=3.10.0",
     "types-networkx>=3.4",
     "vulture>=2.16,<3",
+    "types-pyyaml>=6,<7",
 ]
 flowcheck = [
     "flowcheck",
+]
+security = [
+    "bandit>=1.8,<2",
+    "pip-audit>=2,<3",
 ]
 
 # Checking process ------------------------------------------------------------
