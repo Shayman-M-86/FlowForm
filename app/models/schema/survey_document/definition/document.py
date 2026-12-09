@@ -102,7 +102,7 @@ class SurveyContent(DataModel):
     each with its own UUID."""
 
     title: SurveyTitle
-    description:  Annotated[str, StringConstraints(max_length=1000)] | None = None
+    description: Annotated[str, StringConstraints(max_length=1000)] | None = None
     sections: Annotated[list[SurveySection], LIMITED_LIST]
     workflow: SurveyWorkflow | None = None
 

@@ -86,9 +86,6 @@ class MatchingValue(AnswerModel):
                 raise ValueError("duplicate matching matches")
 
 
-
-
-
 class ResponseChoiceSet(RootModel[ChoiceValues]):
     """Option UUIDs with authored selection-count validation."""
 

@@ -75,6 +75,15 @@ def test_framework_errors_share_the_format(client):
         assert response.headers["content-type"] == "application/problem+json"
 
 
+def test_a_framework_error_titles_its_status_and_details_the_occurrence(client):
+    response = client.post("/respondent/links/resolve", json={"unexpected": 1})
+    body = response.json()
+    assert response.status_code == 400
+    assert body["title"] == "Bad Request"
+    assert body["detail"] == "Validation failed for POST /respondent/links/resolve"
+    assert {"message": "Extra inputs are not permitted", "key": "unexpected"} in body["extra"]
+
+
 def test_only_failures_are_logged(client, caplog):
     with caplog.at_level(logging.INFO):
         for name in ("SurveyNotFoundError", "ConflictError", "RejectedError"):

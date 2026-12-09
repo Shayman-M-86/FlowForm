@@ -117,6 +117,14 @@ def ask_live(capsys, *words):
     return answer(system_repository(), words)
 
 
+def test_a_behaviour_named_exactly_is_chosen_over_longer_names_containing_it(capsys):
+    _, listing = ask_live(capsys, "behaviour")
+    names = [item["name"] for item in listing["behaviours"]]
+    name = next(name for name in names if sum(name.lower() in other.lower() for other in names) > 1)
+    code, data = ask_live(capsys, "behaviour", name)
+    assert code == 0 and data["name"] == name
+
+
 def test_io_paths_query_exposes_structured_external_sequences(capsys):
     code, data = ask_live(capsys, "io-paths", "app.features.surveys.routes.get_survey")
     assert code == 0 and data["paths"]

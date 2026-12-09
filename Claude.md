@@ -115,6 +115,7 @@ Errors are defined close to the component that understands them.
 - Feature errors.py defines feature-specific errors.
 - Repositories and integrations may translate recognized infrastructure failures.
 - api/errors.py maps each category to an HTTP response, so new errors need no wiring.
+- api/openapi.py documents each route's error responses (api/problems.py) and security (the authentication middleware's opts) in OpenAPI; routes declare neither.
 - Workers determine retry or failure behaviour.
 Feature services raise meaningful application errors rather than constructing HTTP responses.
 Locations: Feature-local repositories, app/repositories/, and app/database/.

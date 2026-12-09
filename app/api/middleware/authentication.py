@@ -18,10 +18,12 @@ from auth0_api_python import AuthServerUnavailableError, VerifyAccessTokenError
 from auth0_api_python.errors import InvalidAuthSchemeError, MissingAuthorizationError
 from litestar.connection import ASGIConnection
 from litestar.exceptions import NotAuthorizedException
+from litestar.handlers import HTTPRouteHandler
 from litestar.middleware.authentication import (
     AbstractAuthenticationMiddleware,
     AuthenticationResult,
 )
+from litestar.openapi.spec import Reference, SecurityRequirement, SecurityScheme
 from litestar.types import ASGIApp
 
 from app.core.settings import Settings
@@ -32,6 +34,27 @@ from app.models.schema.types import UserId
 BEARER_HEADERS = {"WWW-Authenticate": "Bearer"}
 # Auth0's grant-type claim on client-credentials access tokens.
 MACHINE_GRANT = "client-credentials"
+
+# OpenAPI: the scheme every authenticated route documents. Routes declare nothing;
+# security_for reads the same opts this middleware does.
+BEARER_SCHEME = "BearerAuth"
+SECURITY_SCHEMES: dict[str, SecurityScheme | Reference] = {
+    BEARER_SCHEME: SecurityScheme(type="http", scheme="bearer", bearer_format="JWT", description="An Auth0 access token."),
+}
+
+
+def authenticates(handler: HTTPRouteHandler) -> bool:
+    """Whether this middleware checks the route's requests (``exclude_from_auth`` opts out)."""
+    return not handler.opt.get("exclude_from_auth")
+
+
+def security_for(handler: HTTPRouteHandler) -> list[SecurityRequirement]:
+    """The route's OpenAPI security: a bearer token required, optional (``optional_auth``), or none."""
+    if not authenticates(handler):
+        return []
+    if handler.opt.get("optional_auth"):
+        return [{BEARER_SCHEME: []}, {}]  # OpenAPI's empty requirement: no token is also accepted
+    return [{BEARER_SCHEME: []}]
 
 
 class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):

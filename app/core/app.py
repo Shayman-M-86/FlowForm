@@ -33,6 +33,7 @@ from app.api.guards.machine import MachineClientGuard
 from app.api.guards.permissions.before_send import attach_permission_token
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
+from app.api.openapi import RouteDocumentation
 from app.api.routers import routers
 from app.capabilities.email.api import email_lifespan
 from app.capabilities.email.service import EmailService
@@ -140,7 +141,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
-        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), *telemetry_plugins],
+        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), RouteDocumentation(), *telemetry_plugins],
         lifespan=[
             partial(http_lifespan, http=http),
             partial(key_cache_lifespan, settings=settings),

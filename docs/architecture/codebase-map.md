@@ -68,9 +68,19 @@ app/
 **Does not own:** Defining the errors. Those live in `core/errors.py` and each feature's `errors.py`.
 **Consumers:** `core/app.py`.
 
+### `app/api/problems.py`: error documentation
+**Responsibility:** Documents every operation's error responses in OpenAPI as the problem details the API sends, derived from the route so routes declare nothing.
+**Owns:** `ProblemDetails` and `ValidationProblem` (the documented bodies) and `error_responses`: 400 (input), 413 (body), 401 (authenticates), 403 (guards) and `default` for a handler.
+**Consumers:** `api/openapi.py`.
+
+### `app/api/openapi.py`: route documentation
+**Responsibility:** Fills in OpenAPI documentation every route would otherwise have to declare.
+**Owns:** `RouteDocumentation`, a route-receiving plugin that sets each handler's `responses` (from `api/problems.py`) and `security` (from `security_for` in the authentication middleware). A handler's own entries win.
+**Consumers:** `core/app.py`.
+
 ### `app/api/middleware/authentication.py`: identity
 **Responsibility:** Turns an `Authorization: Bearer` header into a verified FlowForm user, with no database lookup ([authentication.md](authentication.md)).
-**Owns:** `Auth0AuthenticationMiddleware`. The mapping of failures to 401, including a user token without a valid user claim. The exclusion rule for public routes. `MACHINE_GRANT`, how a client-credentials token is recognised.
+**Owns:** `Auth0AuthenticationMiddleware`. The mapping of failures to 401, including a user token without a valid user claim. The exclusion rule for public routes. `MACHINE_GRANT`, how a client-credentials token is recognised. How a route's authentication is documented in OpenAPI: `SECURITY_SCHEMES`, `authenticates` and `security_for`.
 **Exposes:** `request.user` (`UserId`, or None for a machine token) and `request.auth` (verified access claims).
 **Does not own:** HTTP and JWKS communication or signature checks, which belong to `integrations/auth0.py` and the Auth0 SDK. Also not permissions.
 **Consumers:** `core/app.py` (runs on every request except excluded ones).

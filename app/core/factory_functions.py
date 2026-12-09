@@ -15,8 +15,10 @@ from litestar.config.cors import CORSConfig
 from litestar.di import Provide
 from litestar.logging.config import LoggingConfig
 from litestar.openapi import OpenAPIConfig
+from litestar.openapi.spec import Components
 from litestar.openapi.plugins import ScalarRenderPlugin
 
+from app.api.middleware.authentication import SECURITY_SCHEMES
 from app.api.services import FeatureService
 from app.core.settings import Settings
 from app.integrations.kms import KMS
@@ -53,6 +55,7 @@ def openapi_config() -> OpenAPIConfig:
         title="FlowForm API",
         version="0.1.0",
         render_plugins=[ScalarRenderPlugin()],
+        components=Components(security_schemes=SECURITY_SCHEMES),
     )
 
 

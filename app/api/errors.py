@@ -32,6 +32,7 @@ its full traceback.
 
 import logging
 from functools import partial
+from http import HTTPStatus
 
 from litestar import Request, Response
 from litestar.exceptions import HTTPException
@@ -97,12 +98,17 @@ def application_failure(request: Request, error: ApplicationError) -> Response:
 
 
 def http_error(request: Request, error: HTTPException) -> Response:
-    """Litestar's own exceptions keep their status, headers and extra fields."""
+    """Litestar's own exceptions keep their status, headers and extra fields.
+
+    Like every other response, ``title`` is the status's standard phrase and
+    ``detail`` explains this occurrence.
+    """
     if error.status_code >= HTTP_500_INTERNAL_SERVER_ERROR:
         log_failure(request, error)
     return ProblemDetailsException(
         status_code=error.status_code,
-        title=error.detail,
+        title=HTTPStatus(error.status_code).phrase,
+        detail=error.detail,
         extra=error.extra,
         headers=error.headers,
     ).to_response(request)

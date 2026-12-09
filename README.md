@@ -118,6 +118,18 @@ constraints in schemas and parameters instead, and let the authentication
 middleware and guards reject requests. An exception's own message is for logs
 only. Expected outcomes are not logged as failures; an unavailable dependency
 logs a warning with its cause; anything reported as a 500 logs its traceback.
+Every response's `title` is its status's standard phrase and `detail` explains
+this occurrence; invalid input also lists each failure under `extra`.
+
+OpenAPI documents these responses without any declaration on the routes:
+[app/api/problems.py](app/api/problems.py) derives each operation's error
+responses from the route itself (400 where it takes input, 413 where it takes a
+body, 401 where it authenticates, 403 where it has guards) and documents every
+other status under `default`, all as `application/problem+json`. The same
+plugin ([app/api/openapi.py](app/api/openapi.py)) documents each operation's
+security from the opts the authentication middleware reads: a bearer token is
+required by default, optional with `optional_auth`, and absent with
+`exclude_from_auth`.
 
 ## Database migrations
 

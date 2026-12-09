@@ -483,6 +483,8 @@ def behaviours(index: Index, args) -> tuple[dict, list[str]]:
         text += [f"  {item.name:<60} entry {', '.join(r.rsplit('.', 1)[-1] for r in item.roots)}" for item in found]
         return {"behaviours": [{"name": item.name, "entry_points": list(item.roots)} for item in found]}, text
     matches = [item for item in found if args.name.lower() in item.name.lower()]
+    # A name that is exactly one behaviour's is that behaviour, even when it is part of others.
+    matches = [item for item in matches if item.name.lower() == args.name.lower()] or matches
     if len(matches) != 1:
         names = "\n".join(f"  {item.name}" for item in (matches or found))
         raise QueryError(f"{args.name!r} matches {len(matches)} behaviours:\n{names}")
