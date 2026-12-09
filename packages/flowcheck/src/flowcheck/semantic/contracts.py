@@ -19,10 +19,10 @@ from flowcheck import architecture as a
 SECURITY_CONTRACTS = {
     a.USER_GUARD_ENTRY: "ddd0c718032b68ceb4e016adf48a1bed08092dcecfdbc2cf171b97e86d5ad51c",
     a.GUARD_ENTRY: "1601e715b3d4dda83a0002878e26e7be2d026196c7e6ab3fc2f6f2829a7dd9df",
-    f"{a.AUTH}.__init__": "0675dadfbbaa5de39d5101618f6c83860cdf6358a2b82637c87b7281ba301acd",
+    f"{a.AUTH}.__init__": "34a155315fe789a07f86ba8b8c0b8f51600612265ce4781c04807d24b0d1bfa3",
     f"{a.AUTH}.authenticate_request": "077922b8ae258859c5dcff9667b71ffcd5fba25e60dc8edbfb00ae5a54a60296",
     f"{a.AUTH}.user_id": "e6a69166ed1385f102d49c31d77bcea8063ec3aa2fcc4e1f196f1aacf54d1e79",
-    a.AUTH0_CLIENT: "55a6f63ee2c4b1a010dd50abe4d14702dfac8f06bee2a2df11563eae8b666bc4",
+    a.AUTH0_CLIENT: "9f2cc649d24459ce9f5472e52f9f53702939467b7841d4820c12cf4023717902",
     f"{a.GUARD}.__init__": "5fdd0b3a96cbd5970edeed466986414a0e274189950817510ea38bf9727afdf1",
     f"{a.GUARD}.__call__": "325741870a0bb4b68901431826c0e0c13c470d6835175a84dff5df40076c8692",
     a.TOKENS_READ: "dde41b86fc8f5b0330a73ca24cc878dcb132bc8b433b27fbff655b2396c82ae4",

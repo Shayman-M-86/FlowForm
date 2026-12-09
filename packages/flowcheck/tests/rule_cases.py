@@ -1295,6 +1295,16 @@ CASES = [
                 pass
             return result
     """,
+            # The last value of a pass is read by the while test that runs next.
+            """
+        def probe(items: list[int]) -> int:
+            total = 0
+            after = 0
+            while batch := [item for item in items if item > after][:2]:
+                total += len(batch)
+                after = batch[-1]
+            return total
+    """,
         ),
     ),
     Case(

@@ -342,6 +342,10 @@ class Flows:
                 self.store(node.target, frozenset({guard}), body)
             self.block(node.body, body)
             body.env = union([before, body.env])
+            if isinstance(node, nodes.While):
+                # A while test runs again after each pass: what the body defines
+                # reaches it (`while batch := fetch(after): ... after = ...`).
+                self.guard(test, Scope(scope.symbol, scope.kind, body.env, scope.guards), name)
         scope.env = body.env
         return self.block(node.orelse, scope) if node.orelse else False
 

@@ -46,7 +46,13 @@ class ProblemDetails(BaseModel):
 
 
 class InvalidField(BaseModel):
-    """One input that failed validation."""
+    """One input that failed validation.
+
+    ``source`` says where it was sent. ``key`` names it: a parameter's name, or
+    the dotted path into the request body (``answers.0.field_uuid``); a failure
+    of the body as a whole (missing, malformed, not an object) has no key.
+    ``source`` is absent only when a required parameter was missing.
+    """
 
     message: str
     key: str | None = None
@@ -54,7 +60,7 @@ class InvalidField(BaseModel):
 
 
 class ValidationProblem(ProblemDetails):
-    """Input that failed validation, with each failure under ``extra``."""
+    """Input that failed validation, with each failure under ``extra``: always at least one."""
 
     extra: list[InvalidField]
 
