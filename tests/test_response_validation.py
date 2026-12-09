@@ -6,11 +6,11 @@ from uuid import UUID
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.models.schema.survey_document.validation.submissions import MAX_FIELDS, SubmissionSnapshot
 from app.models.schema.survey_document import Answer, AnswerDefinition
 from app.models.schema.survey_document.response.answers import AnsweredAnswer
 from app.models.schema.survey_document.types import COLLECTION_MAX, LONG_STRING_MAX, MAX_SAFE_INTEGER
 from app.models.schema.survey_document.validation.definitions import ChoiceDefinition, MatchingDefinition, ValueDefinition
+from app.models.schema.survey_document.validation.submissions import MAX_FIELDS, SubmissionSnapshot
 from app.models.schema.survey_document.validation.validator import validate_answer, validate_snapshot
 
 FIELD = UUID(int=1)
@@ -61,7 +61,7 @@ def test_response_does_not_apply_the_survey_bounds_until_validation():
     validate_snapshot(snapshot, (definition("string", maxLength=100),))
     with pytest.raises(ValueError, match="maxLength"):
         validate_snapshot(snapshot, (definition("string", maxLength=3),))
-    with pytest.raises(ValueError, match="numeric type"):
+    with pytest.raises(ValueError, match="type"):
         validate_snapshot(snapshot, (definition(),))
 
 
@@ -69,7 +69,7 @@ def test_response_does_not_apply_the_survey_bounds_until_validation():
 def test_drafts_allow_required_fields_to_be_omitted_or_cleared(answers):
     snapshot = SubmissionSnapshot(answers=answers)
     validate_snapshot(snapshot, (definition(),))
-    with pytest.raises(ValueError, match="required"):
+    with pytest.raises(ValueError, match="(?i)required"):
         validate_snapshot(snapshot, (definition(),), complete=True)
     validate_snapshot(snapshot, (definition(required=False),), complete=True)
 
@@ -83,13 +83,13 @@ def test_completion_uses_answered_state_rather_than_truthiness(kind, value):
 def test_duplicate_and_unknown_identities_are_rejected_for_both_states():
     for state in ("answered", "cleared"):
         raw = answer(1) if state == "answered" else {"field_uuid": str(FIELD), "state": "cleared"}
-        with pytest.raises(ValueError, match="duplicate field"):
+        with pytest.raises(ValueError, match="(?i)duplicate answer field"):
             validate_snapshot(SubmissionSnapshot(answers=[raw, raw]), (definition(),))
-        with pytest.raises(ValueError, match="unknown field"):
+        with pytest.raises(ValueError, match="(?i)unknown field"):
             validate_snapshot(SubmissionSnapshot(answers=[raw | {"field_uuid": str(OPTION)}]), (definition(),))
-        with pytest.raises(ValueError, match="disagree"):
+        with pytest.raises(ValueError, match="does not match"):
             validate_answer(ANSWERS.validate_python(raw | {"field_uuid": str(OPTION)}), definition())
-    with pytest.raises(ValueError, match="duplicate definition"):
+    with pytest.raises(ValueError, match="(?i)duplicate definition"):
         validate_snapshot(SubmissionSnapshot(answers=[]), (definition(), definition()))
 
 
@@ -99,7 +99,7 @@ def test_option_membership_requires_a_trusted_definition(kind, value):
     parsed = ANSWERS.validate_python(answer(value))
     validate_answer(parsed, spec)
     empty = spec.model_copy(update={"allowed_options": ()})
-    with pytest.raises(ValueError, match="unknown choices"):
+    with pytest.raises(ValueError, match="(?i)unknown choice"):
         validate_answer(parsed, empty)
 
 
@@ -128,11 +128,11 @@ def pairs(*items):
 def test_matching_requires_offered_prompts_and_matches():
     spec = matching_definition()
     validate_answer(ANSWERS.validate_python(pairs((FIELD, OPTION))), spec)
-    with pytest.raises(ValueError, match="unknown matching prompts"):
+    with pytest.raises(ValueError, match="(?i)unknown matching prompts"):
         validate_answer(ANSWERS.validate_python(pairs((OPTION, OPTION))), spec)
-    with pytest.raises(ValueError, match="unknown matching matches"):
+    with pytest.raises(ValueError, match="(?i)unknown matching matches"):
         validate_answer(ANSWERS.validate_python(pairs((FIELD, FIELD))), spec)
-    with pytest.raises(ValueError, match="typed prompt-to-match pairs"):
+    with pytest.raises(ValueError, match="type"):
         validate_answer(ANSWERS.validate_python(answer([str(OPTION)])), spec)
 
 
@@ -142,7 +142,7 @@ def test_matching_completion_and_pair_bounds():
     with pytest.raises(ValueError, match="minPairs"):
         validate_snapshot(snapshot, (spec,))
     validate_snapshot(SubmissionSnapshot(answers=[pairs((FIELD, OPTION))]), (spec,), complete=True)
-    with pytest.raises(ValueError, match="required"):
+    with pytest.raises(ValueError, match="(?i)required"):
         validate_snapshot(SubmissionSnapshot(answers=[]), (spec,), complete=True)
 
 

@@ -2,12 +2,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.pagination import Page, offset
 from app.api.services import FeatureService
-from app.capabilities.encryption.errors import InvalidProtectedMaterialError, UnsupportedDefinitionError
+from app.capabilities.encryption.errors import InvalidProtectedMaterialError
 from app.capabilities.encryption.recovery import ResponseRecovery
-from app.capabilities.encryption.validation import compile_definitions, validate_snapshot
 from app.features.submission_results import repository
 from app.features.submission_results.errors import ResponseNotFoundError
 from app.features.submission_results.schemas import ResponseRead, SessionRead
+from app.models.schema.survey_document.validation.compile import compile_definitions
+from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId
 from app.repositories import responses
 
@@ -35,8 +36,10 @@ class ResultService(FeatureService):
         snapshot = None
         if row is not None:
             snapshot = await self.recovery.decrypt(record, key, row, locator)
+            if version.content is None:
+                raise InvalidProtectedMaterialError
             try:
                 validate_snapshot(snapshot, compile_definitions(version.content))
-            except (ValueError, UnsupportedDefinitionError) as error:
+            except ValueError as error:
                 raise InvalidProtectedMaterialError from error
         return ResponseRead(session=SessionRead.model_validate(record), revision=str(row.revision) if row else None, snapshot=snapshot)

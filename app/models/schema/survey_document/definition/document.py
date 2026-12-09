@@ -1,8 +1,8 @@
 """Canonical survey document hierarchy, independent of transport and storage."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from app.models.schema.enums import NoticeTone
 from app.models.schema.survey_document.base import DataModel
@@ -10,6 +10,7 @@ from app.models.schema.survey_document.definition.conditions import SurveyWorkfl
 from app.models.schema.survey_document.definition.fields import SurveyField
 from app.models.schema.survey_document.types import (
     LIMITED_LIST,
+    MAX_FIELDS,
     SURVEY_BLOCKS,
     ContentText,
     HeadingLevel,
@@ -97,9 +98,24 @@ class SurveySection(DataModel):
 
 
 class SurveyContent(DataModel):
-    """Portable authored survey content."""
+    """Portable authored survey content: at most MAX_FIELDS answerable fields,
+    each with its own UUID."""
 
     title: SurveyTitle
     description:  Annotated[str, StringConstraints(max_length=1000)] | None = None
     sections: Annotated[list[SurveySection], LIMITED_LIST]
     workflow: SurveyWorkflow | None = None
+
+    # flowcheck: ignore[FF-R1-002] also how validation/compile.py walks the fields
+    def input_fields(self) -> list[SurveyField]:
+        """The answerable fields, in document order."""
+        return [block.field for section in self.sections for block in section.blocks if isinstance(block, InputBlock)]
+
+    @model_validator(mode="after")
+    def fields_are_limited_and_distinct(self) -> Self:
+        fields = self.input_fields()
+        if len(fields) > MAX_FIELDS:
+            raise ValueError(f"a survey has at most {MAX_FIELDS} answerable fields")
+        if len({field.uuid for field in fields}) != len(fields):
+            raise ValueError("duplicate field identities")
+        return self

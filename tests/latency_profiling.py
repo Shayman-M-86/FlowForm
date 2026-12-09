@@ -32,7 +32,7 @@ from app.capabilities.encryption import material, snapshots
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import SubmissionClaims, SubmissionHeader, SubmissionIssuer, SubmissionVerifier
-from app.capabilities.respondents import repository as respondents
+from app.features.respondent_links import repository as respondents
 from app.features.respondent_links import service as links
 from app.features.submission_sessions import repository as sessions
 from app.features.submission_sessions import service as starts

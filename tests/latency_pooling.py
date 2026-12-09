@@ -39,16 +39,6 @@ def install_single_query_ping(monkeypatch):
     monkeypatch.setattr(PGDialect_asyncpg, "do_ping", single_query_ping)
 
 
-def read_only_resolution(original):
-    async def resolve(session, user_id, token):
-        # Resolution is a single read-only SELECT. Keep start/verify/save on
-        # their existing transactional connections and leave health checks on.
-        await session.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
-        return await original(session, user_id, token)
-
-    return resolve
-
-
 @asynccontextmanager
 async def native_lifespan(app, *, pool, original):
     await pool.open(wait=True)

@@ -51,7 +51,7 @@ STRUCTURAL_READ_NAMES = frozenset({"get", "get_grant", "fetch", "find", "load", 
 # Free functions in these packages are analysed as context-free roots.
 UNBOUND_ROOT_PACKAGES = (f"{FEATURES}.", f"{CAPABILITIES}.", f"{WORKERS}.")
 # Modules a tool executes directly, outside the application (FF-R8-001 roots).
-ENTRY_MODULES = ("app.database.migrations.env", "app.database.seed_permissions")
+ENTRY_MODULES = ("app.database.migrations.env", "app.database.seed_permissions", "app.core.submission_cleanup")
 
 # FlowForm-owned symbols ---------------------------------------------------------
 

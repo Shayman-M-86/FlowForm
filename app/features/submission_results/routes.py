@@ -22,6 +22,7 @@ async def list_sessions(
     return await submission_result_service.list(core_session, project_id, survey_id, page, page_size)
 
 
+# flowcheck: ignore[FF-C-004, FF-C-007] one result read must recover keys, decrypt and validate the pinned survey; these capability calls belong to that operation
 @get("/{session_id:uuid}/response", cache_control=CacheControlHeader(no_store=True))
 async def get_response(
     project_id: PathProjectId,

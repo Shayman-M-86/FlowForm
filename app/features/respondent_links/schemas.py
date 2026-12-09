@@ -1,10 +1,16 @@
-"""Respondent contracts: a link's metadata and the published survey document.
+"""Respondent contracts: a link's metadata, the published survey document and
+the survey access token resolution issues.
 
 Link credentials and subject contact details are never echoed in responses.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from dataclasses import dataclass
 
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Row
+
+from app.capabilities.survey_invitations.tokens import InvitationToken
+from app.models.orm import ProjectSubject
 from app.models.schema.enums import SurveyLinkAssignmentSource, SurveyLinkType, SurveyVisibility
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import (
@@ -14,7 +20,6 @@ from app.models.schema.types import (
     SurveyId,
     SurveyLinkId,
     SurveyLinkName,
-    SurveyLinkToken,
     SurveyTitle,
     SurveyVersionId,
     Timestamp,
@@ -22,9 +27,11 @@ from app.models.schema.types import (
 
 
 class ResolveLinkRequest(BaseModel):
+    """The invitation from the link's url fragment."""
+
     model_config = ConfigDict(extra="forbid")
 
-    token: SurveyLinkToken
+    invitation: InvitationToken
 
 
 class LinkRead(BaseModel):
@@ -62,7 +69,49 @@ class PublishedVersionRead(BaseModel):
     content: SurveyContent
 
 
-class ResolvedLink(BaseModel):
-    link: LinkRead
+class SurveyAccessRead(BaseModel):
+    """The survey access token submission start takes, and when it expires
+    (seconds since the epoch)."""
+
+    token: str
+    expires_at: int
+
+
+class ResolvePublicSurveyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public_slug: Slug
+
+
+class ResolvedSurvey(BaseModel):
     survey: SurveyRead
     published_version: PublishedVersionRead
+    access: SurveyAccessRead
+
+
+class ResolvedLink(ResolvedSurvey):
+    link: LinkRead
+
+
+@dataclass(frozen=True, slots=True)
+class Recognition:
+    """A live browser token in the entry's project, and the subject it names."""
+
+    token_hash: str
+    subject: ProjectSubject
+    # The subject's canonical subject when it is an alias.
+    canonical: ProjectSubject | None
+
+
+@dataclass(frozen=True, slots=True)
+class Identity:
+    """The account and browser identity with_identity adds to an entry's read."""
+
+    account_subject: ProjectSubject | None
+    recognition: Recognition | None
+
+
+def identity_of(row: Row) -> Identity:
+    """The identity columns of a row read through with_identity."""
+    recognition = Recognition(row.token_hash, row.subject, row.canonical) if row.token_hash is not None else None
+    return Identity(row.account_subject, recognition)

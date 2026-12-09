@@ -6,28 +6,37 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_bytes
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from pydantic import SecretStr
 
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.respondents.errors import LinkAlreadyUsedError
+from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.features.submission_results import repository as result_repository
 from app.features.submission_results.service import ResultService
 from app.features.submission_sessions import repository, service
-from app.features.submission_sessions.errors import SnapshotRevisionError
+from app.features.submission_sessions.errors import LinkAlreadyUsedError, SnapshotRevisionError
 from app.features.submission_sessions.schemas import CompleteSessionRequest, StartSessionRequest
 from app.integrations.kms import KMS
 from app.models.orm import EncryptedResponse
-from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.types import ProjectId, SnapshotRevision, SurveyId, SurveyKeyVersionId
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
+from app.models.schema.types import ProjectId, SnapshotRevision, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId
 from app.repositories import responses
 from app.workers.submission_cleanup import cleanup_batch
+
+
+def grant(subject_id: Any, link_id: Any, single_use: bool) -> SurveyAccessGrant:
+    """Access to version 4 of survey 2 in project 1."""
+    return SurveyAccessGrant(
+        ProjectId(1), SurveyId(2), SurveyVersionId(4), SubjectId(subject_id), None, SurveyLinkId(link_id) if link_id else None, single_use
+    )
 
 
 class MemoryKMS(KMS):
@@ -65,9 +74,9 @@ def issued(monkeypatch, transaction, credential):
         return key
 
     store = SimpleNamespace(id=3, connection_reference={"bind_key": "response"})
-    entry = SimpleNamespace(survey=survey, version=version, link=link, store=store, key=None, target=subject, identity=None)
-    monkeypatch.setattr(service, "resolve_entry", AsyncMock(return_value=(entry, version, content, store)))
-    monkeypatch.setattr(service, "resolve_subject", AsyncMock(return_value=(subject, "recognition")))
+    entry = repository.StartContext(survey=survey, version=version, store=store, key=None, subject=subject)  # type: ignore[arg-type]
+    monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=entry))
+    monkeypatch.setattr(repository, "consume_link", AsyncMock(return_value=link.id))
     monkeypatch.setattr(repository, "active_key", AsyncMock(return_value=None))
     monkeypatch.setattr(repository, "next_key_version", AsyncMock(return_value=SurveyKeyVersionId(1)))
     monkeypatch.setattr(repository, "insert_key", insert_key)
@@ -80,18 +89,19 @@ def issued(monkeypatch, transaction, credential):
 
     monkeypatch.setattr(repository, "mark_completed", mark_completed)
     issuer = credential.issuer
-    session_service = service.SessionService(keys, issuer, ResponseRecovery(keys, "response"))
-    result, recognition = asyncio.run(
-        session_service.start(transaction, None, StartSessionRequest(access={"type": "link_token", "token": "A" * 43}), None)
-    )
+    access = SurveyAccess(SecretStr("s" * 32))
+    access_token = access.issue(grant(subject.id, link.id, True), None).token
+    request = StartSessionRequest(access_token=access_token)
+    session_service = service.SessionService(access, keys, issuer, ResponseRecovery(keys, "response"))
+    result = asyncio.run(session_service.start(transaction, None, request))
     return SimpleNamespace(
-        **rows, service=session_service, keys=keys, kms=kms, response=result, recognition=recognition, verifier=credential.verifier
+        **rows, service=session_service, keys=keys, kms=kms, response=result, request=request, context=entry, verifier=credential.verifier
     )
 
 
 def test_start_commits_core_with_protected_material(issued, transaction):
     assert transaction.outcome == "committed"
-    assert issued.recognition == "recognition"
+    assert issued.record.project_subject_id == issued.context.subject.id
     assert len(issued.record.session_public_key) == 1216
     assert len(issued.record.protected_private_key) == 1232
     assert len(issued.record.protected_response_locator) == 60
@@ -107,29 +117,31 @@ def test_start_uses_the_key_a_concurrent_start_inserted_first(issued, monkeypatc
     monkeypatch.setattr(repository, "active_key", active_key)
     monkeypatch.setattr(repository, "insert_key", AsyncMock(return_value=None))
     monkeypatch.setattr(repository, "create_session", create_session)
-    asyncio.run(issued.service.start(transaction, None, StartSessionRequest(access={"type": "link_token", "token": "A" * 43}), None))
+    asyncio.run(issued.service.start(transaction, None, issued.request))
     assert active_key.await_count == 1 and transaction.outcome == "committed"
     record = create_session.await_args_list[0].args[1]
     assert record.key_version == issued.key.version and record.session_public_key != issued.record.session_public_key
 
 
 @pytest.mark.parametrize("assigned,claimed,error", [(True, True, None), (True, False, LinkAlreadyUsedError), (False, None, None)])
-def test_entry_claims_only_an_assigned_link_with_one_conditional_write(monkeypatch, assigned, claimed, error):
-    link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6) if assigned else None)
-    store = SimpleNamespace(connection_reference={"bind_key": "response"})
-    entry = SimpleNamespace(link=link, survey=SimpleNamespace(id=2), version=SimpleNamespace(id=4), store=store, assigned_user_id=None)
-    monkeypatch.setattr(repository, "get_entry", AsyncMock(return_value=entry))
-    monkeypatch.setattr(service, "validate_entry", lambda survey, version, *args: (version, "content"))
-    consume = AsyncMock(return_value=link.id if claimed else None)
+def test_entry_claims_only_an_assigned_link_with_one_conditional_write(issued, monkeypatch, transaction, assigned, claimed, error):
+    previous = issued.service.access.verify(issued.request.access_token, None)
+    access_token = issued.service.access.issue(grant(previous.subject_id, previous.link_id, assigned), None).token
+    consume = AsyncMock(return_value=previous.link_id if claimed else None)
+    create_session = AsyncMock()
     monkeypatch.setattr(repository, "consume_link", consume)
-    request = StartSessionRequest(access={"type": "link_token", "token": "A" * 43})
+    monkeypatch.setattr(repository, "create_session", create_session)
+    request = StartSessionRequest(access_token=access_token)
     if error:
         with pytest.raises(error):
-            asyncio.run(service.resolve_entry(None, None, request, None))  # type: ignore[arg-type]
+            asyncio.run(issued.service.start(transaction, None, request))
+        assert transaction.outcome == "rolled back"
     else:
-        resolved, version, content, resolved_store = asyncio.run(service.resolve_entry(None, None, request, None))  # type: ignore[arg-type]
-        assert resolved.link is link and version is entry.version and content == "content" and resolved_store is store
+        response = asyncio.run(issued.service.start(transaction, None, request))
+        assert response.survey_version_id == issued.context.version.id
+        assert transaction.outcome == "committed"
     assert consume.await_count == (1 if assigned else 0)
+    assert create_session.await_count == 1
 
 
 def test_full_recovery_survives_reconstructing_capabilities(issued):
@@ -185,7 +197,9 @@ def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch,
 
 
 def test_start_unconfigured_fails_without_database_work(feature_client):
-    response = feature_client.post("/respondent/submission-sessions", json={"access": {"type": "public_slug", "public_slug": "study"}})
+    access = SurveyAccess(SecretStr("test-only-permission-signing-key-32-bytes"))
+    token = access.issue(grant(UUID(int=6), None, False), None).token
+    response = feature_client.post("/respondent/submission-sessions", json={"access_token": token})
     assert response.status_code == 503
 
 

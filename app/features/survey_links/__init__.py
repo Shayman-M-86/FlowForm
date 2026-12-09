@@ -1,1 +1,1 @@
-"""Bearer-token links that open a survey for respondents."""
+"""Survey links: signed invitations that open a survey for respondents."""

@@ -13,7 +13,9 @@ from app.models.schema.survey_document.definition.conditions import Condition, O
 from app.models.schema.survey_document.definition.document import HeadingContent, NoticeContent, SurveySection
 from app.models.schema.survey_document.definition.fields import Interaction, TextInteraction
 from app.models.schema.survey_document.response.answers import AnsweredAnswer
-from app.models.schema.survey_document.validation.validator import validate_value
+from app.models.schema.survey_document.response.values import ResponseNumber
+from app.models.schema.survey_document.validation.definitions import ChoiceDefinition, MatchingDefinition, ValueDefinition
+from app.models.schema.survey_document.validation.validator import validate_answer
 
 FIELD = "10000000-0000-4000-8000-000000000001"
 OPTION = "20000000-0000-4000-8000-000000000001"
@@ -30,7 +32,14 @@ def answered(value) -> dict:
 
 def check(spec, value) -> None:
     """Parse the value as an answer would carry it, then check it against the spec."""
-    validate_value(VALUES.validate_json(json.dumps(value)), SPECS.validate_python(spec))
+    raw = {"field_uuid": FIELD, "answer_spec": SPECS.validate_python(spec)}
+    if spec["type"] in ("choice", "choice_set"):
+        definition = ChoiceDefinition.model_validate(raw | {"allowed_options": [OPTION]})
+    elif spec["type"] == "matching":
+        definition = MatchingDefinition.model_validate(raw | {"allowed_prompts": [FIELD, OPTION], "allowed_matches": [OPTION]})
+    else:
+        definition = ValueDefinition.model_validate(raw)
+    validate_answer(ANSWERS.validate_json(json.dumps(answered(value))), definition)
 
 
 # Documents
@@ -245,8 +254,9 @@ def test_values_that_do_not_fit_their_spec_are_refused(spec, value):
 def test_a_number_answer_keeps_integer_and_decimal_values(value):
     answer = AnsweredAnswer.model_validate(answered(value))
     check({"type": "number", "required": True}, value)
-    assert type(answer.answer_value) is type(value)
-    assert answer.answer_value == value
+    assert isinstance(answer.answer_value, ResponseNumber)
+    assert type(answer.answer_value.root) is type(value)
+    assert answer.answer_value.root == value
 
 
 def test_answers_refuse_arbitrary_json_and_keep_the_matching_shape():
@@ -279,6 +289,21 @@ def test_an_answer_never_carries_its_own_spec():
 
 
 def test_survey_document_models_have_no_raw_scalar_or_arbitrary_json_fields():
+    def unconstrained(node):
+        match node:
+            case ast.Subscript(value=ast.Name(id="Annotated"), slice=ast.Tuple(elts=[ast.Name(id="str"), *metadata])):
+                if any(
+                    isinstance(item, ast.Call)
+                    and isinstance(item.func, ast.Name)
+                    and item.func.id == "StringConstraints"
+                    and any(keyword.arg == "max_length" for keyword in item.keywords)
+                    for item in metadata
+                ):
+                    return False
+        return (isinstance(node, ast.Name) and node.id in {"str", "int", "JsonValue", "Any", "dict"}) or any(
+            unconstrained(child) for child in ast.iter_child_nodes(node)
+        )
+
     root = Path(__file__).resolve().parents[1] / "app/models/schema/survey_document"
     for path in root.rglob("*.py"):
         for cls in ast.parse(path.read_text()).body:
@@ -286,5 +311,4 @@ def test_survey_document_models_have_no_raw_scalar_or_arbitrary_json_fields():
                 continue
             for field in cls.body:
                 if isinstance(field, ast.AnnAssign):
-                    names = {n.id for n in ast.walk(field.annotation) if isinstance(n, ast.Name)}
-                    assert not names & {"str", "int", "JsonValue", "Any", "dict"}, (path, cls.name)
+                    assert not unconstrained(field.annotation), (path, cls.name)

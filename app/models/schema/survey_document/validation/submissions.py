@@ -10,8 +10,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.schema.survey_document.response.answers import Answer
+from app.models.schema.survey_document.types import MAX_FIELDS as MAX_FIELDS
 
-MAX_FIELDS = 1_000
 MAX_TOKEN_BYTES = 262_144
 MAX_SNAPSHOT_BYTES = 1_048_576
 MAX_REQUEST_BYTES = 2_097_152

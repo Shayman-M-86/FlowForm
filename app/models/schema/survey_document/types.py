@@ -19,6 +19,8 @@ from app.models.schema.limits import LONG_TEXT
 # Survey-document limits.
 LONG_STRING_MAX = 10_000
 COLLECTION_MAX = 100
+# Answerable fields in one survey; a submission answers at most this many.
+MAX_FIELDS = 1_000
 MAX_SAFE_INTEGER = 2**53 - 1
 SURVEY_BLOCKS_MAX = 1_000
 READABLE_ID_MAX = 128
@@ -43,6 +45,13 @@ def parse_calendar_date(value: object) -> date:
         except ValueError:
             pass
     raise ValueError("calendar dates must use YYYY-MM-DD")
+
+
+def safe_numeric_value(value: object) -> object:
+    """Reject unsafe integers before the numeric union can coerce them to floats."""
+    if type(value) is int and not -MAX_SAFE_INTEGER <= value <= MAX_SAFE_INTEGER:
+        raise ValueError("integer exceeds the safe JSON range")
+    return value
 
 
 # Identities
@@ -76,7 +85,7 @@ type HeadingLevel = Annotated[StrictInt, Field(ge=1, le=6)]
 type AnswerInteger = StrictInt
 type AnswerNumber = Annotated[StrictFloat, Field(allow_inf_nan=False)]
 type AnswerLength = Annotated[StrictInt, Field(ge=0)]
-type NumericValue = AnswerInteger | AnswerNumber
+type NumericValue = Annotated[AnswerInteger | AnswerNumber, BeforeValidator(safe_numeric_value)]
 type CalendarDate = Annotated[date, BeforeValidator(parse_calendar_date)]
 type ChoiceValues = Annotated[list[ChoiceOptionUuid], Field(max_length=COLLECTION_MAX)]
 

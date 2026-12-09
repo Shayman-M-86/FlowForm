@@ -30,7 +30,7 @@ async def get_url(
     core_session: DbSession,
     survey_link_service: NamedDependency[SurveyLinkService],
 ) -> LinkUrlRead:
-    """The link's respondent url, which carries its bearer token. Link reads
+    """The link's respondent url, which carries its signed invitation. Link reads
     elsewhere never include it."""
     return await survey_link_service.get_url(core_session, project_id, survey_id, link_id)
 

@@ -1,8 +1,7 @@
 """Contracts owned by the survey links feature. A link is read without its
-token; its ``url``, the respondent address that carries the token, is read
-on its own."""
+credential; its ``url``, the respondent address that carries its signed
+invitation, is read on its own."""
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, ClassVar
 
@@ -58,25 +57,7 @@ class LinkRead(BaseModel):
 
 
 class LinkUrlRead(BaseModel):
-    """The link's respondent address: its bearer token, a signed invitation and
-    the survey's welcome page. Given only when asked for."""
+    """The link's respondent address: its signed invitation and the survey's
+    welcome page. Given only when asked for."""
 
     url: str
-
-
-@dataclass(frozen=True, slots=True)
-class SurveyIntro:
-    """What a survey contributes to a link's url: the title and description of
-    its published document (the survey's own title before it is published)."""
-
-    title: str
-    description: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class WelcomePage:
-    """A survey's welcome page as it travels in a link's url fragment, and the
-    digest of it that the link's invitation signs."""
-
-    encoded: str
-    digest: str

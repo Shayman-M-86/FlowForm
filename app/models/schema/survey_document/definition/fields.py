@@ -1,8 +1,8 @@
 """Answerable fields, selectable options, matching items, and input presentation."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.models.schema.enums import (
     BooleanPresentation,
@@ -133,8 +133,23 @@ Interaction = Annotated[
 ]
 
 
+# The answer spec types each interaction can collect.
+ANSWER_TYPES = {
+    "short_text": {"string"},
+    "long_text": {"string"},
+    "number": {"integer", "number"},
+    "rating": {"integer", "number"},
+    "boolean": {"boolean"},
+    "date": {"date"},
+    "single_choice": {"choice"},
+    "multiple_choice": {"choice_set"},
+    "matching": {"matching"},
+}
+
+
 class SurveyField(DataModel):
-    """An answerable field with separate presentation and accepted value data."""
+    """An answerable field with separate presentation and accepted value data.
+    Its interaction must be able to collect what its answer spec accepts."""
 
     id: ReadableId
     uuid: SurveyFieldUuid
@@ -143,3 +158,9 @@ class SurveyField(DataModel):
     interaction: Interaction
     answerSpec: AnswerSpec
     behaviour: FieldBehaviour | None = None
+
+    @model_validator(mode="after")
+    def interaction_collects_answer_spec(self) -> Self:
+        if self.answerSpec.type not in ANSWER_TYPES[self.interaction.kind]:
+            raise ValueError("field interaction and answer specification disagree")
+        return self

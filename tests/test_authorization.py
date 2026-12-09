@@ -561,11 +561,11 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
     client, lookup, _ = configured_client
     reached = []
 
-    async def resolve_link(session, user_id, token):
+    async def resolve_link(self, session, user_id, invitation, recognition_token):
         reached.append(user_id)
         raise LinkNotFoundError
 
-    monkeypatch.setattr(respondent_links, "resolve_link", resolve_link)
+    monkeypatch.setattr(respondent_links.RespondentLinkService, "resolve_link", resolve_link)
     token = access_token(key)
     expected = 404
     if credentials == "expired":
@@ -579,6 +579,6 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
     elif credentials == "outage":
         lookup.provider["available"], expected = False, 503
     headers = {} if credentials == "anonymous" else {"Authorization": "Bearer " + token}
-    response = client.post("/respondent/links/resolve", json={"token": "A" * 43}, headers=headers)
+    response = client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers)
     assert response.status_code == expected
     assert reached == ([None if credentials == "anonymous" else ACTOR] if expected == 404 else [])

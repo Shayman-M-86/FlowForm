@@ -2,19 +2,26 @@
 
 import asyncio
 from types import SimpleNamespace
+from typing import cast
 from uuid import UUID
 
 import pytest
 
-from app.capabilities.respondents import repository, service
-from app.capabilities.respondents.errors import SubjectResolutionError
-from app.capabilities.respondents.identity import Identity, Recognition
+from app.features.respondent_links import repository
+from app.features.respondent_links.errors import SubjectResolutionError
+from app.features.respondent_links.schemas import Identity, Recognition
+from app.features.respondent_links.services import identity as service
+from app.models.orm import ProjectSubject
 
 USER, OTHER = 7, 8
 
 
-def subject(n, user_id=None, canonical=None):
-    return SimpleNamespace(id=UUID(int=n), project_id=1, user_id=user_id, canonical_subject_id=UUID(int=canonical) if canonical else None)
+def subject(n, user_id=None, canonical=None) -> ProjectSubject:
+    """A stand-in with the subject columns resolution reads."""
+    return cast(
+        ProjectSubject,
+        SimpleNamespace(id=UUID(int=n), project_id=1, user_id=user_id, canonical_subject_id=UUID(int=canonical) if canonical else None),
+    )
 
 
 @pytest.fixture

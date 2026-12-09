@@ -15,6 +15,7 @@ from asyncpg.exceptions import ForeignKeyViolationError
 from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 
+from app.capabilities.survey_invitations.tokens import AUDIENCE, MEDIA_TYPE, SurveyInvitations
 from app.features.participants import service as participants
 from app.features.participants.errors import ParticipantNotFoundError
 from app.features.participants.schemas import CreateParticipantRequest
@@ -27,7 +28,6 @@ from app.features.survey_links.errors import (
     PrivateSurveyGeneralLinkError,
 )
 from app.features.survey_links.schemas import UpdateLinkRequest
-from app.features.survey_links.services import read as read_links
 from app.features.survey_members import service as members
 from app.features.survey_members.errors import MemberNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
 from app.features.survey_members.repository import missing_reference
@@ -209,7 +209,7 @@ def intro_row(title="Study", description=None):
 
 
 def link_service(email=None):
-    return links.SurveyLinkService(email or Email(), "https://app.test/", SECRET)  # type: ignore[arg-type]
+    return links.SurveyLinkService(email or Email(), SurveyInvitations(SECRET), "https://app.test/")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -263,10 +263,10 @@ def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(m
     repo = Recorder(get_link=link_row().SurveyLink, get_intro=intro_row("Sleep study", "How do you sleep?"))
     path, invitation, welcome = fragment(get_url(repo, monkeypatch))
     assert [call[0] for call in repo.calls] == ["get_link", "get_intro"]
-    assert path == "https://app.test/respond/secret-token"
+    assert path == "https://app.test/respond"
     assert unpack(welcome) == {"title": "Sleep study", "description": "How do you sleep?"}
-    claims = jwt.decode(invitation, read_links.signing_key(SECRET), algorithms=["HS256"], audience=read_links.AUDIENCE, issuer="flowform")
-    assert jwt.get_unverified_header(invitation)["typ"] == read_links.MEDIA_TYPE
+    claims = jwt.decode(invitation, SurveyInvitations(SECRET).key, algorithms=["HS256"], audience=AUDIENCE, issuer="flowform")
+    assert jwt.get_unverified_header(invitation)["typ"] == MEDIA_TYPE
     assert claims["link_id"] == str(UUID(int=1)) and claims["survey_id"] == 5 and claims["project_id"] == 1
     assert claims["link_type"] == "private" and claims["subject_id"] == str(SUBJECT) and "exp" not in claims
     assert claims["welcome"] == base64.urlsafe_b64encode(hashlib.sha256(welcome.encode()).digest()).rstrip(b"=").decode()
@@ -302,7 +302,7 @@ def test_sending_emails_the_subject_its_url_then_marks_the_link(monkeypatch, tra
     sent = run(link_service(email).send_email(transaction, 1, 5, UUID(int=1)))  # type: ignore[arg-type]
     assert sent.emailed_at == NOW and "url" not in sent.model_dump()
     assert email.sent[0]["to"] == "p@x.io" and email.sent[0]["survey_name"] == "Sleep study"
-    assert fragment(email.sent[0]["survey_url"])[0] == "https://app.test/respond/secret-token"
+    assert fragment(email.sent[0]["survey_url"])[0] == "https://app.test/respond"
     assert [call[0] for call in repo.calls] == ["mark_emailed", "get_intro"]
 
 

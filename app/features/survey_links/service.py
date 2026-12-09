@@ -3,19 +3,20 @@ and authenticated links are assigned to one subject of the project, who need
 not be a participant but must be reachable: it has an email address or an
 account. A private survey is reached only through assigned links.
 
-The link's random token is its bearer credential: clients see it only inside
-the link's respondent ``url``, which also carries a signed invitation and the
-survey's welcome page (see ``services.read``). The url is given only by
+The link's signed invitation is its credential: clients see it only inside the
+link's respondent ``url``, with the survey's welcome page (see
+app/capabilities/survey_invitations). The link's stored random token is no
+longer part of the url; it is still generated because the column requires it. The url is given only by
 ``get_url``, and inside the email ``send_email`` sends."""
 
 from secrets import token_urlsafe
 
-from pydantic import SecretStr
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.services import FeatureService
 from app.capabilities.email.service import EmailService
+from app.capabilities.survey_invitations.tokens import SurveyIntro, SurveyInvitations
 from app.features.survey_links import repository
 from app.features.survey_links.errors import (
     LinkAssignmentError,
@@ -25,8 +26,8 @@ from app.features.survey_links.errors import (
     LinkSurveyNotFoundError,
     PrivateSurveyGeneralLinkError,
 )
-from app.features.survey_links.schemas import CreateLinkRequest, LinkRead, LinkUrlRead, SurveyIntro, UpdateLinkRequest
-from app.features.survey_links.services.read import link_url, read_link, signing_key
+from app.features.survey_links.schemas import CreateLinkRequest, LinkRead, LinkUrlRead, UpdateLinkRequest
+from app.features.survey_links.services.read import link_url, read_link
 from app.models.orm import SurveyLink
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
@@ -47,13 +48,13 @@ def check_link(row: Row, assigning: bool) -> None:
 class SurveyLinkService(FeatureService):
     dependency_key = "survey_link_service"
 
-    def __init__(self, email: EmailService, site_url: str, signing_secret: SecretStr) -> None:
+    def __init__(self, email: EmailService, invitations: SurveyInvitations, site_url: str) -> None:
         self.email = email
-        self.respond_url = f"{site_url.rstrip('/')}/respond/"
-        self.key = signing_key(signing_secret)
+        self.invitations = invitations
+        self.respond_url = f"{site_url.rstrip('/')}/respond"
 
     def url(self, link: SurveyLink, intro: SurveyIntro) -> str:
-        return link_url(link, self.respond_url, intro, self.key)
+        return link_url(link, self.respond_url, intro, self.invitations)
 
     async def intro(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
         row = await repository.get_intro(session, project_id, survey_id)

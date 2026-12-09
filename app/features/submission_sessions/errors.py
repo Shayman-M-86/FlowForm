@@ -1,4 +1,4 @@
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError, RejectedError
 
 
 class SessionNotFoundError(NotFoundError):
@@ -15,3 +15,15 @@ class SessionStateError(ConflictError):
 
 class SnapshotRevisionError(ConflictError):
     detail = "The stored snapshot does not match the requested completion revision."
+
+
+class SurveyUnavailableError(NotFoundError):
+    detail = "The survey version or subject access was granted for no longer exists."
+
+
+class SurveyNoResponseStoreError(RejectedError):
+    detail = "The survey has no response store."
+
+
+class LinkAlreadyUsedError(ForbiddenError):
+    detail = "This link has already been used."

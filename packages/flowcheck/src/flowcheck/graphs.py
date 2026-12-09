@@ -66,6 +66,13 @@ class Graphs:
                 target = project.resolve(node)
                 if target in definitions:
                     graph.add_edge(owner(node), target, via="reference")
+        # Inferred receiver types resolve calls that syntax and context-free
+        # execution cannot, including methods on pattern-matched values. These
+        # calls must inform reachability as well as behaviour measurements.
+        for target, calls in self.flows.callers.items():
+            for call in calls:
+                if not graph.has_edge(call.symbol, target):
+                    graph.add_edge(call.symbol, target, via="call")
         # Running a definition means its module was imported.
         for name, definition in definitions.items():
             graph.add_edge(name, definition.root().name, via="module")

@@ -67,9 +67,7 @@ def translate(error: IntegrityError) -> Exception:
 
 async def list_links(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[Row]:
     statement = (
-        select(*listed())
-        .where(SurveyLink.project_id == project_id, SurveyLink.survey_id == survey_id)
-        .order_by(SurveyLink.created_at, SurveyLink.id)
+        select(*listed()).where(SurveyLink.project_id == project_id, SurveyLink.survey_id == survey_id).order_by(SurveyLink.created_at, SurveyLink.id)
     )
     return list(await session.execute(statement))
 

@@ -7,11 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.services import FeatureService
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.tokens import SubmissionVerifier, decode_binary
-from app.capabilities.encryption.validation import validate_snapshot
 from app.features.submission_snapshots import repository
 from app.features.submission_snapshots.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
 from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot, revision_value
+from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 

@@ -50,7 +50,7 @@ class ChoiceDefinition(DataModel):
         if len(set(self.allowed_options)) != len(self.allowed_options):
             raise ValueError("duplicate option identities")
         return self
-    
+
     def validate_identities(self, value: ResponseChoiceSet) -> None:
         if not set(value.root).issubset(self.allowed_options):
             raise ValueError("Unknown choice options")
@@ -71,7 +71,7 @@ class MatchingDefinition(DataModel):
         if len(set(self.allowed_prompts)) != len(self.allowed_prompts) or len(set(self.allowed_matches)) != len(self.allowed_matches):
             raise ValueError("duplicate matching identities")
         return self
-    
+
     def validate_identities(self, value: MatchingValue) -> None:
         prompts = {pair.prompt_uuid for pair in value.pairs}
         matches = {pair.match_uuid for pair in value.pairs}
@@ -80,7 +80,7 @@ class MatchingDefinition(DataModel):
             raise ValueError("Unknown matching prompts")
 
         if not matches.issubset(self.allowed_matches):
-            raise ValueError("Unknown matching options")
+            raise ValueError("Unknown matching matches")
 
 
 AnswerDefinition = ValueDefinition | ChoiceDefinition | MatchingDefinition

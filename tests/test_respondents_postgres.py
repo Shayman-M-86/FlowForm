@@ -17,19 +17,20 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.capabilities.respondents import repository
-from app.capabilities.respondents.errors import SubjectChangedError
-from app.capabilities.respondents.identity import Identity, identity_of
+from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
+from app.features.respondent_links import repository
 from app.features.respondent_links import service as links
+from app.features.respondent_links.errors import SubjectChangedError
+from app.features.respondent_links.schemas import identity_of
 from app.features.submission_sessions import repository as sessions
-from app.features.submission_sessions.schemas import LinkTokenAccess
 from app.models.orm import CoreBase, ProjectSubject, ProjectSubjectToken, ResponseStore, Survey, SurveyKeyVersion, SurveyLink
-from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, UserId
+from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId, UserId
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
@@ -247,10 +248,9 @@ def test_joined_identity_only_recognizes_live_tokens_in_the_entry_project(databa
                 values = {"expires_at": datetime.now(UTC) - timedelta(days=1)} if state == "expired" else {"revoked_at": datetime.now(UTC)}
                 await session.execute(update(ProjectSubjectToken).where(ProjectSubjectToken.token_hash == token_hash).values(**values))
             lookup = "missing" if state == "missing" else token_hash
-            entry = await sessions.get_entry(session, ANN, LinkTokenAccess(type="link_token", token=link.token), lookup)
-            verification = await repository.get_verification(session, ANN, link.token, lookup)
-            assert entry is not None and verification is not None
-            for identity in (entry.identity, identity_of(verification)):
+            entry = await repository.get_entry(session, ANN, PROJECT, SURVEY, link.id, lookup)
+            assert entry is not None
+            for identity in (identity_of(entry),):
                 assert identity.account_subject is not None and identity.account_subject.id == account.id
                 if state == "valid":
                     assert identity.recognition is not None
@@ -261,7 +261,7 @@ def test_joined_identity_only_recognizes_live_tokens_in_the_entry_project(databa
     asyncio.run(scenario())
 
 
-def test_start_query_follows_assigned_and_browser_aliases(database):
+def test_resolution_query_follows_assigned_and_browser_aliases(database):
     async def scenario():
         async with database() as session, session.begin():
             target = await create_subject(session, ANN, "target")
@@ -269,12 +269,13 @@ def test_start_query_follows_assigned_and_browser_aliases(database):
             await repository.merge_subject(session, PROJECT, alias.id, target.id)
             link = await invitation(session, alias.id)
             token_hash = await session.scalar(select(ProjectSubjectToken.token_hash).where(ProjectSubjectToken.project_subject_id == alias.id))
-            entry = await sessions.get_entry(session, ANN, LinkTokenAccess(type="link_token", token=link.token), token_hash)
+            entry = await repository.get_entry(session, ANN, PROJECT, SURVEY, link.id, token_hash)
             assert entry is not None
-            recognition, account = entry.identity.recognition, entry.identity.account_subject
+            identity = identity_of(entry)
+            recognition, account = identity.recognition, identity.account_subject
             assert entry.target is not None and recognition is not None and recognition.canonical is not None and account is not None
             assert entry.target.id == recognition.canonical.id == account.id == target.id
-            assert recognition.subject.id == alias.id and entry.assigned_user_id == ANN
+            assert recognition.subject.id == alias.id and entry.target.user_id == ANN
 
     asyncio.run(scenario())
 
@@ -288,9 +289,12 @@ def test_verification_rereads_browser_identity_after_account_consolidation(datab
             link = await invitation(session, target.id)
             # Use a known raw browser token for the existing account subject.
             await repository.insert_recognition(session, previous.id, sha256(b"browser").hexdigest(), datetime.now(UTC) + timedelta(days=1))
-            token, previous_id, target_id = link.token, previous.id, target.id
-        async with database() as session:
-            _, new_token = await links.verify_link(session, ANN, token, "browser")
+            link_id, previous_id, target_id = link.id, previous.id, target.id
+        async with database() as session, session.begin():
+            token_hash = sha256(b"browser").hexdigest()
+            row = await repository.get_entry(session, ANN, PROJECT, SURVEY, link_id, token_hash)
+            assert row is not None
+            _, new_token = await links.verify_account(session, ANN, row, token_hash)
             assert new_token is not None
         async with database() as session:
             account = await account_subject(session, ANN)
@@ -344,11 +348,12 @@ def test_start_query_preserves_missing_version_and_filters_store_and_key_state(d
                         retired_at=datetime.now(UTC) if version == 1 else None,
                     )
                 )
-            link = await invitation(session)
-            entry = await sessions.get_entry(session, None, LinkTokenAccess(type="link_token", token=link.token), None)
+            access = SurveyAccess(SecretStr("s" * 32))
+            issued = access.issue(SurveyAccessGrant(PROJECT, SURVEY, SurveyVersionId(1), SubjectId(uuid4()), None, None, False), None)
+            entry = await sessions.get_start_context(session, access.verify(issued.token, None))
             assert entry is not None
             assert entry.version is None and entry.key is not None and entry.key.version == 2
             assert (entry.store is not None) is active_store
-            assert entry.identity == Identity(account_subject=None, recognition=None)
+            assert entry.subject is None
 
     asyncio.run(scenario())

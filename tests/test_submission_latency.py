@@ -45,10 +45,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.respondents.service import COOKIE_NAME
 from app.core.app import create_app
 from app.core.settings import Settings
-from app.features.respondent_links import service as respondent_links
+from app.features.respondent_links.services.identity import COOKIE_NAME
 from app.features.submission_snapshots import repository as snapshot_repository
 from app.integrations.kms import KMS
 from app.models.orm import (
@@ -66,9 +65,9 @@ from app.models.orm import (
     SurveyVersion,
     User,
 )
-from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings, read_only_resolution
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
+from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings
 from tests.latency_profiling import Timings
 from tests.latency_sql_templates import UPSERT_VARIANTS
 
@@ -608,8 +607,6 @@ def test_submission_latency(
         monkeypatch.setattr(snapshot_repository, "upsert", UPSERT_VARIANTS[UPSERT_VARIANT])
     if os.environ.get("FLOWFORM_LATENCY_SINGLE_QUERY_PING") == "1":
         install_single_query_ping(monkeypatch)
-    if os.environ.get("FLOWFORM_LATENCY_READ_AUTOCOMMIT") == "1":
-        monkeypatch.setattr(respondent_links, "resolve_link", read_only_resolution(respondent_links.resolve_link))
     timings = Timings() if os.environ.get("FLOWFORM_LATENCY_PROFILE") == "1" else None
     if timings is not None:
         timings.install(monkeypatch, LocalKMS)

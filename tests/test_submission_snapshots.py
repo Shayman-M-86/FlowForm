@@ -15,7 +15,6 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.capabilities.encryption.errors import UnsupportedDefinitionError
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.snapshots import (
     context,
@@ -28,14 +27,15 @@ from app.capabilities.encryption.snapshots import (
     suite,
 )
 from app.capabilities.encryption.tokens import InvalidSubmissionCredential, decode_binary
-from app.capabilities.encryption.validation import compile_definitions, validate_snapshot
 from app.features.submission_snapshots import repository
 from app.features.submission_snapshots.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
 from app.features.submission_snapshots.service import SnapshotService
-from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document import AnswerDefinition, SurveyContent
+from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.survey_document.validation.definitions import ChoiceDefinition, MatchingDefinition
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
+from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 FIELD = UUID(int=21)
@@ -168,7 +168,7 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
             asyncio.run(service.save(transaction, request(credential.token, old, 8)))
     snapshot = decrypt_snapshot(stored["payload"], credential.recipient, PROFILE, "response", LOCATOR, 12)
     answer = snapshot.answers[0]
-    assert answer.state == "answered" and answer.answer_value == 5
+    assert answer.state == "answered" and answer.model_dump()["answer_value"] == 5
     assert calls == [12, 12, 10, 11]
 
 
@@ -235,7 +235,7 @@ def test_real_http_save_rejects_a_bad_signature_before_writing(feature_client, m
     assert response.status_code == 401
 
 
-def test_compiler_refuses_mismatched_field_semantics():
+def test_a_document_refuses_a_field_whose_interaction_cannot_collect_its_answer_spec():
     content = {
         "title": "Survey",
         "sections": [
@@ -258,8 +258,8 @@ def test_compiler_refuses_mismatched_field_semantics():
             }
         ],
     }
-    with pytest.raises(UnsupportedDefinitionError):
-        compile_definitions(SurveyContent.model_validate(content))
+    with pytest.raises(ValidationError, match="field interaction and answer specification disagree"):
+        SurveyContent.model_validate(content)
 
 
 @pytest.mark.parametrize(
@@ -291,14 +291,15 @@ def test_compiler_carries_matching_prompts_and_matches():
     assert definition == MatchingDefinition.model_validate(
         {"field_uuid": FIELD, "answer_spec": {"type": "matching", "required": True}, "allowed_prompts": [UUID(int=7)], "allowed_matches": [OPTION]}
     )
+    for repeated in (interaction | {"prompts": [prompt, prompt]}, interaction | {"matches": [match, match]}):
+        with pytest.raises(ValueError, match="duplicate matching identities"):
+            compile_definitions(matching_content(repeated, {"type": "matching", "required": True}))
     for bad_interaction, spec in [
-        (interaction | {"prompts": [prompt, prompt]}, {"type": "matching", "required": True}),
-        (interaction | {"matches": [match, match]}, {"type": "matching", "required": True}),
         (interaction, {"type": "choice_set", "required": True}),
         ({"kind": "multiple_choice", "options": [match]}, {"type": "matching", "required": True}),
     ]:
-        with pytest.raises(UnsupportedDefinitionError):
-            compile_definitions(matching_content(bad_interaction, spec))
+        with pytest.raises(ValidationError, match="field interaction and answer specification disagree"):
+            matching_content(bad_interaction, spec)
 
 
 def test_compiler_refuses_repeated_options():
@@ -310,8 +311,21 @@ def test_compiler_refuses_repeated_options():
             {"id": "s", "title": "S", "blocks": [{"type": "input", "id": "b", "field": field | {"answerSpec": {"type": "choice", "required": True}}}]}
         ],
     }
-    with pytest.raises(UnsupportedDefinitionError):
+    with pytest.raises(ValueError, match="duplicate option identities"):
         compile_definitions(SurveyContent.model_validate(content))
+
+
+def test_a_document_refuses_repeated_field_identities():
+    field = {
+        "uuid": str(FIELD),
+        "id": "f",
+        "prompt": "Name?",
+        "interaction": {"kind": "short_text"},
+        "answerSpec": {"type": "string", "required": False},
+    }
+    blocks = [{"type": "input", "id": f"b{index}", "field": field | {"id": f"f{index}"}} for index in range(2)]
+    with pytest.raises(ValidationError, match="duplicate field identities"):
+        SurveyContent.model_validate({"title": "Survey", "sections": [{"id": "s", "title": "S", "blocks": blocks}]})
 
 
 def test_frozen_profile_fixture_recovers_with_exact_context_bytes():

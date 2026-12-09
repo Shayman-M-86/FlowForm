@@ -1,1 +1,1 @@
-"""Resolve survey links and verify their assigned accounts."""
+"""Resolve survey links into survey access for respondents."""

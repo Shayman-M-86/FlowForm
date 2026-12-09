@@ -1,4 +1,9 @@
-"""Core-owned issuance and completion. Saves never call this service."""
+"""Core-owned issuance and completion. Saves never call this service.
+
+A session starts from a survey access token that respondent resolution
+issued: it already checked the link or public survey and established the
+subject, so start trusts it. Start consumes a single-use link once the session
+is created; a link already consumed refuses the start and rolls it back."""
 
 import time
 from datetime import UTC, datetime
@@ -10,6 +15,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.services import FeatureService
+from app.capabilities.encryption.errors import UnsupportedDefinitionError
 from app.capabilities.encryption.material import generate_material
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
@@ -17,99 +23,65 @@ from app.capabilities.encryption.tokens import (
     SubmissionIssuer,
     SubmissionUnavailable,
 )
-from app.capabilities.encryption.validation import compile_definitions
-from app.capabilities.respondents.errors import (
-    LinkAlreadyUsedError,
-    LinkNotFoundError,
-    SurveyNoResponseStoreError,
-)
-from app.capabilities.respondents.service import (
-    resolve_subject,
-    validate_entry,
-)
+from app.capabilities.survey_access.tokens import SurveyAccess
 from app.features.submission_sessions import repository
 from app.features.submission_sessions.errors import (
+    LinkAlreadyUsedError,
     SessionExpiredError,
     SessionNotFoundError,
     SessionStateError,
     SnapshotRevisionError,
+    SurveyNoResponseStoreError,
+    SurveyUnavailableError,
 )
-from app.features.submission_sessions.repository import Entry
+from app.features.submission_sessions.repository import StartContext
 from app.features.submission_sessions.schemas import (
     CompleteSessionRequest,
     CompleteSessionResponse,
     StartSessionRequest,
     StartSessionResponse,
 )
-from app.models.orm import ResponseStore, SubmissionSession, SurveyKeyVersion, SurveyVersion
-from app.models.schema.survey_document import SurveyContent
+from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, SurveyKeyVersion, SurveyVersion
+from app.models.schema.survey_document import AnswerDefinition, SurveyContent
+from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.types import SubmissionSessionId, SurveyId, Timestamp, UserId
 from app.repositories import responses
 
 
 def token_hash(token: str) -> str:
-    """How recognition and completion tokens are stored: their SHA-256 hex digest."""
+    """How completion tokens are stored: their SHA-256 hex digest."""
     return sha256(token.encode()).hexdigest()
 
 
-async def resolve_entry(
-    session: AsyncSession,
-    user_id: UserId | None,
-    data: StartSessionRequest,
-    recognition_token: str | None,
-) -> tuple[Entry, SurveyVersion, SurveyContent, ResponseStore]:
-    """The entry, with the published version, its content and the store it was checked to have."""
-    recognition_hash = token_hash(recognition_token) if recognition_token is not None else None
+def definitions_of(content: SurveyContent) -> tuple[AnswerDefinition, ...]:
+    """The content's answer definitions, or UnsupportedDefinitionError when a
+    stored document cannot be compiled."""
+    try:
+        return compile_definitions(content)
+    except ValueError as error:
+        raise UnsupportedDefinitionError from error
 
-    entry = await repository.get_entry(
-        session, user_id, data.access, recognition_hash
-    )
 
-    if entry is None:
-        raise LinkNotFoundError
-
-    link = entry.link
-    store = entry.store
-
-    version, content = validate_entry(
-        entry.survey,
-        entry.version,
-        link,
-        user_id,
-        entry.assigned_user_id,
-    )
-
+def check_context(context: StartContext) -> tuple[SurveyVersion, SurveyContent, ResponseStore, ProjectSubject]:
+    """The version, its content, the store and the subject a session needs.
+    Access was checked when the token was issued; this checks only what may
+    have changed since."""
+    version, store, subject = context.version, context.store, context.subject
+    if version is None or version.content is None or subject is None:
+        raise SurveyUnavailableError
     if store is None:
         raise SurveyNoResponseStoreError
-
     if store.connection_reference != {"bind_key": "response"}:
-        raise SubmissionUnavailable(
-            "The response destination is not configured on this deployment"
-        )
-
-    if (
-        link is not None
-        and link.assigned_subject_id is not None
-        and await repository.consume_link(session, link.id) is None
-    ):
-        raise LinkAlreadyUsedError
-
-    return entry, version, content, store
+        raise SubmissionUnavailable("The response destination is not configured on this deployment")
+    return version, version.content, store, subject
 
 
-async def create_first_key(
-    session: AsyncSession, survey_id: SurveyId, keys: SurveyKeys
-) -> SurveyKeyVersion:
+async def create_first_key(session: AsyncSession, survey_id: SurveyId, keys: SurveyKeys) -> SurveyKeyVersion:
     """Create the survey's first key. A session starting at the same moment
     may insert it first; then use that one."""
-    created = await keys.create(
-        survey_id, await repository.next_key_version(session, survey_id)
-    )
+    created = await keys.create(survey_id, await repository.next_key_version(session, survey_id))
 
-    key = (
-        await repository.insert_key(session, created)
-        or await repository.active_key(session, survey_id)
-    )
+    key = await repository.insert_key(session, created) or await repository.active_key(session, survey_id)
 
     if key is None:
         raise SubmissionUnavailable("The survey's keys could not be created")
@@ -139,64 +111,41 @@ class SessionService(FeatureService):
 
     def __init__(
         self,
+        access: SurveyAccess,
         keys: SurveyKeys,
         issuer: SubmissionIssuer,
         recovery: ResponseRecovery,
     ) -> None:
+        self.access = access
         self.keys = keys
         self.issuer = issuer
         self.recovery = recovery
         self.namespace = recovery.namespace
 
-    async def start(
-        self,
-        session: AsyncSession,
-        user_id: UserId | None,
-        data: StartSessionRequest,
-        recognition_token: str | None,
-    ) -> tuple[StartSessionResponse, str | None]:
+    # flowcheck: ignore[FF-C-004] key provisioning, protected material, issued credentials, session insertion and single-use consumption share one transaction
+    async def start(self, session: AsyncSession, user_id: UserId | None, data: StartSessionRequest) -> StartSessionResponse:
+        access = self.access.verify(data.access_token, user_id)
         self.issuer.require_enabled()
 
         async with session.begin():
-            entry, version, content, store = await resolve_entry(
-                session, user_id, data, recognition_token
-            )
+            context = await repository.get_start_context(session, access)
+            if context is None:
+                raise SurveyUnavailableError
+            version, content, store, subject = check_context(context)
+            survey = context.survey
 
-            survey = entry.survey
-            link = entry.link
-
-            definitions = compile_definitions(content)
-            key = entry.key or await create_first_key(session, survey.id, self.keys)
+            definitions = definitions_of(content)
+            key = context.key or await create_first_key(session, survey.id, self.keys)
 
             session_id = SubmissionSessionId(uuid4())
             issued_at = int(time.time())
             started_at = datetime.fromtimestamp(issued_at, UTC)
-            expires_at = datetime.fromtimestamp(
-                issued_at + self.issuer.lifetime, UTC
-            )
+            expires_at = datetime.fromtimestamp(issued_at + self.issuer.lifetime, UTC)
 
             material = await generate_material(self.keys, key, session_id)
-
-            token = self.issuer.issue(
-                material.public_key,
-                material.locator,
-                self.namespace,
-                key.protocol_version,
-                definitions,
-                issued_at,
-            )
-
-            subject, recognition = await resolve_subject(
-                session,
-                user_id,
-                survey.project_id,
-                link.assigned_subject_id if link else None,
-                entry.target,
-                entry.identity,
-            )
+            token = self.issuer.issue(material.public_key, material.locator, self.namespace, key.protocol_version, definitions, issued_at)
 
             completion_token = token_urlsafe(32)
-
             record = SubmissionSession.create(
                 session_id,
                 survey=survey,
@@ -205,26 +154,26 @@ class SessionService(FeatureService):
                 key=key,
                 material=material,
                 subject=subject,
-                link=link,
+                link_id=access.link_id,
                 store_namespace=self.namespace,
                 completion_token_hash=token_hash(completion_token),
                 started_at=started_at,
                 expires_at=expires_at,
             )
-
             await repository.create_session(session, record)
 
-            response = StartSessionResponse(
-                started_at=started_at,
-                expires_at=expires_at,
-                survey_version_id=version.id,
-                survey_content=content,
-                subject_code=subject.subject_code,
-                submission_token=token,
-                completion_token=completion_token,
-            )
+            if access.single_use and access.link_id is not None and await repository.consume_link(session, access.link_id) is None:
+                raise LinkAlreadyUsedError
 
-        return response, recognition
+        return StartSessionResponse(
+            started_at=started_at,
+            expires_at=expires_at,
+            survey_version_id=version.id,
+            survey_content=content,
+            subject_code=subject.subject_code,
+            submission_token=token,
+            completion_token=completion_token,
+        )
 
     async def complete(
         self,

@@ -2,23 +2,16 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
-from app.models.schema.survey_document.validation.submissions import RevisionText, SubmissionModel, revision_value
+from app.capabilities.survey_access.tokens import AccessToken
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.types import Slug, SurveyLinkToken, SurveyVersionId, Timestamp
-
-
-class PublicSlugAccess(SubmissionModel):
-    type: Literal["public_slug"]
-    public_slug: Slug
-
-
-class LinkTokenAccess(SubmissionModel):
-    type: Literal["link_token"]
-    token: SurveyLinkToken
+from app.models.schema.survey_document.validation.submissions import RevisionText, SubmissionModel, revision_value
+from app.models.schema.types import SurveyVersionId, Timestamp
 
 
 class StartSessionRequest(SubmissionModel):
-    access: Annotated[PublicSlugAccess | LinkTokenAccess, Field(discriminator="type")]
+    """The survey access token a respondent resolution issued."""
+
+    access_token: AccessToken
 
 
 class StartSessionResponse(SubmissionModel):
@@ -26,11 +19,11 @@ class StartSessionResponse(SubmissionModel):
     started_at: Timestamp
     expires_at: Timestamp
     survey_version_id: SurveyVersionId
-    # Return the pinned document too: publication may change after link resolution.
+    # The document of the version access was granted for.
     survey_content: SurveyContent
     subject_code: str
-    submission_token: str
-    completion_token: str
+    submission_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
+    completion_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
 
 
 class CompleteSessionRequest(SubmissionModel):

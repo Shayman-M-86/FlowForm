@@ -39,6 +39,8 @@ from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import MAX_CREDENTIAL_LIFETIME, SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.capabilities.fake_encryption.encryption import FakeEncryption
+from app.capabilities.survey_access.tokens import SurveyAccess
+from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.config import database_configs
@@ -46,6 +48,7 @@ from app.features.account.service import AccountService
 from app.features.account_invitations.service import AccountInvitationService
 from app.features.fake_encryption.service import FakeEncryptionService
 from app.features.project_invitations.service import InvitationService
+from app.features.respondent_links.service import RespondentLinkService
 from app.features.submission_results.service import ResultService
 from app.features.submission_sessions.service import SessionService
 from app.features.submission_snapshots.service import SnapshotService
@@ -94,6 +97,8 @@ def create_app(settings: Settings | None = None) -> Litestar:
         MAX_CREDENTIAL_LIFETIME,
         frozenset({settings.submission_store_namespace}),
     )
+    survey_invitations = SurveyInvitations(settings.permission_signing_secret)
+    survey_access = SurveyAccess(settings.permission_signing_secret)
     survey_keys = SurveyKeys(kms, settings.submission_environment, settings.submission_encryption_kms_key, settings.submission_linkage_kms_key)
     response_recovery = ResponseRecovery(survey_keys, settings.submission_store_namespace)
 
@@ -101,10 +106,11 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # One instance per FeatureService subclass.
     fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     invitation_service = InvitationService(email, str(settings.site_url))
-    survey_link_service = SurveyLinkService(email, str(settings.site_url), settings.permission_signing_secret)
+    respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
+    survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.site_url))
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
-    submission_session_service = SessionService(survey_keys, submission_issuer, response_recovery)
+    submission_session_service = SessionService(survey_access, survey_keys, submission_issuer, response_recovery)
     snapshot_service = SnapshotService(submission_verifier)
     submission_result_service = ResultService(response_recovery)
 
@@ -120,6 +126,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 fake_encryption_service,  # TODO(fake-encryption-demo)
                 invitation_service,
                 survey_link_service,
+                respondent_link_service,
                 account_service,
                 account_invitation_service,
                 submission_session_service,

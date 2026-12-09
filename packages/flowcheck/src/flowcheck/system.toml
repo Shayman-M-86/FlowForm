@@ -96,20 +96,25 @@ requires = []
 effects = ["read:database"]  # a ping of each database
 
 [operations."POST /respondent/links/resolve"]
-# Anonymous for general/private links; authenticated links require the assigned account.
+# Anonymous for general/private links; authenticated links require the assigned
+# account, which the first resolution binds. Establishes the subject and browser
+# recognition, then issues a survey access token; never consumes the link.
 requires = []
-effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:project_subjects"]
+effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:users", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
 produces = ["SurveyLinkId", "SurveyId", "ProjectId", "SubjectId", "SurveyVersionId"]
 
-[operations."POST /respondent/links/verification/link"]
-requires = ["authenticated", "user_authenticated"]
-effects = ["read:survey_links", "read:project_subjects", "read:users", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
-produces = ["SurveyLinkId", "SurveyId", "SubjectId"]
+[operations."POST /respondent/public-surveys/resolve"]
+# Anonymous or signed in. Establishes the subject and browser recognition, then
+# issues a survey access token.
+requires = []
+effects = ["read:surveys", "read:survey_versions", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
+produces = ["SurveyId", "ProjectId", "SubjectId", "SurveyVersionId"]
 
 [operations."POST /respondent/submission-sessions"]
-# Public entry or assigned-link authority, revalidated and consumed in the core transaction.
+# Survey access token authority: resolution checked access and established the
+# subject. Start consumes a single-use link after creating the session.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "read:survey_links", "write:survey_links", "read:response_stores", "read:survey_key_versions", "write:survey_key_versions", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens", "write:submission_sessions"]
+effects = ["read:surveys", "read:survey_versions", "write:survey_links", "read:response_stores", "read:survey_key_versions", "write:survey_key_versions", "read:project_subjects", "write:submission_sessions"]
 produces = ["SurveyVersionId", "SubjectCode"]
 
 [operations."PUT /respondent/submission-sessions/current/snapshot"]
@@ -412,14 +417,14 @@ requires = ["authenticated", "authorized"]
 effects = ["write:survey_membership_roles"]
 
 [operations."GET /projects/{project_id}/surveys/{survey_id}/links"]
-# Links are listed without their token.
+# Links are listed without their credential.
 requires = ["authenticated", "authorized"]
 effects = ["read:survey_links", "read:project_subjects"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
 
 [operations."GET /projects/{project_id}/surveys/{survey_id}/links/{link_id}/url"]
-# The token reaches clients only inside the link's respondent url, given only
-# here: sharing it is the link's purpose.
+# The signed invitation reaches clients only inside the link's respondent url,
+# given only here: sharing it is the link's purpose.
 requires = ["authenticated", "authorized"]
 effects = ["read:survey_links", "read:surveys", "read:survey_versions"]
 
