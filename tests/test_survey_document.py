@@ -8,22 +8,29 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.models.schema.survey_document import AnswerData, AnswerSpec, SurveyContent
-from app.models.schema.survey_document.answers import AnsweredAnswer
-from app.models.schema.survey_document.conditions import Condition, OrderedComparison
-from app.models.schema.survey_document.document import HeadingContent, NoticeContent, SurveySection
-from app.models.schema.survey_document.fields import Interaction, TextInteraction
+from app.models.schema.survey_document import Answer, AnswerSpec, AnswerValue, SurveyContent
+from app.models.schema.survey_document.definition.conditions import Condition, OrderedComparison
+from app.models.schema.survey_document.definition.document import HeadingContent, NoticeContent, SurveySection
+from app.models.schema.survey_document.definition.fields import Interaction, TextInteraction
+from app.models.schema.survey_document.response.answers import AnsweredAnswer
+from app.models.schema.survey_document.validation.validator import validate_value
 
 FIELD = "10000000-0000-4000-8000-000000000001"
 OPTION = "20000000-0000-4000-8000-000000000001"
-ANSWERS = TypeAdapter(AnswerData)
+ANSWERS = TypeAdapter(Answer)
+VALUES = TypeAdapter(AnswerValue)
 SPECS = TypeAdapter(AnswerSpec)
 CONDITIONS = TypeAdapter(Condition)
 INTERACTIONS = TypeAdapter(Interaction)
 
 
-def answered(spec, value) -> dict:
-    return {"state": "answered", "answer_spec": spec, "answer_value": value}
+def answered(value) -> dict:
+    return {"field_uuid": FIELD, "state": "answered", "answer_value": value}
+
+
+def check(spec, value) -> None:
+    """Parse the value as an answer would carry it, then check it against the spec."""
+    validate_value(VALUES.validate_json(json.dumps(value)), SPECS.validate_python(spec))
 
 
 # Documents
@@ -98,11 +105,21 @@ def test_interactions_expose_only_their_presentations():
     TextInteraction(kind="short_text", placeholder="x" * 200)
     with pytest.raises(ValidationError):
         TextInteraction(kind="short_text", placeholder="x" * 201)
+    matching = {
+        "kind": "matching",
+        "presentation": "drag_and_drop",
+        "prompts": [{"id": "p", "uuid": FIELD, "label": "Prompt"}],
+        "matches": [{"id": "m", "uuid": OPTION, "label": "Match"}],
+    }
+    assert INTERACTIONS.dump_python(INTERACTIONS.validate_python(matching), mode="json") == matching
     for raw in [
         {"kind": "rating", "presentation": "radio"},
         {"kind": "boolean", "presentation": "calendar"},
         {"kind": "single_choice", "presentation": "checkboxes", "options": []},
         {"kind": "multiple_choice", "presentation": "radio", "options": []},
+        {"kind": "matching", "presentation": "checkboxes", "prompts": [], "matches": []},
+        {"kind": "matching", "prompts": []},
+        {"kind": "matching", "prompts": [], "matches": [{"id": "m", "uuid": OPTION, "label": " "}]},
     ]:
         with pytest.raises(ValidationError):
             INTERACTIONS.validate_python(raw)
@@ -146,6 +163,9 @@ def test_answer_bounds_are_typed_and_ordered():
         {"type": "string", "required": True, "constraints": {"minLength": 3, "maxLength": 2}},
         {"type": "integer", "required": True, "constraints": {"min": 10, "max": 0}},
         {"type": "choice_set", "required": True, "constraints": {"minSelections": 2, "maxSelections": 1}},
+        {"type": "matching", "required": True, "constraints": {"minPairs": 2, "maxPairs": 1}},
+        {"type": "matching", "required": True, "constraints": {"minSelections": 1}},
+        {"type": "matching", "required": True, "constraints": {"distinctMatches": 1}},
     ]:
         with pytest.raises(ValidationError):
             SPECS.validate_python(bad)
@@ -168,12 +188,17 @@ def test_answer_bounds_are_typed_and_ordered():
         ({"type": "choice", "required": True}, OPTION),
         ({"type": "choice_set", "required": False}, [OPTION]),
         ({"type": "choice_set", "required": False, "constraints": {"minSelections": 1, "maxSelections": 1}}, [OPTION]),
-        ({"type": "object", "required": True, "valueType": "matching"}, {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}]}),
+        ({"type": "matching", "required": True}, {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}]}),
+        (
+            {"type": "matching", "required": True, "constraints": {"minPairs": 2, "maxPairs": 2}},
+            {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}, {"prompt_uuid": OPTION, "match_uuid": OPTION}]},
+        ),
     ],
 )
-def test_answers_round_trip(spec, value):
-    raw = answered(spec, value)
-    assert ANSWERS.validate_json(json.dumps(raw)).model_dump(mode="json", exclude_unset=True) == raw
+def test_values_that_fit_their_spec_round_trip(spec, value):
+    check(spec, value)
+    raw = answered(value)
+    assert ANSWERS.validate_json(json.dumps(raw)).model_dump(mode="json") == raw
 
 
 @pytest.mark.parametrize(
@@ -199,19 +224,27 @@ def test_answers_round_trip(spec, value):
         ({"type": "choice_set", "required": True}, OPTION),
         ({"type": "choice_set", "required": True, "constraints": {"minSelections": 1}}, []),
         ({"type": "choice_set", "required": True, "constraints": {"maxSelections": 1}}, [OPTION, OPTION]),
-        ({"type": "object", "required": True}, {}),
-        ({"type": "object", "required": True, "valueType": "matching"}, {"pairs": [{"prompt_id": "a"}]}),
-        ({"type": "object", "required": True, "valueType": "matching"}, "pairs"),
+        ({"type": "matching", "required": True}, {"pairs": [{"prompt_id": "a"}]}),
+        ({"type": "matching", "required": True}, "pairs"),
+        ({"type": "matching", "required": True}, [OPTION]),
+        ({"type": "matching", "required": True}, {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}] * 2}),
+        ({"type": "matching", "required": True, "constraints": {"minPairs": 1}}, {"pairs": []}),
+        ({"type": "matching", "required": True, "constraints": {"maxPairs": 0}}, {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}]}),
+        (
+            {"type": "matching", "required": True, "constraints": {"distinctMatches": True}},
+            {"pairs": [{"prompt_uuid": FIELD, "match_uuid": OPTION}, {"prompt_uuid": OPTION, "match_uuid": OPTION}]},
+        ),
     ],
 )
-def test_answers_that_do_not_fit_their_spec_are_refused(spec, value):
-    with pytest.raises(ValidationError):
-        ANSWERS.validate_json(json.dumps(answered(spec, value)))
+def test_values_that_do_not_fit_their_spec_are_refused(spec, value):
+    with pytest.raises(ValueError):
+        check(spec, value)
 
 
 @pytest.mark.parametrize("value", [1, 1.5])
 def test_a_number_answer_keeps_integer_and_decimal_values(value):
-    answer = AnsweredAnswer.model_validate(answered({"type": "number", "required": True}, value))
+    answer = AnsweredAnswer.model_validate(answered(value))
+    check({"type": "number", "required": True}, value)
     assert type(answer.answer_value) is type(value)
     assert answer.answer_value == value
 
@@ -219,33 +252,35 @@ def test_a_number_answer_keeps_integer_and_decimal_values(value):
 def test_answers_refuse_arbitrary_json_and_keep_the_matching_shape():
     for bad in [{"anything": [1, {"nested": True}]}, [1, 2], None]:
         with pytest.raises(ValidationError):
-            AnsweredAnswer.model_validate(answered({"type": "string", "required": True}, bad))
+            AnsweredAnswer.model_validate(answered(bad))
     pair = {"prompt_uuid": FIELD, "match_uuid": OPTION}
-    matching = AnsweredAnswer.model_validate(answered({"type": "object", "required": True, "valueType": "matching"}, {"pairs": [pair]}))
+    matching = AnsweredAnswer.model_validate(answered({"pairs": [pair]}))
     assert matching.model_dump(mode="json")["answer_value"] == {"pairs": [pair]}
 
 
-def test_a_cleared_answer_has_no_value_and_may_keep_its_spec():
-    raw: dict[str, object] = {"state": "cleared"}
-    assert ANSWERS.validate_json(json.dumps(raw)).model_dump(mode="json", exclude_unset=True) == raw
-    raw["answer_spec"] = {"type": "integer", "required": True}
-    ANSWERS.validate_json(json.dumps(raw))
-    raw["answer_value"] = None
+def test_a_cleared_answer_names_its_field_and_has_no_value():
+    raw = {"field_uuid": FIELD, "state": "cleared"}
+    assert ANSWERS.validate_json(json.dumps(raw)).model_dump(mode="json") == raw
     with pytest.raises(ValidationError):
-        ANSWERS.validate_json(json.dumps(raw))
+        ANSWERS.validate_json(json.dumps(raw | {"answer_value": None}))
 
 
-@pytest.mark.parametrize("missing", ["answer_value", "answer_spec", "state"])
-def test_an_answer_needs_its_state_spec_and_value(missing):
-    raw = answered({"type": "integer", "required": True}, 24)
+@pytest.mark.parametrize("missing", ["answer_value", "field_uuid", "state"])
+def test_an_answer_needs_its_field_state_and_value(missing):
+    raw = answered(24)
     del raw[missing]
     with pytest.raises(ValidationError):
         ANSWERS.validate_json(json.dumps(raw))
 
 
+def test_an_answer_never_carries_its_own_spec():
+    with pytest.raises(ValidationError):
+        ANSWERS.validate_json(json.dumps(answered(24) | {"answer_spec": {"type": "integer", "required": False}}))
+
+
 def test_survey_document_models_have_no_raw_scalar_or_arbitrary_json_fields():
     root = Path(__file__).resolve().parents[1] / "app/models/schema/survey_document"
-    for path in root.glob("*.py"):
+    for path in root.rglob("*.py"):
         for cls in ast.parse(path.read_text()).body:
             if not isinstance(cls, ast.ClassDef):
                 continue

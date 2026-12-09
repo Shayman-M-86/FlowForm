@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import Field, field_validator
 
-from app.models.schema.submissions import MAX_TOKEN_BYTES, RevisionText, SubmissionModel, SubmissionSnapshot, revision_value
+from app.models.schema.survey_document.validation.submissions import MAX_TOKEN_BYTES, RevisionText, SubmissionModel, SubmissionSnapshot, revision_value
 
 
 class SaveSnapshotRequest(SubmissionSnapshot):

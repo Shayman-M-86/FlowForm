@@ -1,4 +1,4 @@
-"""Answerable fields, selectable options, and input presentation."""
+"""Answerable fields, selectable options, matching items, and input presentation."""
 
 from typing import Annotated, Literal
 
@@ -7,14 +7,15 @@ from pydantic import Field
 from app.models.schema.enums import (
     BooleanPresentation,
     DatePresentation,
+    MatchingPresentation,
     MultipleChoicePresentation,
     NumberPresentation,
     RatingPresentation,
     SingleChoicePresentation,
 )
-from app.models.schema.survey_document.answer_spec import AnswerSpec
 from app.models.schema.survey_document.base import DataModel
-from app.models.schema.survey_document.conditions import FieldBehaviour
+from app.models.schema.survey_document.definition.answer_spec import AnswerSpec
+from app.models.schema.survey_document.definition.conditions import FieldBehaviour
 from app.models.schema.survey_document.types import (
     LIMITED_LIST,
     ChoiceOptionLabel,
@@ -23,6 +24,9 @@ from app.models.schema.survey_document.types import (
     InputAffix,
     InputPlaceholder,
     LongString,
+    MatchingLabel,
+    MatchingMatchUuid,
+    MatchingPromptUuid,
     ReadableId,
     SurveyFieldUuid,
 )
@@ -34,6 +38,22 @@ class ChoiceOption(DataModel):
     id: ReadableId
     uuid: ChoiceOptionUuid
     label: ChoiceOptionLabel
+
+
+class MatchingPrompt(DataModel):
+    """An item to be matched, with its readable and stable identities."""
+
+    id: ReadableId
+    uuid: MatchingPromptUuid
+    label: MatchingLabel
+
+
+class MatchingMatch(DataModel):
+    """A candidate a prompt can be matched to, with its readable and stable identities."""
+
+    id: ReadableId
+    uuid: MatchingMatchUuid
+    label: MatchingLabel
 
 
 class TextInteraction(DataModel):
@@ -77,6 +97,15 @@ class MultipleChoiceInteraction(DataModel):
     options: Annotated[list[ChoiceOption], LIMITED_LIST]
 
 
+class MatchingInteraction(DataModel):
+    """Presentation, prompts and candidate matches for pairing prompts with matches."""
+
+    kind: Literal["matching"]
+    presentation: MatchingPresentation | None = None
+    prompts: Annotated[list[MatchingPrompt], LIMITED_LIST]
+    matches: Annotated[list[MatchingMatch], LIMITED_LIST]
+
+
 class BooleanInteraction(DataModel):
     """Boolean input presentation."""
 
@@ -97,6 +126,7 @@ Interaction = Annotated[
     | RatingInteraction
     | SingleChoiceInteraction
     | MultipleChoiceInteraction
+    | MatchingInteraction
     | BooleanInteraction
     | DateInteraction,
     Field(discriminator="kind", title="FieldInteraction"),

@@ -66,7 +66,7 @@ from app.models.orm import (
     SurveyVersion,
     User,
 )
-from app.models.schema.submissions import SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
 from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings, read_only_resolution
 from tests.latency_profiling import Timings

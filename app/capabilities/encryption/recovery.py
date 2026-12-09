@@ -13,7 +13,7 @@ from app.capabilities.encryption.snapshots import decrypt_snapshot, key_context,
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import SubmissionUnavailable
 from app.models.orm import EncryptedResponse, SubmissionSession, SurveyKeyVersion
-from app.models.schema.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
 from app.models.schema.types import ResponseLocator
 
 

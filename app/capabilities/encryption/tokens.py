@@ -12,7 +12,8 @@ from pydantic import Field, StrictInt
 
 from app.capabilities.encryption.errors import UnsupportedDefinitionError
 from app.core.errors import AuthenticationRequiredError, UnavailableError
-from app.models.schema.submissions import MAX_FIELDS, MAX_TOKEN_BYTES, AnswerDefinition, Namespace, SubmissionModel
+from app.models.schema.survey_document.validation.submissions import MAX_FIELDS, MAX_TOKEN_BYTES, Namespace, SubmissionModel
+from app.models.schema.survey_document.validation.definitions import AnswerDefinition
 from app.models.schema.types import ProtocolVersion
 
 SUBMISSION_MEDIA_TYPE = "flowform-submission+jwt"

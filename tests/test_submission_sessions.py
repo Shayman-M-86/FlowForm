@@ -23,7 +23,7 @@ from app.features.submission_sessions.errors import SnapshotRevisionError
 from app.features.submission_sessions.schemas import CompleteSessionRequest, StartSessionRequest
 from app.integrations.kms import KMS
 from app.models.orm import EncryptedResponse
-from app.models.schema.submissions import SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SnapshotRevision, SurveyId, SurveyKeyVersionId
 from app.repositories import responses

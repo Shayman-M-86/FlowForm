@@ -1,7 +1,7 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.models.schema.enums import SubmissionSessionStatus
-from app.models.schema.submissions import RevisionText, SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import RevisionText, SubmissionSnapshot
 from app.models.schema.types import SubjectId, SubmissionSessionId, SurveyVersionId, Timestamp
 
 

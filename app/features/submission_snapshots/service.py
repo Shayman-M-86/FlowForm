@@ -11,7 +11,7 @@ from app.capabilities.encryption.validation import validate_snapshot
 from app.features.submission_snapshots import repository
 from app.features.submission_snapshots.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
-from app.models.schema.submissions import SubmissionSnapshot, revision_value
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot, revision_value
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 

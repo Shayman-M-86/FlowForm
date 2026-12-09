@@ -1,8 +1,9 @@
 # Immutable submission profile 1
 
 Frozen 8 December 2026. Source implementations are
-`app/capabilities/encryption/{keys,snapshots,survey_keys,validation,tokens}.py`
-and `app/models/schema/submissions.py`. Stored recovery fixture:
+`app/capabilities/encryption/{keys,snapshots,survey_keys,validation,tokens}.py`,
+`app/models/schema/submissions.py` and the answer models in
+`app/models/schema/survey_document/{response,validation}/`. Stored recovery fixture:
 `tests/fixtures/submission_profile_v1.json`. The fixture contains test secrets,
 never deployment keys. Its context/plaintext bytes and historical ciphertexts
 must remain readable after upgrades.
@@ -76,13 +77,18 @@ UUID values and dates are canonical strings. Answered entries have exactly
 
 Constraints and option IDs come from the pinned field's authenticated definition,
 never the answer. Supported specifications are string, integer, finite number,
-boolean, calendar date, choice and choice set. Integer answers are bounded by
+boolean, calendar date, choice, choice set and matching. Integer answers are bounded by
 absolute value 9007199254740991. Numbers preserve the existing finite binary
 floating-point semantics; no decimal step rule is implied. Text length counts
 Python Unicode code points; values are not trimmed or Unicode-normalized.
 Date values must be exact YYYY-MM-DD. Choices use UUIDs, require membership in
-the signed list, and selection sets cannot contain duplicates. Structured matching,
-repeated instances and dynamic rule/workflow execution are unsupported.
+the signed list, and selection sets cannot contain duplicates. A matching answer is
+`{"pairs": [{"prompt_uuid", "match_uuid"}, ...]}`: each prompt and match must be in
+the field's signed prompt and match lists, a prompt appears at most once, and a
+match repeats unless the author sets `distinctMatches`; `minPairs`/`maxPairs`
+bound the pair count. Matching was added to profile 1 on 9 December 2026 as a
+new definition shape; earlier tokens and ciphertexts are unaffected. Repeated
+instances and dynamic rule/workflow execution are unsupported.
 
 Draft saves do not enforce requiredness. Duplicate/unknown fields, invalid states,
 extra members and invalid values fail before persistence. Boundaries: 1,000

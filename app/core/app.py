@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # One instance per FeatureService subclass.
     fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     invitation_service = InvitationService(email, str(settings.site_url))
-    survey_link_service = SurveyLinkService(email, str(settings.site_url))
+    survey_link_service = SurveyLinkService(email, str(settings.site_url), settings.permission_signing_secret)
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
     submission_session_service = SessionService(survey_keys, submission_issuer, response_recovery)

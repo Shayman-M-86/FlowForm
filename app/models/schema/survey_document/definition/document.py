@@ -2,12 +2,12 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from app.models.schema.enums import NoticeTone
 from app.models.schema.survey_document.base import DataModel
-from app.models.schema.survey_document.conditions import SurveyWorkflow
-from app.models.schema.survey_document.fields import SurveyField
+from app.models.schema.survey_document.definition.conditions import SurveyWorkflow
+from app.models.schema.survey_document.definition.fields import SurveyField
 from app.models.schema.survey_document.types import (
     LIMITED_LIST,
     SURVEY_BLOCKS,
@@ -100,6 +100,6 @@ class SurveyContent(DataModel):
     """Portable authored survey content."""
 
     title: SurveyTitle
-    description: LongString | None = None
+    description:  Annotated[str, StringConstraints(max_length=1000)] | None = None
     sections: Annotated[list[SurveySection], LIMITED_LIST]
     workflow: SurveyWorkflow | None = None

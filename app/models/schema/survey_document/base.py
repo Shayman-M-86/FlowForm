@@ -1,10 +1,11 @@
-"""The base of every survey-document model."""
+"""Separate bases for authored document structures and response data."""
 
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from app.models.schema.limits import LONG_TEXT
+from app.models.schema.survey_document.types import LONG_STRING_MAX
 
 
 class DataModel(BaseModel):
@@ -24,3 +25,15 @@ class DataModel(BaseModel):
         """Leave out optional properties that are not set (None never carries
         meaning in the document), so a document serializes as it was authored."""
         return {key: value for key, value in handler(self).items() if value is not None}
+
+
+class AnswerModel(BaseModel):
+    """Survey-independent response data with platform limits and private errors."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        hide_input_in_errors=True,
+        str_max_length=LONG_STRING_MAX,
+        allow_inf_nan=False,
+    )

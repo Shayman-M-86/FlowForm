@@ -124,7 +124,7 @@ Initial bounds: 1,000 fields/answers, 100 options per choice field, 256 KiB JWT,
 from the shared survey models. Integer answers are within JavaScript's exact
 signed integer range; finite floating-point numbers use the existing number
 specification, without invented decimal-step semantics. Dates use canonical
-YYYY-MM-DD. Matching/loops/repeated instances and workflow execution are not
+YYYY-MM-DD. Loops/repeated instances and workflow execution are not
 supported by profile 1. Visibility does not revoke a field's signed write authority.
 
 The session TTL defaults to seven days, configurable down to 60 seconds. JWT

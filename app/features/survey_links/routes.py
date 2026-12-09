@@ -1,5 +1,5 @@
-"""Survey links: viewing them requires the survey's view permission; changing
-or emailing them, its edit permission."""
+"""Survey links: viewing them, or a link's url, requires the survey's view
+permission; changing or emailing them, its edit permission."""
 
 from litestar import Router, delete, get, patch, post
 from litestar.di import NamedDependency
@@ -7,7 +7,7 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.database.sessions import DbSession
-from app.features.survey_links.schemas import CreateLinkRequest, LinkRead, UpdateLinkRequest
+from app.features.survey_links.schemas import CreateLinkRequest, LinkRead, LinkUrlRead, UpdateLinkRequest
 from app.features.survey_links.service import SurveyLinkService
 from app.models.schema.types import PathProjectId, PathSurveyId, PathSurveyLinkId
 
@@ -20,6 +20,19 @@ async def list_links(
     project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession, survey_link_service: NamedDependency[SurveyLinkService]
 ) -> list[LinkRead]:
     return await survey_link_service.list_links(core_session, project_id, survey_id)
+
+
+@get("/{link_id:uuid}/url", opt=VIEW)
+async def get_url(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    link_id: PathSurveyLinkId,
+    core_session: DbSession,
+    survey_link_service: NamedDependency[SurveyLinkService],
+) -> LinkUrlRead:
+    """The link's respondent url, which carries its bearer token. Link reads
+    elsewhere never include it."""
+    return await survey_link_service.get_url(core_session, project_id, survey_id, link_id)
 
 
 @post(opt=EDIT)
@@ -64,13 +77,13 @@ async def send_email(
     core_session: DbSession,
     survey_link_service: NamedDependency[SurveyLinkService],
 ) -> LinkRead:
-    """Email the link to its assigned subject; the link is returned with ``emailed_at`` set."""
+    """Email the link's url to its assigned subject; the link is returned with ``emailed_at`` set."""
     return await survey_link_service.send_email(core_session, project_id, survey_id, link_id)
 
 
 router = Router(
     path="/projects/{project_id:int}/surveys/{survey_id:int}/links",
-    route_handlers=[list_links, create_link, update_link, delete_link, send_email],
+    route_handlers=[list_links, get_url, create_link, update_link, delete_link, send_email],
     guards=[require_permission],
     tags=["Survey links"],
 )

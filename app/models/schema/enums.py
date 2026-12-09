@@ -32,6 +32,7 @@ type NumberPresentation = Literal["input", "stepper"]
 type RatingPresentation = Literal["slider", "stars", "scale"]
 type SingleChoicePresentation = Literal["radio", "dropdown", "buttons", "cards"]
 type MultipleChoicePresentation = Literal["checkboxes", "buttons", "cards"]
+type MatchingPresentation = Literal["dropdown", "drag_and_drop"]
 type BooleanPresentation = Literal["yes_no", "toggle"]
 type DatePresentation = Literal["calendar", "input"]
 

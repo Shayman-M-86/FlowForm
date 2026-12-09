@@ -412,10 +412,16 @@ requires = ["authenticated", "authorized"]
 effects = ["write:survey_membership_roles"]
 
 [operations."GET /projects/{project_id}/surveys/{survey_id}/links"]
-# The token reaches clients only inside the link's respondent url: sharing it is the link's purpose.
+# Links are listed without their token.
 requires = ["authenticated", "authorized"]
-effects = ["read:survey_links", "read:surveys", "read:project_subjects"]
+effects = ["read:survey_links", "read:project_subjects"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/links/{link_id}/url"]
+# The token reaches clients only inside the link's respondent url, given only
+# here: sharing it is the link's purpose.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_links", "read:surveys", "read:survey_versions"]
 
 [operations."POST /projects/{project_id}/surveys/{survey_id}/links"]
 # General links have no subject, private and authenticated links one, with an
@@ -436,7 +442,7 @@ effects = ["write:survey_links"]
 [operations."POST /projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email"]
 # Emails the assigned subject before committing emailed_at.
 requires = ["authenticated", "authorized"]
-effects = ["read:surveys", "read:project_subjects", "write:survey_links"]
+effects = ["read:surveys", "read:survey_versions", "read:project_subjects", "write:survey_links"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
 
 [operations."GET /projects/{project_id}/participants"]

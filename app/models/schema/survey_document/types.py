@@ -19,6 +19,7 @@ from app.models.schema.limits import LONG_TEXT
 # Survey-document limits.
 LONG_STRING_MAX = 10_000
 COLLECTION_MAX = 100
+MAX_SAFE_INTEGER = 2**53 - 1
 SURVEY_BLOCKS_MAX = 1_000
 READABLE_ID_MAX = 128
 PROMPT_MAX = 1_000
@@ -35,9 +36,12 @@ def parse_calendar_date(value: object) -> date:
     if type(value) is date:
         return value
     if isinstance(value, str):
-        parsed = date.fromisoformat(value)
-        if parsed.isoformat() == value:
-            return parsed
+        try:
+            parsed = date.fromisoformat(value)
+            if parsed.isoformat() == value:
+                return parsed
+        except ValueError:
+            pass
     raise ValueError("calendar dates must use YYYY-MM-DD")
 
 
@@ -63,6 +67,7 @@ type SectionTitle = Annotated[str, trimmed(TITLE_MAX)]
 type NoticeTitle = Annotated[str, trimmed(TITLE_MAX)]
 type FieldPrompt = Annotated[str, trimmed(PROMPT_MAX)]
 type ChoiceOptionLabel = Annotated[str, trimmed(PROMPT_MAX)]
+type MatchingLabel = Annotated[str, trimmed(PROMPT_MAX)]
 type InputPlaceholder = Annotated[Text, StringConstraints(max_length=200)]
 type InputAffix = Annotated[Text, StringConstraints(max_length=128)]
 type HeadingLevel = Annotated[StrictInt, Field(ge=1, le=6)]
@@ -71,7 +76,9 @@ type HeadingLevel = Annotated[StrictInt, Field(ge=1, le=6)]
 type AnswerInteger = StrictInt
 type AnswerNumber = Annotated[StrictFloat, Field(allow_inf_nan=False)]
 type AnswerLength = Annotated[StrictInt, Field(ge=0)]
+type NumericValue = AnswerInteger | AnswerNumber
 type CalendarDate = Annotated[date, BeforeValidator(parse_calendar_date)]
+type ChoiceValues = Annotated[list[ChoiceOptionUuid], Field(max_length=COLLECTION_MAX)]
 
 # Conditions
 type ConditionScalar = LongString | AnswerInteger | AnswerNumber | StrictBool | CalendarDate

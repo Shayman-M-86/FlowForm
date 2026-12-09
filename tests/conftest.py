@@ -17,7 +17,7 @@ from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerif
 from app.core.app import create_app
 from app.core.settings import Settings
 from app.models.schema.enums import PermissionName
-from app.models.schema.submissions import AnswerDefinition
+from app.models.schema.survey_document.validation.definitions import ValueDefinition
 from app.models.schema.types import ProtocolVersion
 
 
@@ -127,7 +127,9 @@ def credential():
     verifier = SubmissionVerifier(verification_keys({}, issuer), "test:issuer", "test:snapshot", 3600, frozenset({"response"}))
     recipient = HybridPrivateKey.generate()
     definitions = (
-        AnswerDefinition(field_uuid=UUID(int=21), answer_spec={"type": "integer", "required": True, "constraints": {"min": 1, "max": 10}}),
+        ValueDefinition.model_validate(
+            {"field_uuid": UUID(int=21), "answer_spec": {"type": "integer", "required": True, "constraints": {"min": 1, "max": 10}}}
+        ),
     )
     token = issuer.issue(recipient.public_bytes(), b"L" * 32, "response", ProtocolVersion(1), definitions, int(time.time()))
     return SimpleNamespace(issuer=issuer, verifier=verifier, recipient=recipient, definitions=definitions, token=token)

@@ -11,7 +11,7 @@ import jwt
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,8 +33,9 @@ from app.features.submission_snapshots import repository
 from app.features.submission_snapshots.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
 from app.features.submission_snapshots.service import SnapshotService
-from app.models.schema.submissions import AnswerDefinition, SubmissionSnapshot
-from app.models.schema.survey_document import SurveyContent
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
+from app.models.schema.survey_document import AnswerDefinition, SurveyContent
+from app.models.schema.survey_document.validation.definitions import ChoiceDefinition, MatchingDefinition
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 FIELD = UUID(int=21)
@@ -128,13 +129,15 @@ def test_snapshot_authenticates_namespace_locator_and_revision(credential, names
 
 
 def test_choice_membership_duplicates_and_answer_identity_are_checked():
-    definitions = (AnswerDefinition(field_uuid=FIELD, answer_spec={"type": "choice_set", "required": False}, allowed_options=[OPTION]),)
+    definitions = (
+        ChoiceDefinition.model_validate({"field_uuid": FIELD, "answer_spec": {"type": "choice_set", "required": False}, "allowed_options": [OPTION]}),
+    )
     for value in ([str(UUID(int=99))], [str(OPTION), str(OPTION)]):
         snapshot = SubmissionSnapshot(answers=[{"field_uuid": str(FIELD), "state": "answered", "answer_value": value}])
         with pytest.raises(ValueError):
             validate_snapshot(snapshot, definitions)
-    with pytest.raises(ValidationError):
-        SubmissionSnapshot(answers=[{"field_uuid": str(FIELD), "state": "cleared"}] * 2)
+    with pytest.raises(ValueError):
+        validate_snapshot(SubmissionSnapshot(answers=[{"field_uuid": str(FIELD), "state": "cleared"}] * 2), definitions)
     with pytest.raises(ValueError):
         validate_snapshot(SubmissionSnapshot(answers=[{"field_uuid": str(UUID(int=999)), "state": "cleared"}]), definitions)
 
@@ -253,6 +256,58 @@ def test_compiler_refuses_mismatched_field_semantics():
                     }
                 ],
             }
+        ],
+    }
+    with pytest.raises(UnsupportedDefinitionError):
+        compile_definitions(SurveyContent.model_validate(content))
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"answer_spec": {"type": "matching", "required": True}},
+        {"answer_spec": {"type": "matching", "required": True}, "allowed_options": []},
+        {"answer_spec": {"type": "choice", "required": True}},
+        {"answer_spec": {"type": "choice", "required": True}, "allowed_prompts": [], "allowed_matches": []},
+        {"answer_spec": {"type": "integer", "required": True}, "allowed_options": []},
+    ],
+)
+def test_definitions_carry_options_only_for_choices_and_items_only_for_matching(raw):
+    with pytest.raises(ValidationError):
+        TypeAdapter(AnswerDefinition).validate_python({"field_uuid": str(FIELD)} | raw)
+
+
+def matching_content(interaction: dict, answer_spec: dict) -> SurveyContent:
+    field = {"uuid": str(FIELD), "id": "f", "prompt": "Match?", "interaction": interaction, "answerSpec": answer_spec}
+    block = {"type": "input", "id": "b", "field": field}
+    return SurveyContent.model_validate({"title": "Survey", "sections": [{"id": "s", "title": "S", "blocks": [block]}]})
+
+
+def test_compiler_carries_matching_prompts_and_matches():
+    prompt = {"uuid": str(UUID(int=7)), "id": "p", "label": "Prompt"}
+    match = {"uuid": str(OPTION), "id": "m", "label": "Match"}
+    interaction = {"kind": "matching", "prompts": [prompt], "matches": [match]}
+    (definition,) = compile_definitions(matching_content(interaction, {"type": "matching", "required": True}))
+    assert definition == MatchingDefinition.model_validate(
+        {"field_uuid": FIELD, "answer_spec": {"type": "matching", "required": True}, "allowed_prompts": [UUID(int=7)], "allowed_matches": [OPTION]}
+    )
+    for bad_interaction, spec in [
+        (interaction | {"prompts": [prompt, prompt]}, {"type": "matching", "required": True}),
+        (interaction | {"matches": [match, match]}, {"type": "matching", "required": True}),
+        (interaction, {"type": "choice_set", "required": True}),
+        ({"kind": "multiple_choice", "options": [match]}, {"type": "matching", "required": True}),
+    ]:
+        with pytest.raises(UnsupportedDefinitionError):
+            compile_definitions(matching_content(bad_interaction, spec))
+
+
+def test_compiler_refuses_repeated_options():
+    option = {"uuid": str(OPTION), "id": "o", "label": "Option"}
+    field = {"uuid": str(FIELD), "id": "f", "prompt": "Pick?", "interaction": {"kind": "single_choice", "options": [option, option]}}
+    content = {
+        "title": "Survey",
+        "sections": [
+            {"id": "s", "title": "S", "blocks": [{"type": "input", "id": "b", "field": field | {"answerSpec": {"type": "choice", "required": True}}}]}
         ],
     }
     with pytest.raises(UnsupportedDefinitionError):

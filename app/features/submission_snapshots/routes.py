@@ -6,7 +6,7 @@ from litestar.params import JSONBody
 from app.database.sessions import DbSession
 from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
 from app.features.submission_snapshots.service import SnapshotService
-from app.models.schema.submissions import MAX_REQUEST_BYTES
+from app.models.schema.survey_document.validation.submissions import MAX_REQUEST_BYTES
 
 
 @put("/snapshot", opt={"exclude_from_auth": True}, request_max_body_size=MAX_REQUEST_BYTES, cache_control=CacheControlHeader(no_store=True))

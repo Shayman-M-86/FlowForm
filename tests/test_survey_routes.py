@@ -58,6 +58,7 @@ ROUTES = [
 
 LINK_ROUTES = [
     ("GET", "/projects/1/surveys/5/links", None, "list_links", "survey:view"),
+    ("GET", f"/projects/1/surveys/5/links/{LINK}/url", None, "get_url", "survey:view"),
     ("POST", "/projects/1/surveys/5/links", {"name": "Wave 1"}, "create_link", "survey:edit"),
     ("PATCH", f"/projects/1/surveys/5/links/{LINK}", {"is_active": False}, "update_link", "survey:edit"),
     ("DELETE", f"/projects/1/surveys/5/links/{LINK}", None, "delete_link", "survey:edit"),

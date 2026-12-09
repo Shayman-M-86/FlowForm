@@ -27,3 +27,7 @@ class LinkNoRecipientError(RejectedError):
 
 class LinkTokenConflictError(ConflictError):
     detail = "A link token collided; retry the request."
+
+
+class LinkSurveyNotFoundError(NotFoundError):
+    detail = "The survey does not exist."

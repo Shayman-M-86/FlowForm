@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.capabilities.encryption.keys import HybridPrivateKey, load_public_key
 from app.capabilities.encryption.protocol import get_profile
-from app.models.schema.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
 from app.models.schema.types import ProtocolVersion
 
 
