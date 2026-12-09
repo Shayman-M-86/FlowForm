@@ -154,18 +154,14 @@ files = { cross_domain = 8 }
 # Session issuance and completion coordinate access, encryption, pinned schemas
 # and both stores. Those imports are the workflow's inputs, not feature sprawl.
 # Keep distance, size, decisions and all other measurements graded.
-"app/features/submission_sessions/service.py" = ["imports", "cross_domain"]
+"app/features/respondent/services/sessions.py" = ["imports", "cross_domain"]
 
 # Respondent routes are public by design: the signed invitation, the survey
 # access token, the submission JWT or the completion token is the authority,
 # not a project permission. FF-R5-006 reports at the write, not the route, so
 # this lists the files those routes write through.
 [[tool.flowcheck.paths]]
-match = [
-    "app/features/respondent_links/**",
-    "app/features/submission_sessions/**",
-    "app/features/submission_snapshots/**",
-]
+match = ["app/features/respondent/**"]
 ignore = ["FF-R5-006"]
 
 [tool.pytest.ini_options]

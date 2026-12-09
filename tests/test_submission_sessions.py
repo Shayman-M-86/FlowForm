@@ -18,11 +18,12 @@ from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
-from app.features.submission_results import repository as result_repository
-from app.features.submission_results.service import ResultService
-from app.features.submission_sessions import repository, service
-from app.features.submission_sessions.errors import LinkAlreadyUsedError, SnapshotRevisionError
-from app.features.submission_sessions.schemas import CompleteSessionRequest, StartSessionRequest
+from app.features.respondent.errors import LinkAlreadyUsedError, SnapshotRevisionError
+from app.features.respondent.repositories import sessions as repository
+from app.features.respondent.schemas import CompleteSessionRequest, StartSessionRequest
+from app.features.respondent.services import sessions as service
+from app.features.submissions import repository as result_repository
+from app.features.submissions.service import ResultService
 from app.integrations.kms import KMS
 from app.models.orm import EncryptedResponse
 from app.models.schema.survey_document import SurveyContent

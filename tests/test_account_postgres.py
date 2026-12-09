@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.features.account.errors import AccountNotFoundError, AccountOwnsProjectsError
 from app.features.account.schemas import ChangeEmailRequest, UpdateProfileRequest
-from app.features.account.service import AccountService
+from app.features.account.services.account import AccountService
 from app.integrations.auth0.errors import IdentityConflictError
 from app.integrations.auth0.management import IdentityEmail
 from app.models.orm import CoreBase

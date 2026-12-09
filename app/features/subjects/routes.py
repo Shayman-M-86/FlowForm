@@ -1,20 +1,23 @@
-"""Subjects: every operation requires the project's manage-members permission."""
+"""Subjects and participants: every operation requires the project's manage-members permission."""
 
-from litestar import Router, get, patch
+from litestar import Router, delete, get, patch, post
 from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.api.pagination import DEFAULT_PAGE_SIZE, Page, PageNumber, PageSize, Search
 from app.database.sessions import DbSession
 from app.features.subjects import service
-from app.features.subjects.schemas import SubjectRead, UpdateSubjectRequest
+from app.features.subjects.schemas import CreateParticipantRequest, ParticipantRead, SubjectRead, UpdateParticipantRequest, UpdateSubjectRequest
 from app.models.schema.enums import CanonicalSubjectFilter
 from app.models.schema.types import PathProjectId, PathSubjectId
 
 MANAGE_MEMBERS = {"permission": PERMISSIONS.project.manage_members}
 
 
-@get(opt=MANAGE_MEMBERS)
+ROUTE = "/projects/{project_id:int}"
+
+
+@get(ROUTE + "/subjects", opt=MANAGE_MEMBERS)
 async def list_subjects(
     project_id: PathProjectId,
     core_session: DbSession,
@@ -29,12 +32,12 @@ async def list_subjects(
     return await service.list_subjects(core_session, project_id, canonical, is_participant, search, page, page_size)
 
 
-@get("/{subject_id:uuid}", opt=MANAGE_MEMBERS)
+@get(ROUTE + "/subjects/{subject_id:uuid}", opt=MANAGE_MEMBERS)
 async def get_subject(project_id: PathProjectId, subject_id: PathSubjectId, core_session: DbSession) -> SubjectRead:
     return await service.get_subject(core_session, project_id, subject_id)
 
 
-@patch("/{subject_id:uuid}", opt=MANAGE_MEMBERS)
+@patch(ROUTE + "/subjects/{subject_id:uuid}", opt=MANAGE_MEMBERS)
 async def update_subject(
     project_id: PathProjectId, subject_id: PathSubjectId, data: JSONBody[UpdateSubjectRequest], core_session: DbSession
 ) -> SubjectRead:
@@ -42,8 +45,42 @@ async def update_subject(
 
 
 router = Router(
-    path="/projects/{project_id:int}/subjects",
+    path="",
     route_handlers=[list_subjects, get_subject, update_subject],
     guards=[require_permission],
     tags=["Subjects"],
+)
+
+
+@get(ROUTE + "/participants", opt=MANAGE_MEMBERS)
+async def list_participants(
+    project_id: PathProjectId, core_session: DbSession, search: Search = None, page: PageNumber = 1, page_size: PageSize = DEFAULT_PAGE_SIZE
+) -> Page[ParticipantRead]:
+    """Latest enrolled first; ``search`` matches subject codes and emails."""
+    return await service.list_participants(core_session, project_id, search, page, page_size)
+
+
+@post(ROUTE + "/participants", opt=MANAGE_MEMBERS)
+async def create_participant(project_id: PathProjectId, data: JSONBody[CreateParticipantRequest], core_session: DbSession) -> ParticipantRead:
+    return await service.create_participant(core_session, project_id, data)
+
+
+@patch(ROUTE + "/participants/{participant_id:uuid}", opt=MANAGE_MEMBERS)
+async def update_participant(
+    project_id: PathProjectId, participant_id: PathSubjectId, data: JSONBody[UpdateParticipantRequest], core_session: DbSession
+) -> ParticipantRead:
+    return await service.update_participant(core_session, project_id, participant_id, data)
+
+
+@delete(ROUTE + "/participants/{participant_id:uuid}", opt=MANAGE_MEMBERS)
+async def remove_participant(project_id: PathProjectId, participant_id: PathSubjectId, core_session: DbSession) -> None:
+    """Unenrols the participant; the subject and its history stay."""
+    await service.remove_participant(core_session, project_id, participant_id)
+
+
+participant_router = Router(
+    path="",
+    route_handlers=[list_participants, create_participant, update_participant, remove_participant],
+    guards=[require_permission],
+    tags=["Participants"],
 )

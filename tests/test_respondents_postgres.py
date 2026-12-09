@@ -24,11 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
-from app.features.respondent_links import repository
-from app.features.respondent_links import service as links
-from app.features.respondent_links.errors import SubjectChangedError
-from app.features.respondent_links.schemas import identity_of
-from app.features.submission_sessions import repository as sessions
+from app.features.respondent.errors import SubjectChangedError
+from app.features.respondent.repositories import resolution as repository
+from app.features.respondent.repositories import sessions
+from app.features.respondent.schemas import identity_of
+from app.features.respondent.services import resolution as links
 from app.models.orm import CoreBase, ProjectSubject, ProjectSubjectToken, ResponseStore, Survey, SurveyKeyVersion, SurveyLink
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId, UserId
 

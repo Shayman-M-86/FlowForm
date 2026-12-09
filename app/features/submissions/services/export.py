@@ -5,7 +5,7 @@ import io
 import json
 from typing import Literal
 
-from app.features.submission_results.schemas import ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.schemas import ResponseRead, ResultsExport, SessionRead
 from app.models.schema.survey_document import SurveyContent
 
 COLUMNS = ("session_id", "subject_id", "survey_version_id", "status", "started_at", "completed_at", "field_uuid", "field_id", "state", "answer_value")

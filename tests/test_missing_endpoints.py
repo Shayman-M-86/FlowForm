@@ -18,14 +18,14 @@ from sqlalchemy.dialects import postgresql
 
 from app.core.app import create_app
 from app.core.settings import Settings
-from app.features.ai_import.errors import SurveyGenerationFailedError, SurveyGenerationUnavailableError
-from app.features.ai_import.service import AIImportService
-from app.features.public_surveys import repository as public_repository
-from app.features.submission_results import repository as result_repository
-from app.features.submission_results.errors import ResponseNotFoundError
-from app.features.submission_results.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
-from app.features.submission_results.service import ResultService
-from app.features.submission_results.services.export import answer_rows, format_export
+from app.features.respondent.repositories import resolution as public_repository
+from app.features.submissions import repository as result_repository
+from app.features.submissions.errors import ResponseNotFoundError
+from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.service import ResultService
+from app.features.submissions.services.export import answer_rows, format_export
+from app.features.surveys.errors import SurveyGenerationFailedError, SurveyGenerationUnavailableError
+from app.features.surveys.services.ai_import import AIImportService
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_document.validation.submissions import MAX_REVISION, SubmissionSnapshot
 from app.models.schema.types import ProjectId, ProtocolVersion, ResponseLocator, SubmissionSessionId, SurveyId
@@ -115,7 +115,7 @@ def test_export_rejects_invalid_input(feature_client, granted, body):
 
 def test_public_directory_is_anonymous(feature_client, monkeypatch):
     listing = AsyncMock(return_value={"items": [], "total": 0, "page": 2, "page_size": 10})
-    monkeypatch.setattr("app.features.public_surveys.service.list_surveys", listing)
+    monkeypatch.setattr("app.features.respondent.services.resolution.list_public_surveys", listing)
     result = feature_client.get("/respondent/surveys?page=2&page_size=10")
     assert result.status_code == 200
     assert result.json()["page"] == 2
@@ -188,9 +188,9 @@ def test_export_plaintext_is_explicit_and_csv_is_safe():
 
 def test_export_does_not_decrypt_by_default(monkeypatch):
     record = session_read()
-    monkeypatch.setattr("app.features.submission_results.repository.export_batch", AsyncMock(side_effect=[[record], []]))
+    monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
     monkeypatch.setattr(
-        "app.features.submission_results.repository.get_material",
+        "app.features.submissions.repository.get_material",
         AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(content=SurveyContent.model_validate(CONTENT)))),
     )
     recovery: Any = SimpleNamespace(decrypt=AsyncMock(), locator=AsyncMock())
@@ -203,7 +203,7 @@ def test_export_does_not_decrypt_by_default(monkeypatch):
 def test_delete_erases_before_core_delete(monkeypatch, transaction):
     steps = []
     material = SimpleNamespace(SubmissionSession=SimpleNamespace(protocol_version=1), SurveyKeyVersion=object())
-    monkeypatch.setattr("app.features.submission_results.repository.get_material", AsyncMock(return_value=material))
+    monkeypatch.setattr("app.features.submissions.repository.get_material", AsyncMock(return_value=material))
 
     async def erase(*args):
         steps.append("response")
@@ -213,7 +213,7 @@ def test_delete_erases_before_core_delete(monkeypatch, transaction):
         steps.append("core")
 
     monkeypatch.setattr(responses, "erase_response", erase)
-    monkeypatch.setattr("app.features.submission_results.repository.delete_session", delete)
+    monkeypatch.setattr("app.features.submissions.repository.delete_session", delete)
     response = type(transaction)()
     asyncio.run(
         ResultService(AsyncMock(locator=AsyncMock(return_value=b"L" * 32))).delete(
@@ -226,7 +226,7 @@ def test_delete_erases_before_core_delete(monkeypatch, transaction):
 
 def test_delete_missing_or_wrong_scope_never_erases(monkeypatch, transaction):
     lookup = AsyncMock(return_value=None)
-    monkeypatch.setattr("app.features.submission_results.repository.get_material", lookup)
+    monkeypatch.setattr("app.features.submissions.repository.get_material", lookup)
     erase = AsyncMock()
     monkeypatch.setattr(responses, "erase_response", erase)
     with pytest.raises(ResponseNotFoundError):
@@ -248,10 +248,10 @@ def test_erasure_blocks_future_saves_without_retaining_ciphertext():
 
 def test_delete_response_failure_preserves_core(monkeypatch, transaction):
     material = SimpleNamespace(SubmissionSession=SimpleNamespace(protocol_version=1), SurveyKeyVersion=object())
-    monkeypatch.setattr("app.features.submission_results.repository.get_material", AsyncMock(return_value=material))
+    monkeypatch.setattr("app.features.submissions.repository.get_material", AsyncMock(return_value=material))
     monkeypatch.setattr(responses, "erase_response", AsyncMock(side_effect=RuntimeError("response unavailable")))
     delete = AsyncMock()
-    monkeypatch.setattr("app.features.submission_results.repository.delete_session", delete)
+    monkeypatch.setattr("app.features.submissions.repository.delete_session", delete)
     with pytest.raises(RuntimeError, match="response unavailable"):
         asyncio.run(ResultService(AsyncMock()).delete(transaction, type(transaction)(), ProjectId(1), SurveyId(5), SubmissionSessionId(UUID(int=7))))
     assert transaction.outcome == "rolled back"
@@ -284,9 +284,9 @@ def test_configured_openai_client_lifecycle(health_settings, mock_user_auth, mon
 
 def test_export_explicitly_includes_decrypted_answers(monkeypatch):
     record = session_read()
-    monkeypatch.setattr("app.features.submission_results.repository.export_batch", AsyncMock(side_effect=[[record], []]))
+    monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
     monkeypatch.setattr(
-        "app.features.submission_results.repository.get_material",
+        "app.features.submissions.repository.get_material",
         AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(content=SurveyContent.model_validate(CONTENT)))),
     )
     snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]})

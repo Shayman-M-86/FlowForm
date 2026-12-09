@@ -39,7 +39,7 @@ design, separate from the implemented application described below.
 
 The health feature shows the routing, dependency injection, and error mapping conventions. As new features need shared services, construct them at startup and inject the existing instances with Litestar providers scoped to their consumers. Pass request-specific state to service methods.
 
-Keep request and response schemas in each feature's `schemas.py`. Add `app/schemas` when a transport-independent schema is shared across features or workers.
+Keep request and response schemas in each feature's `schemas.py`. Features group related areas; one with several areas splits its routes, services and repositories into packages with one module per area. Routers use `path=""`, and each route carries its full path built from the module's `ROUTE` constant. Add `app/schemas` when a transport-independent schema is shared across features or workers.
 
 FlowCheck enforces this structure from a declared definition,
 [architecture.toml](packages/flowcheck/src/flowcheck/architecture.toml): the
@@ -82,8 +82,10 @@ deployment's response database by its binding (`{"bind_key": "response"}`,
 `PLATFORM_RESPONSE_STORE` in `app/database/config.py`), never by credentials.
 Creating a project does not provision a physical database.
 
-Project updates, deletion, roles, membership administration, invitations,
-subjects, and participants are subsequent implementation slices.
+Project updates and deletion, roles, members, invitations, survey roles and
+survey members live in `app/features/projects/`; subjects and participants in
+`app/features/subjects/`. See the [codebase map](docs/architecture/codebase-map.md)
+for every feature's layout.
 
 ## Errors
 

@@ -22,7 +22,7 @@ The architecture prioritizes:
 A dedicated domain layer is not required.
 Location: app/features/
 
-Features represent functional areas of the API. For example, surveys manages survey operations, while projects manages project operations.
+Features represent functional areas of the API. For example, surveys manages survey operations, while projects manages project operations. Group related areas into one feature rather than one folder per resource: the current features are account, projects (projects, roles, members, invitations, survey access), subjects, surveys (surveys, versions, links, AI import), respondent, submissions and health.
 
 Each feature owns the components necessary to implement its functionality.
 Component Responsibility
@@ -32,7 +32,7 @@ service.py Implements business logic and coordinates operations.
 repository.py Defines database queries and persistence operations.
 errors.py Defines feature-specific application errors.
 dependencies.py Provides feature-specific dependency wiring when needed.
-Complex features may split services and repositories into subpackages.
+Complex features split routes, services and repositories into packages, one module per area (`routes/team.py`, `services/members.py`, `repositories/members.py`), and keep one shared `schemas.py` and `errors.py`.
 
 Features may reuse shared models and capabilities rather than duplicating functionality.
 
@@ -43,9 +43,12 @@ The API boundary owns Litestar application setup, HTTP transport, request execut
 
 It includes routing, dependency injection, guards, middleware, error mapping, and request execution coordination.
 
-Each feature owns its router, URL prefix, route grouping, and OpenAPI tags.
+Each feature owns its router, route grouping, and OpenAPI tags.
 `app/api/routers.py` composes the feature routers without adding feature prefixes
-or tags. Features export declarative `Router` instances. Shared guards are
+or tags. Routers set `path=""`; every route carries its full path. A routes module
+declares the path its routes share as `ROUTE`, directly above the first route of
+that group, and each route adds to it: `ROUTE = "/projects/{project_id:int}"`, then
+`@get(ROUTE + "/surveys/{survey_id:int}")`. Features export declarative `Router` instances. Shared guards are
 constructed by core and stored in application state; guard callables registered
 on feature routers access them through the connection's application.
 
@@ -164,7 +167,7 @@ surveys = SurveyService(encryption)
 ...
 dependencies={"surveys": Provide(lambda: surveys, sync_to_thread=False), ...}
 
-# features/surveys/service.py
+# features/surveys/services/surveys.py
 class SurveyService:
     def __init__(self, encryption):
         self.encryption = encryption
@@ -172,8 +175,11 @@ class SurveyService:
     async def create(self, data, db):
         ...
 
-# features/surveys/routes.py
-@post("/surveys")
+# features/surveys/routes/surveys.py
+ROUTE = "/projects/{project_id:int}"
+
+
+@post(ROUTE + "/surveys")
 async def create_survey(
     data: CreateSurveyRequest,
     db: AsyncSession,
@@ -260,9 +266,9 @@ flowcheck query graph app/api/errors.py --direction both
 flowcheck query inputs get_grant              # what a result depends on
 flowcheck query behaviour failure             # what a route or failure runs
 flowcheck query metrics get_grant             # measurements against limits, explained
-flowcheck query constraints app/features/surveys/routes.py  # import rules for a file
+flowcheck query constraints app/features/surveys/routes/surveys.py  # import rules for a file
 flowcheck query source PermissionGuard.__call__   # one symbol's source, with line numbers
 flowcheck query tests get_grant                   # the tests that exercise it
-flowcheck query effects app/features/projects/service.py  # reads, writes, transactions, resources
+flowcheck query effects app/features/projects/services/projects.py  # reads, writes, transactions, resources
 flowcheck query schema projects                   # a table's columns, identities and users
 ```

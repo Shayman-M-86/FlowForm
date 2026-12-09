@@ -27,16 +27,16 @@ from app.capabilities.encryption.snapshots import (
     suite,
 )
 from app.capabilities.encryption.tokens import InvalidSubmissionCredential, decode_binary
-from app.features.submission_snapshots import repository
-from app.features.submission_snapshots.errors import InvalidSnapshotError, StaleSnapshotError
-from app.features.submission_snapshots.schemas import SavedSnapshot, SaveSnapshotRequest
-from app.features.submission_snapshots.service import SnapshotService
+from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
+from app.features.respondent.schemas import SavedSnapshot, SaveSnapshotRequest
+from app.features.respondent.services.snapshots import SnapshotService
 from app.models.schema.survey_document import AnswerDefinition, SurveyContent
 from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.survey_document.validation.definitions import ChoiceDefinition, MatchingDefinition
 from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
+from app.repositories import responses as repository
 
 FIELD = UUID(int=21)
 OPTION = UUID(int=22)
@@ -160,7 +160,7 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
         stored.update(revision=revision, payload=payload)
         return revision
 
-    monkeypatch.setattr(repository, "upsert", upsert)
+    monkeypatch.setattr(repository, "save_snapshot", upsert)
     service = SnapshotService(credential.verifier)
     assert asyncio.run(service.save(transaction, request(credential.token, "12"))).revision == "12"
     for old in ("12", "10", "11"):
@@ -176,7 +176,7 @@ def test_invalid_answers_never_reach_persistence(monkeypatch, transaction, crede
     async def unexpected(*args):
         pytest.fail("invalid input reached the response database")
 
-    monkeypatch.setattr(repository, "upsert", unexpected)
+    monkeypatch.setattr(repository, "save_snapshot", unexpected)
     with pytest.raises(InvalidSnapshotError):
         asyncio.run(SnapshotService(credential.verifier).save(transaction, request(credential.token, value=11)))
 
@@ -205,7 +205,7 @@ def test_real_http_save_verifies_jwt_and_ignores_auth0_header(feature_client, mo
         calls.append((locator, revision, payload))
         return revision
 
-    monkeypatch.setattr(repository, "upsert", upsert)
+    monkeypatch.setattr(repository, "save_snapshot", upsert)
     response = feature_client.put(
         "/respondent/submission-sessions/current/snapshot",
         json=request(credential.token).model_dump(mode="json"),
@@ -224,7 +224,7 @@ def test_real_http_save_rejects_a_bad_signature_before_writing(feature_client, m
     async def unexpected(*args):
         pytest.fail("bad signature reached the database")
 
-    monkeypatch.setattr(repository, "upsert", unexpected)
+    monkeypatch.setattr(repository, "save_snapshot", unexpected)
     other = jwt.encode(
         credential.verifier.verify(credential.token).model_dump(mode="json"),
         Ed25519PrivateKey.generate(),
@@ -358,7 +358,10 @@ def test_postgresql_write_compares_and_returns_revision_without_a_read():
         return 12
 
     session = SimpleNamespace(scalar=scalar)
-    assert asyncio.run(repository.upsert(cast(AsyncSession, session), ResponseLocator(LOCATOR), PROFILE, SnapshotRevision(12), b"encrypted")) == 12
+    assert (
+        asyncio.run(repository.save_snapshot(cast(AsyncSession, session), ResponseLocator(LOCATOR), PROFILE, SnapshotRevision(12), b"encrypted"))
+        == 12
+    )
     assert len(statements) == 1
     sql = statements[0]
     assert "ON CONFLICT (response_locator) DO UPDATE" in sql

@@ -21,6 +21,8 @@
 "app/features/__init__.py" = "package"
 "app/features/*/__init__.py" = "package"
 "app/features/*/routes.py" = "routes"
+# A feature with several URL areas splits its routes into a package, one module per area.
+"app/features/*/routes/**" = "routes"
 "app/features/*/service.py" = "service"
 "app/features/*/services/**" = "service"
 "app/features/*/repository.py" = "repository"
@@ -154,7 +156,7 @@ message = "This module may not import that one: its consumers are restricted."
 suggestion = "A feature's routes are its HTTP entry point, mounted only by app/api/routers.py. Depend on the feature's service instead."
 
   [[rule.constraint]]
-  target = ["app/features/*/routes.py"]
+  target = ["app/features/*/routes.py", "app/features/*/routes/**"]
   allowed_consumers = ["app/api/routers.py"]
 
 [[rule]]
@@ -178,7 +180,7 @@ message = "This route handler bypasses its feature's service."
 suggestion = "Call the feature's service, which owns the operation (module functions, or methods on the injected service instance). A query that serves this feature belongs in its repository, behind the service; one several features share belongs in a capability."
 
   [[rule.constraint]]
-  target = ["app/features/{feature}/routes.py"]
+  target = ["app/features/{feature}/routes.py", "app/features/{feature}/routes/**"]
   allowed_calls = ["app/features/{feature}/service.py", "app/features/{feature}/services/**", "app/capabilities/**"]
   allowed_constructions = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**", "app/features/{feature}/errors.py", "app/models/schema/**"]
   forbidden_operations = ["read", "write", "acquire", "release"]

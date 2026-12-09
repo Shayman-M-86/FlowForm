@@ -4,14 +4,16 @@ from app.database.sessions import DbSession
 from app.features.health.schemas import HealthStatus
 from app.features.health.service import check_databases
 
+ROUTE = "/health"
 
-@get("/live", sync_to_thread=False)
+
+@get(ROUTE + "/live", sync_to_thread=False)
 def liveness() -> HealthStatus:
     """Report whether the API process is running."""
     return HealthStatus(status="ok")
 
 
-@get("/ready")
+@get(ROUTE + "/ready")
 async def readiness(
     core_session: DbSession,
     response_session: DbSession,
@@ -22,7 +24,7 @@ async def readiness(
 
 
 router = Router(
-    "/health",
+    path="",
     route_handlers=[liveness, readiness],
     tags=["Health"],
     opt={"exclude_from_auth": True},

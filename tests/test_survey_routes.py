@@ -15,42 +15,42 @@ SUBJECT = "00000000-0000-0000-0000-0000000000bb"
 
 # (method, path, body, service function, permission it needs, guard scope: survey id or None)
 ROUTES = [
-    ("GET", "/projects/1/surveys", None, "surveys.service.list_surveys", "survey:view", None),
-    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "private"}, "surveys.service.create_survey", "survey:create", None),
-    ("GET", "/projects/1/surveys/5", None, "surveys.service.get_survey", "survey:view", 5),
-    ("PATCH", "/projects/1/surveys/5", {"title": "Q2"}, "surveys.service.update_survey", "survey:edit", 5),
-    ("DELETE", "/projects/1/surveys/5", None, "surveys.service.delete_survey", "survey:delete", 5),
-    ("GET", "/projects/1/surveys/5/versions", None, "survey_versions.service.list_versions", "survey:view", 5),
-    ("POST", "/projects/1/surveys/5/versions", None, "survey_versions.service.create_version", "survey:create", 5),
-    ("GET", "/projects/1/surveys/5/versions/2", None, "survey_versions.service.get_version", "survey:view", 5),
+    ("GET", "/projects/1/surveys", None, "surveys.services.surveys.list_surveys", "survey:view", None),
+    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "private"}, "surveys.services.surveys.create_survey", "survey:create", None),
+    ("GET", "/projects/1/surveys/5", None, "surveys.services.surveys.get_survey", "survey:view", 5),
+    ("PATCH", "/projects/1/surveys/5", {"title": "Q2"}, "surveys.services.surveys.update_survey", "survey:edit", 5),
+    ("DELETE", "/projects/1/surveys/5", None, "surveys.services.surveys.delete_survey", "survey:delete", 5),
+    ("GET", "/projects/1/surveys/5/versions", None, "surveys.services.versions.list_versions", "survey:view", 5),
+    ("POST", "/projects/1/surveys/5/versions", None, "surveys.services.versions.create_version", "survey:create", 5),
+    ("GET", "/projects/1/surveys/5/versions/2", None, "surveys.services.versions.get_version", "survey:view", 5),
     (
         "PUT",
         "/projects/1/surveys/5/versions/2/content",
         {"expected_revision": 0, "content": {"title": "Study", "sections": []}},
-        "survey_versions.service.save_content",
+        "surveys.services.versions.save_content",
         "survey:edit",
         5,
     ),
-    ("POST", "/projects/1/surveys/5/versions/2/publish", None, "survey_publishing.service.publish_version", "survey:publish", 5),
-    ("POST", "/projects/1/surveys/5/versions/2/archive", None, "survey_publishing.service.archive_version", "survey:archive", 5),
-    ("GET", "/projects/1/survey-roles", None, "survey_roles.service.list_roles", "project:manage_roles", None),
-    ("POST", "/projects/1/survey-roles", {"name": "Reviewer"}, "survey_roles.service.create_role", "project:manage_roles", None),
-    ("PATCH", "/projects/1/survey-roles/3", {"name": "R"}, "survey_roles.service.update_role", "project:manage_roles", None),
-    ("DELETE", "/projects/1/survey-roles/3", None, "survey_roles.service.delete_role", "project:manage_roles", None),
-    ("GET", "/projects/1/surveys/5/members", None, "survey_members.service.list_members", "project:manage_members", None),
-    ("PUT", "/projects/1/surveys/5/members/4", {"role_id": 3}, "survey_members.service.set_role", "project:manage_members", None),
-    ("DELETE", "/projects/1/surveys/5/members/4", None, "survey_members.service.remove_role", "project:manage_members", None),
-    ("GET", "/projects/1/participants", None, "participants.service.list_participants", "project:manage_members", None),
-    ("POST", "/projects/1/participants", {"email": "a@b.io"}, "participants.service.create_participant", "project:manage_members", None),
+    ("POST", "/projects/1/surveys/5/versions/2/publish", None, "surveys.services.versions.publish_version", "survey:publish", 5),
+    ("POST", "/projects/1/surveys/5/versions/2/archive", None, "surveys.services.versions.archive_version", "survey:archive", 5),
+    ("GET", "/projects/1/survey-roles", None, "projects.services.roles.list_survey_roles", "project:manage_roles", None),
+    ("POST", "/projects/1/survey-roles", {"name": "Reviewer"}, "projects.services.roles.create_survey_role", "project:manage_roles", None),
+    ("PATCH", "/projects/1/survey-roles/3", {"name": "R"}, "projects.services.roles.update_survey_role", "project:manage_roles", None),
+    ("DELETE", "/projects/1/survey-roles/3", None, "projects.services.roles.delete_survey_role", "project:manage_roles", None),
+    ("GET", "/projects/1/surveys/5/members", None, "projects.services.members.list_survey_members", "project:manage_members", None),
+    ("PUT", "/projects/1/surveys/5/members/4", {"role_id": 3}, "projects.services.members.set_survey_role", "project:manage_members", None),
+    ("DELETE", "/projects/1/surveys/5/members/4", None, "projects.services.members.remove_survey_role", "project:manage_members", None),
+    ("GET", "/projects/1/participants", None, "subjects.service.list_participants", "project:manage_members", None),
+    ("POST", "/projects/1/participants", {"email": "a@b.io"}, "subjects.service.create_participant", "project:manage_members", None),
     (
         "PATCH",
         f"/projects/1/participants/{SUBJECT}",
         {"subject_code": "S1"},
-        "participants.service.update_participant",
+        "subjects.service.update_participant",
         "project:manage_members",
         None,
     ),
-    ("DELETE", f"/projects/1/participants/{SUBJECT}", None, "participants.service.remove_participant", "project:manage_members", None),
+    ("DELETE", f"/projects/1/participants/{SUBJECT}", None, "subjects.service.remove_participant", "project:manage_members", None),
     ("GET", "/projects/1/subjects", None, "subjects.service.list_subjects", "project:manage_members", None),
     ("GET", f"/projects/1/subjects/{SUBJECT}", None, "subjects.service.get_subject", "project:manage_members", None),
     ("PATCH", f"/projects/1/subjects/{SUBJECT}", {"subject_code": "S1"}, "subjects.service.update_subject", "project:manage_members", None),
@@ -111,7 +111,7 @@ def test_route_refuses_without_its_permission(feature_client, monkeypatch, grant
 
 @pytest.mark.parametrize("method,path,body,name,permission", LINK_ROUTES)
 def test_link_routes_reach_the_link_service(feature_client, monkeypatch, granted, method, path, body, name, permission):
-    calls = stub(monkeypatch, f"survey_links.service.SurveyLinkService.{name}")
+    calls = stub(monkeypatch, f"surveys.services.links.SurveyLinkService.{name}")
     granted.add(permission)
     assert feature_client.request(method, path, headers=HEADERS, json=body).status_code < 300
     assert len(calls) == 1
@@ -120,7 +120,7 @@ def test_link_routes_reach_the_link_service(feature_client, monkeypatch, granted
 
 
 def test_survey_permissions_need_only_a_user(feature_client, monkeypatch, scopes):
-    calls = stub(monkeypatch, "surveys.service.get_my_permissions")
+    calls = stub(monkeypatch, "surveys.services.surveys.get_my_permissions")
     assert feature_client.get("/projects/1/surveys/5/my-permissions", headers=HEADERS).status_code == 200
     assert calls == [(ACTOR, 1, 5)]
     assert scopes == []
@@ -128,7 +128,7 @@ def test_survey_permissions_need_only_a_user(feature_client, monkeypatch, scopes
 
 
 def test_create_version_body_is_optional_and_carries_copy_from(feature_client, monkeypatch, granted):
-    calls = stub(monkeypatch, "survey_versions.service.create_version")
+    calls = stub(monkeypatch, "surveys.services.versions.create_version")
     granted.add("survey:create")
     feature_client.post("/projects/1/surveys/5/versions", headers=HEADERS)
     feature_client.post("/projects/1/surveys/5/versions", headers=HEADERS, json={"copy_from": 2})

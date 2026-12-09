@@ -7,9 +7,9 @@ from uuid import UUID
 
 import pytest
 
-from app.features.project_roles import service
-from app.features.project_roles.errors import ProjectRoleNameConflictError, ProjectRoleNotFoundError, SystemRoleProtectedError
-from app.features.project_roles.schemas import CreateRoleRequest, RoleRead, UpdateRoleRequest
+from app.features.projects.errors import ProjectRoleNameConflictError, ProjectRoleNotFoundError, SystemRoleProtectedError
+from app.features.projects.schemas import CreateRoleRequest, RoleRead, UpdateRoleRequest
+from app.features.projects.services import roles as service
 from app.models.orm import Permission, ProjectRole
 from app.models.schema.types import ProjectId, ProjectRoleId, UserId
 
@@ -31,23 +31,23 @@ def role_service(monkeypatch, granted):
     granted.add("project:manage_roles")
     calls: list[tuple[Any, ...]] = []
 
-    async def list_roles(session, project_id):
+    async def list_project_roles(session, project_id):
         calls.append(("list", project_id))
         return [ROLE]
 
-    async def create_role(session, project_id, data):
+    async def create_project_role(session, project_id, data):
         calls.append(("create", project_id, data))
         return ROLE
 
-    async def update_role(session, project_id, role_id, data):
+    async def update_project_role(session, project_id, role_id, data):
         calls.append(("update", project_id, role_id, data.model_dump(exclude_unset=True)))
         return ROLE
 
-    async def delete_role(session, project_id, role_id):
+    async def delete_project_role(session, project_id, role_id):
         calls.append(("delete", project_id, role_id))
 
-    for function in (list_roles, create_role, update_role, delete_role):
-        monkeypatch.setattr(f"app.features.project_roles.service.{function.__name__}", function)
+    for function in (list_project_roles, create_project_role, update_project_role, delete_project_role):
+        monkeypatch.setattr(f"app.features.projects.services.roles.{function.__name__}", function)
     return calls
 
 
@@ -132,8 +132,8 @@ def test_role_failures_map_to_problem_responses(client, monkeypatch, method, pat
     async def fail(*args):
         raise error
 
-    operation = {"POST": "create_role", "PATCH": "update_role", "DELETE": "delete_role"}[method]
-    monkeypatch.setattr(f"app.features.project_roles.service.{operation}", fail)
+    operation = {"POST": "create_project_role", "PATCH": "update_project_role", "DELETE": "delete_project_role"}[method]
+    monkeypatch.setattr(f"app.features.projects.services.roles.{operation}", fail)
     response = request(client, method, path, {"name": "Analyst"} if method != "DELETE" else None)
     assert response.status_code == status
     assert response.json()["detail"] == error.detail
@@ -149,18 +149,18 @@ def role_repository(monkeypatch):
     """The repository the role service uses, over one stored role."""
     state: dict[str, Any] = {"system": False, "exists": True, "permissions": {"survey:view"}, "calls": []}
 
-    async def lock_role(session, project_id, role_id):
+    async def lock_project_role(session, project_id, role_id):
         state["calls"].append("lock")
         return state["system"] if state["exists"] else None
 
-    async def update_role(session, project_id, role_id, data):
+    async def update_project_role(session, project_id, role_id, data):
         state["calls"].append("update")
 
-    async def clear_permissions(session, role_id):
+    async def clear_project_permissions(session, role_id):
         state["calls"].append("clear")
         state["permissions"] = set()
 
-    async def assign_permissions(session, role_id, names):
+    async def assign_project_permissions(session, role_id, names):
         state["calls"].append("assign")
         state["permissions"] |= names
 
@@ -168,23 +168,31 @@ def role_repository(monkeypatch):
         state["calls"].append("read")
         return state["system"] if state["exists"] else None
 
-    async def delete_role(session, project_id, role_id):
+    async def delete_project_role(session, project_id, role_id):
         state["calls"].append("delete")
         return state["exists"]
 
-    async def read_role(session, project_id, role_id):
+    async def read_project_role(session, project_id, role_id):
         role = ProjectRole(project_id=project_id, name="Analyst", is_system_role=state["system"])
         role.id, role.created_at = role_id, datetime.now(UTC)
         role.permissions = [Permission(name=name) for name in state["permissions"]]
         return role
 
-    for function in (lock_role, is_system_role, update_role, clear_permissions, assign_permissions, delete_role, read_role):
-        monkeypatch.setattr(f"app.features.project_roles.repository.{function.__name__}", function)
+    for function in (
+        lock_project_role,
+        is_system_role,
+        update_project_role,
+        clear_project_permissions,
+        assign_project_permissions,
+        delete_project_role,
+        read_project_role,
+    ):
+        monkeypatch.setattr(f"app.features.projects.repositories.roles.{function.__name__}", function)
     return state
 
 
 def update(transaction, data):
-    return asyncio.run(service.update_role(transaction, ProjectId(1), ProjectRoleId(7), data))  # type: ignore[arg-type]
+    return asyncio.run(service.update_project_role(transaction, ProjectId(1), ProjectRoleId(7), data))  # type: ignore[arg-type]
 
 
 def test_role_update_replaces_permissions_only_when_given(role_repository, transaction):
@@ -204,7 +212,7 @@ def test_system_roles_are_never_changed_or_deleted(role_repository, transaction,
         if operation == "update":
             update(transaction, UpdateRoleRequest(permissions=frozenset()))
         else:
-            asyncio.run(service.delete_role(transaction, ProjectId(1), ProjectRoleId(7)))  # type: ignore[arg-type]
+            asyncio.run(service.delete_project_role(transaction, ProjectId(1), ProjectRoleId(7)))  # type: ignore[arg-type]
     assert role_repository["calls"] == (["lock"] if operation == "update" else ["read"])
     assert transaction.outcome == "rolled back"
 
@@ -212,5 +220,5 @@ def test_system_roles_are_never_changed_or_deleted(role_repository, transaction,
 def test_a_role_outside_the_project_is_not_found(role_repository, transaction):
     role_repository["exists"] = False
     with pytest.raises(ProjectRoleNotFoundError):
-        asyncio.run(service.delete_role(transaction, ProjectId(1), ProjectRoleId(7)))  # type: ignore[arg-type]
+        asyncio.run(service.delete_project_role(transaction, ProjectId(1), ProjectRoleId(7)))  # type: ignore[arg-type]
     assert role_repository["calls"] == ["read"]

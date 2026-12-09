@@ -9,7 +9,10 @@ foundation and acceptance criteria for extending it.
 
 `semantic/execution.py` evaluates supported source patterns into symbolic
 objects and path states. Library and framework calls are modeled by registered
-call models (`semantic/calls.py`, `semantic/libraries.py`).
+call models (`semantic/calls.py`, `semantic/libraries.py`). String values fold
+through `+` and through f-strings whose parts are constants or names bound to
+constants, so a route path written as `ROUTE + "/members"` resolves to its full
+path; an f-string with a call, conversion or format spec stays unknown.
 `semantic/flowform.py` derives contexts and bindings from `create_app`,
 coordinator builders, registered lifespans, routers, middleware, guards,
 `Provide` declarations and Advanced Alchemy configuration. `semantic/model.py`

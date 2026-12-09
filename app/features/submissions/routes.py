@@ -6,12 +6,14 @@ from litestar.params import JSONBody
 from app.api.guards import PERMISSIONS, require_permission, require_user
 from app.api.pagination import Page, PageNumber, PageSize
 from app.database.sessions import DbSession
-from app.features.submission_results.schemas import ExportResultsRequest, ResponseRead, SessionRead
-from app.features.submission_results.service import ResultService
+from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, SessionRead
+from app.features.submissions.service import ResultService
 from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
 
+ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
 
-@get(cache_control=CacheControlHeader(no_store=True))
+
+@get(ROUTE + "/submissions", cache_control=CacheControlHeader(no_store=True))
 async def list_sessions(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
@@ -24,7 +26,7 @@ async def list_sessions(
 
 
 # flowcheck: ignore[FF-C-004, FF-C-007] one result read must recover keys, decrypt and validate the pinned survey; these capability calls belong to that operation
-@get("/{session_id:uuid}/response", cache_control=CacheControlHeader(no_store=True))
+@get(ROUTE + "/submissions/{session_id:uuid}/response", cache_control=CacheControlHeader(no_store=True))
 async def get_response(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
@@ -36,7 +38,7 @@ async def get_response(
     return await submission_result_service.get(core_session, response_session, project_id, survey_id, session_id)
 
 
-@post("/export", status_code=200, cache_control=CacheControlHeader(no_store=True))
+@post(ROUTE + "/submissions/export", status_code=200, cache_control=CacheControlHeader(no_store=True))
 async def export_results(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
@@ -51,7 +53,7 @@ async def export_results(
     )
 
 
-@delete("/{session_id:uuid}", cache_control=CacheControlHeader(no_store=True))
+@delete(ROUTE + "/submissions/{session_id:uuid}", cache_control=CacheControlHeader(no_store=True))
 async def delete_submission(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
@@ -64,7 +66,7 @@ async def delete_submission(
 
 
 router = Router(
-    path="/projects/{project_id:int}/surveys/{survey_id:int}/submissions",
+    path="",
     route_handlers=[list_sessions, get_response, export_results, delete_submission],
     guards=[require_user, require_permission],
     opt={"permission": PERMISSIONS.submission.view, "resource": "survey", "fresh": True},

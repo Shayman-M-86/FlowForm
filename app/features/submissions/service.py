@@ -4,10 +4,10 @@ from app.api.pagination import Page, offset
 from app.api.services import FeatureService
 from app.capabilities.encryption.errors import InvalidProtectedMaterialError
 from app.capabilities.encryption.recovery import ResponseRecovery
-from app.features.submission_results import repository
-from app.features.submission_results.errors import ExportTooLargeError, ResponseNotFoundError
-from app.features.submission_results.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
-from app.features.submission_results.services.export import answer_rows, format_export
+from app.features.submissions import repository
+from app.features.submissions.errors import ExportTooLargeError, ResponseNotFoundError
+from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.services.export import answer_rows, format_export
 from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId

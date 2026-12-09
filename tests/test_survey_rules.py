@@ -16,36 +16,34 @@ from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.survey_invitations.tokens import AUDIENCE, MEDIA_TYPE, SurveyInvitations
-from app.features.participants import service as participants
-from app.features.participants.errors import ParticipantNotFoundError
-from app.features.participants.schemas import CreateParticipantRequest
-from app.features.survey_links import service as links
-from app.features.survey_links.errors import (
+from app.database.integrity import blocked_by, violated_foreign_key
+from app.features.projects import errors as role_errors
+from app.features.projects.errors import MemberNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
+from app.features.projects.repositories.members import MISSING_REFERENCE
+from app.features.projects.schemas import CreateSurveyRoleRequest
+from app.features.projects.services import members, roles
+from app.features.subjects import service as participants
+from app.features.subjects.errors import ParticipantNotFoundError
+from app.features.subjects.schemas import CreateParticipantRequest
+from app.features.surveys import errors as drafting
+from app.features.surveys import errors as survey_errors
+from app.features.surveys.errors import (
     LinkAssignmentError,
     LinkNoRecipientError,
     LinkNotFoundError,
     LinkSubjectUnreachableError,
     PrivateSurveyGeneralLinkError,
+    RevisionConflictError,
+    SurveyVisibilitySlugError,
+    VersionAlreadyArchivedError,
+    VersionHasNoContentError,
+    VersionNotFoundError,
+    VersionNotPublishableError,
 )
-from app.features.survey_links.schemas import UpdateLinkRequest
-from app.features.survey_members import service as members
-from app.features.survey_members.errors import MemberNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
-from app.features.survey_members.repository import missing_reference
-from app.features.survey_publishing import service as publishing
-from app.features.survey_publishing.errors import VersionAlreadyArchivedError, VersionHasNoContentError, VersionNotDraftError, VersionNotFoundError
-from app.features.survey_roles import errors as role_errors
-from app.features.survey_roles import service as roles
-from app.features.survey_roles.schemas import CreateSurveyRoleRequest
-from app.features.survey_versions import errors as drafting
-from app.features.survey_versions import service as versions
-from app.features.survey_versions.errors import RevisionConflictError
-from app.features.survey_versions.schemas import CreateVersionRequest, SaveContentRequest
-from app.features.surveys import errors as survey_errors
-from app.features.surveys import service as surveys
-from app.features.surveys.errors import SurveyVisibilitySlugError
-from app.features.surveys.repository import blocked_by_submission_sessions
-from app.features.surveys.schemas import UpdateSurveyRequest
-from app.features.surveys.service import check_visibility_slug
+from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
+from app.features.surveys.services import links, surveys, versions
+from app.features.surveys.services import versions as publishing
+from app.features.surveys.services.surveys import check_visibility_slug
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyRoleId, UserId
 
@@ -145,24 +143,24 @@ def test_content_saves_only_over_the_read_revision_of_a_draft(monkeypatch, trans
     "stored,error",
     [
         (None, VersionNotFoundError),
-        (version(status="published", content={}), VersionNotDraftError),
+        (version(status="published", content={}), VersionNotPublishableError),
         (version(content=None), VersionHasNoContentError),
     ],
 )
 def test_only_a_draft_with_content_is_published(monkeypatch, transaction, stored, error):
-    repo = Recorder(lock_version=stored)
+    repo = Recorder(lock_for_publishing=stored)
     monkeypatch.setattr(publishing, "repository", repo)
     with pytest.raises(error):
         run(publishing.publish_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
-    assert [call[0] for call in repo.calls] == ["lock_version"]
+    assert [call[0] for call in repo.calls] == ["lock_for_publishing"]
 
 
 def test_publishing_archives_the_previous_version_first(monkeypatch, transaction):
-    repo = Recorder(lock_version=version(content={}), set_status=version(status="published", content={}))
+    repo = Recorder(lock_for_publishing=version(content={}), set_status=version(status="published", content={}))
     monkeypatch.setattr(publishing, "repository", repo)
     assert run(publishing.publish_version(transaction, SURVEY, 2)).status == "published"  # type: ignore[arg-type]
     assert repo.calls == [
-        ("lock_version", 5, 2),
+        ("lock_for_publishing", 5, 2),
         ("archive_published", 5),
         ("set_published_version", 5, 40),
         ("set_status", 40, "published"),
@@ -170,11 +168,11 @@ def test_publishing_archives_the_previous_version_first(monkeypatch, transaction
 
 
 def test_archiving_unpublishes_and_refuses_an_archived_version(monkeypatch, transaction):
-    repo = Recorder(lock_version=version(status="published", content={}), set_status=version(status="archived"))
+    repo = Recorder(lock_for_publishing=version(status="published", content={}), set_status=version(status="archived"))
     monkeypatch.setattr(publishing, "repository", repo)
     run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
     assert repo.calls[1:] == [("unpublish", 5, 40), ("set_status", 40, "archived")]
-    monkeypatch.setattr(publishing, "repository", Recorder(lock_version=version(status="archived")))
+    monkeypatch.setattr(publishing, "repository", Recorder(lock_for_publishing=version(status="archived")))
     with pytest.raises(VersionAlreadyArchivedError):
         run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
 
@@ -351,7 +349,7 @@ def violation(constraint):
     ],
 )
 def test_a_missing_reference_names_what_the_project_lacks(constraint, error):
-    assert missing_reference(violation(constraint)) is error
+    assert MISSING_REFERENCE.get(violated_foreign_key(violation(constraint)) or "") is error
 
 
 # Single-statement deletes and writes without a read-back ---------------------
@@ -360,17 +358,17 @@ def test_a_missing_reference_names_what_the_project_lacks(constraint, error):
 def test_a_survey_delete_refused_by_submission_sessions_is_a_conflict():
     error = violation("fk_submission_sessions_survey_same_project")
     error.orig.__cause__.table_name = "submission_sessions"  # type: ignore[union-attr]
-    assert blocked_by_submission_sessions(error)
+    assert blocked_by(error, "submission_sessions")
     other = violation("some_other_constraint")
     other.orig.__cause__.table_name = "survey_links"  # type: ignore[union-attr]
-    assert not blocked_by_submission_sessions(other)
+    assert not blocked_by(other, "submission_sessions")
 
 
 @pytest.mark.parametrize(
     "module,call,error",
     [
         (surveys, lambda t: surveys.delete_survey(t, PROJECT, SURVEY), survey_errors.SurveyNotFoundError),
-        (roles, lambda t: roles.delete_role(t, PROJECT, SurveyRoleId(3)), role_errors.SurveyRoleNotFoundError),
+        (roles, lambda t: roles.delete_survey_role(t, PROJECT, SurveyRoleId(3)), role_errors.SurveyRoleNotFoundError),
         (participants, lambda t: participants.remove_participant(t, PROJECT, SubjectId(SUBJECT)), ParticipantNotFoundError),
     ],
 )
@@ -383,21 +381,21 @@ def test_deleting_what_the_project_lacks_is_not_found(monkeypatch, transaction, 
 def test_members_are_listed_without_looking_up_a_survey_that_has_them(monkeypatch, transaction):
     repo = Recorder(list_assignments=["member"])
     monkeypatch.setattr(members, "repository", repo)
-    assert run(members.list_members(transaction, 1, SURVEY)) == ["member"]  # type: ignore[arg-type]
+    assert run(members.list_survey_members(transaction, 1, SURVEY)) == ["member"]  # type: ignore[arg-type]
     assert [call[0] for call in repo.calls] == ["list_assignments"]
     monkeypatch.setattr(members, "repository", Recorder(list_assignments=[], survey_exists=False))
     with pytest.raises(SurveyNotFoundError):
-        run(members.list_members(transaction, 1, SURVEY))  # type: ignore[arg-type]
+        run(members.list_survey_members(transaction, 1, SURVEY))  # type: ignore[arg-type]
 
 
 def test_a_new_survey_role_is_read_from_what_was_written(monkeypatch, transaction):
     role = SimpleNamespace(id=3, project_id=1, name="Reviewer", description=None, created_at=NOW)
-    repo = Recorder(create_role=role)
+    repo = Recorder(create_survey_role=role)
     monkeypatch.setattr(roles, "repository", repo)
     data = CreateSurveyRoleRequest(name="Reviewer", permissions=frozenset({"survey:view", "survey:edit"}))
-    read = run(roles.create_role(transaction, 1, data))  # type: ignore[arg-type]
+    read = run(roles.create_survey_role(transaction, 1, data))  # type: ignore[arg-type]
     assert read.permissions == ["survey:edit", "survey:view"]
-    assert [call[0] for call in repo.calls] == ["create_role", "assign_permissions"]
+    assert [call[0] for call in repo.calls] == ["create_survey_role", "assign_survey_permissions"]
 
 
 def test_a_participant_is_created_as_a_subject_enrolled_with_its_email(monkeypatch, transaction):

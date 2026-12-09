@@ -7,10 +7,10 @@ from uuid import UUID
 
 import pytest
 
-from app.features.respondent_links import repository
-from app.features.respondent_links.errors import SubjectResolutionError
-from app.features.respondent_links.schemas import Identity, Recognition
-from app.features.respondent_links.services import identity as service
+from app.features.respondent.errors import SubjectResolutionError
+from app.features.respondent.repositories import resolution as repository
+from app.features.respondent.schemas import Identity, Recognition
+from app.features.respondent.services import identity as service
 from app.models.orm import ProjectSubject
 
 USER, OTHER = 7, 8

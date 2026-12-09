@@ -8,14 +8,14 @@ from uuid import UUID
 
 import pytest
 
-from app.features.account_invitations.errors import (
+from app.features.account.errors import (
     AlreadyMemberError,
     EmailNotVerifiedError,
     InvitationNotFoundError,
     InvitationNotPendingError,
 )
-from app.features.account_invitations.schemas import InvitationPreview, MembershipRead
-from app.features.account_invitations.service import AccountInvitationService
+from app.features.account.schemas import InvitationPreview, MembershipRead
+from app.features.account.services.invitations import AccountInvitationService
 from app.models.schema.types import UserId
 
 ACTOR = UserId(UUID(int=101))
@@ -58,7 +58,7 @@ def calls(monkeypatch):
 
     for function in (list_invitations, accept_invitation, decline_invitation, accept_invitation_by_token):
         monkeypatch.setattr(AccountInvitationService, function.__name__, function)
-    monkeypatch.setattr("app.features.account_invitations.service.preview_invitation", preview_invitation)
+    monkeypatch.setattr("app.features.account.services.invitations.preview_invitation", preview_invitation)
     return recorded
 
 

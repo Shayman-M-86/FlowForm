@@ -8,9 +8,9 @@ from uuid import UUID
 
 import pytest
 
-from app.features.project_members import service
-from app.features.project_members.errors import MemberNotFoundError, MemberRoleNotFoundError, MemberSelfActionError, OwnerProtectedError
-from app.features.project_members.schemas import MemberRead, UpdateMemberRequest
+from app.features.projects.errors import MemberNotFoundError, MemberSelfActionError, OwnerProtectedError, ProjectRoleNotFoundError
+from app.features.projects.schemas import MemberRead, UpdateMemberRequest
+from app.features.projects.services import members as service
 from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, UserId
 
 ACTOR = UserId(UUID(int=101))
@@ -54,7 +54,7 @@ def member_service(monkeypatch, granted):
         calls.append(("remove", user_id, project_id, membership_id))
 
     for function in (list_members, update_member, remove_member):
-        monkeypatch.setattr(f"app.features.project_members.service.{function.__name__}", function)
+        monkeypatch.setattr(f"app.features.projects.services.members.{function.__name__}", function)
     return calls
 
 
@@ -121,7 +121,7 @@ def test_member_requests_are_validated_at_the_boundary(client, member_service, m
     "method,error,status",
     [
         ("PATCH", MemberNotFoundError, 404),
-        ("PATCH", MemberRoleNotFoundError, 404),
+        ("PATCH", ProjectRoleNotFoundError, 404),
         ("PATCH", MemberSelfActionError, 422),
         ("PATCH", OwnerProtectedError, 422),
         ("DELETE", MemberSelfActionError, 422),
@@ -133,7 +133,7 @@ def test_member_failures_map_to_problem_responses(client, monkeypatch, method, e
         raise error
 
     operation = {"PATCH": "update_member", "DELETE": "remove_member"}[method]
-    monkeypatch.setattr(f"app.features.project_members.service.{operation}", fail)
+    monkeypatch.setattr(f"app.features.projects.services.members.{operation}", fail)
     response = request(client, method, "/projects/1/members/9", {"status": "active"} if method == "PATCH" else None)
     assert response.status_code == status
     assert response.json()["detail"] == error.detail
@@ -167,8 +167,9 @@ def member_repository(monkeypatch):
         state["calls"].append("delete")
         return state["member"] is not None
 
-    for function in (get_member, is_system_role, update_member, delete_member):
-        monkeypatch.setattr(f"app.features.project_members.repository.{function.__name__}", function)
+    for function in (get_member, update_member, delete_member):
+        monkeypatch.setattr(f"app.features.projects.repositories.members.{function.__name__}", function)
+    monkeypatch.setattr("app.features.projects.repositories.roles.is_system_role", is_system_role)
     return state
 
 
@@ -241,7 +242,7 @@ def test_the_owner_is_never_removed(member_repository, transaction):
     assert member_repository["calls"] == ["get member"]
 
 
-@pytest.mark.parametrize("role,error", [(True, OwnerProtectedError), (None, MemberRoleNotFoundError)], ids=["system role", "missing role"])
+@pytest.mark.parametrize("role,error", [(True, OwnerProtectedError), (None, ProjectRoleNotFoundError)], ids=["system role", "missing role"])
 def test_only_an_existing_custom_role_is_assigned(member_repository, transaction, role, error):
     member_repository["role"] = role
     with pytest.raises(error):

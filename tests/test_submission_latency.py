@@ -47,8 +47,7 @@ from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.core.app import create_app
 from app.core.settings import Settings
-from app.features.respondent_links.services.identity import COOKIE_NAME
-from app.features.submission_snapshots import repository as snapshot_repository
+from app.features.respondent.services.identity import COOKIE_NAME
 from app.integrations.kms import KMS
 from app.models.orm import (
     CoreBase,
@@ -67,6 +66,7 @@ from app.models.orm import (
 )
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
+from app.repositories import responses as snapshot_repository
 from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings
 from tests.latency_profiling import Timings
 from tests.latency_sql_templates import UPSERT_VARIANTS
@@ -604,7 +604,7 @@ def test_submission_latency(
     data = asyncio.run(seed(docker_postgres, field_count, samples + warmup))
     kms = LocalKMS(delay_ms)
     if UPSERT_VARIANT != "current":
-        monkeypatch.setattr(snapshot_repository, "upsert", UPSERT_VARIANTS[UPSERT_VARIANT])
+        monkeypatch.setattr(snapshot_repository, "save_snapshot", UPSERT_VARIANTS[UPSERT_VARIANT])
     if os.environ.get("FLOWFORM_LATENCY_SINGLE_QUERY_PING") == "1":
         install_single_query_ping(monkeypatch)
     timings = Timings() if os.environ.get("FLOWFORM_LATENCY_PROFILE") == "1" else None
@@ -840,7 +840,7 @@ def test_single_query_ping_reconnects_and_preserves_write_transactions(docker_po
 
 
 @pytest.mark.skipif(UPSERT_VARIANT == "current", reason="opt-in upsert equivalence check")
-@pytest.mark.parametrize("upsert", [snapshot_repository.upsert, *UPSERT_VARIANTS.values()], ids=["current", *UPSERT_VARIANTS])
+@pytest.mark.parametrize("upsert", [snapshot_repository.save_snapshot, *UPSERT_VARIANTS.values()], ids=["current", *UPSERT_VARIANTS])
 def test_upsert_revision_and_protocol_contract(docker_postgres, upsert):
     async def scenario():
         engine = create_async_engine(docker_postgres.url("postgres"))

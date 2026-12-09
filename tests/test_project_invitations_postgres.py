@@ -15,17 +15,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.capabilities.email.errors import EmailSendError
-from app.features.project_invitations.errors import (
-    AlreadyMemberError,
+from app.features.projects.errors import (
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
-    InvitationNotPendingError,
-    InvitationProjectNotFoundError,
-    InvitationRoleNotFoundError,
+    InvitationNotRevocableError,
+    InviteeAlreadyMemberError,
     OwnerRoleNotAssignableError,
+    ProjectNotFoundError,
+    ProjectRoleNotFoundError,
 )
-from app.features.project_invitations.schemas import InvitationRead, SendInvitationRequest
-from app.features.project_invitations.service import InvitationService
+from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.services.invitations import InvitationService
 from app.models.orm import CoreBase
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
 
@@ -113,10 +113,10 @@ def test_an_invitation_is_inserted_read_back_and_emailed():
 @pytest.mark.parametrize(
     "project_id,fields,error",
     [
-        (1, {"email": "MEMBER@x.io"}, AlreadyMemberError),
+        (1, {"email": "MEMBER@x.io"}, InviteeAlreadyMemberError),
         (1, {"email": "new@x.io", "role_id": OWNER_ROLE}, OwnerRoleNotAssignableError),
-        (1, {"email": "new@x.io", "role_id": OTHER_PROJECT_ROLE}, InvitationRoleNotFoundError),
-        (99, {"email": "new@x.io"}, InvitationProjectNotFoundError),
+        (1, {"email": "new@x.io", "role_id": OTHER_PROJECT_ROLE}, ProjectRoleNotFoundError),
+        (99, {"email": "new@x.io"}, ProjectNotFoundError),
     ],
     ids=["member, any case", "owner role", "another project's role", "missing project"],
 )
@@ -156,7 +156,7 @@ def test_only_a_pending_invitation_of_the_project_is_revoked_and_the_address_can
         with pytest.raises(InvitationNotFoundError):
             await revoke(2, invitation.id)
         await revoke(1, invitation.id)
-        with pytest.raises(InvitationNotPendingError):
+        with pytest.raises(InvitationNotRevocableError):
             await revoke(1, invitation.id)
         with pytest.raises(InvitationNotFoundError):
             await revoke(1, 999)

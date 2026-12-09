@@ -25,8 +25,8 @@ from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
 from app.core.settings import Settings
-from app.features.respondent_links import service as respondent_links
-from app.features.respondent_links.errors import LinkNotFoundError
+from app.features.respondent.errors import LinkNotFoundError
+from app.features.respondent.services import resolution as respondent_links
 from app.integrations.auth0.auth0 import create_auth0_client
 from app.models.schema.types import UserId
 
@@ -408,7 +408,7 @@ def test_survey_route_is_guarded(configured_client, key, monkeypatch):
     async def get_survey(session, project_id, survey_id):
         return {"id": survey_id, "project_id": project_id}
 
-    monkeypatch.setattr("app.features.surveys.service.get_survey", get_survey)
+    monkeypatch.setattr("app.features.surveys.services.surveys.get_survey", get_survey)
     path = f"/projects/{project_id}/surveys/{survey_id}"
     headers = {"Authorization": "Bearer " + access_token(key)}
     assert client.get(path).status_code == 401
@@ -540,7 +540,7 @@ def test_provisioning_returns_the_user_id_for_the_action(configured_client, key,
     async def create_or_get_user(session, user):
         return users.setdefault(user.auth0_user_id, UserId(uuid4()))
 
-    monkeypatch.setattr("app.features.users.repository.create_or_get_user", create_or_get_user)
+    monkeypatch.setattr("app.features.account.repository.create_or_get_user", create_or_get_user)
     body = {"auth0_user_id": "auth0|new", "email": "new@x.io", "email_verified": True}
     machine = {"Authorization": "Bearer " + machine_token(key)}
 

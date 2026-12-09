@@ -221,14 +221,14 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R2-007` | R2 | A resource acquired into a local name (an HTTP client, a session, a connection, an opened file) and released in the same function, where some path out of the function, normal or exceptional, skips every release (control-flow graph) | all of `app/` | Warning |
 | `FF-R2-008` | R2 | An endpoint reaches a database write that no transaction covers on its path: no `with session.begin()` (or `begin_nested()`) around it in its own function or around any call leading to it, and no `commit()` after it. The application commits nothing per request (no SQLAlchemy autocommit handler), so such a write is discarded | all of `app/` | Error |
 | `FF-R3-001` | R3 | Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms | all of `app/` | Error |
-| `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not `app/features/*/routes.py` | Error |
+| `FF-R3-002` | R3 | Feature business logic calls permission resolution or verification in the existing API permission modules | `app/features/**`, not a feature's routes module | Error |
 | `FF-R3-003` | R3 | A repository commits an `AsyncSession`, annotated or inferred by the type server | all of `app/` | Error |
-| `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | `app/features/**`, not `app/features/*/routes.py` | Error |
-| `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | `app/features/*/routes.py` | Error |
+| `FF-R3-004` | R3 | Feature business logic constructs a recognized Litestar HTTP exception | `app/features/**`, not a feature's routes module | Error |
+| `FF-R3-005` | R3 | A mounted route guards request input and explicitly raises a generic built-in exception | a feature's routes module | Error |
 | `FF-R3-006` | R3 | Runtime imports form a cycle between modules, or between two features | all of `app/` | Warning |
 | `FF-R3-007` | R3 | A file in a feature package has none of the feature roles | all of `app/` | Error |
 | `FF-R3-008` | R3 | A feature package lacks a routes module | all of `app/` | Error |
-| `FF-R3-009` | R3 | A routes module defines a top-level function that is not a route handler | `app/features/*/routes.py` | Error |
+| `FF-R3-009` | R3 | A routes module defines a top-level function that is not a route handler | a feature's routes module | Error |
 | `FF-R3-010` | R3 | A feature's routes module is imported by anything but the API router registry | all of `app/` | Error |
 | `FF-R3-011` | R3 | A feature's schemas are imported from outside that feature | all of `app/` | Error |
 | `FF-R3-012` | R3 | A file under app/ that matches none of the role patterns in architecture.toml, so no architectural rule can say where it belongs | all of `app/` | Warning |
@@ -243,7 +243,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-R5-001` | R5 | The same model guarantee reaches validation through all modeled invocations, including across calls | all of `app/` | Warning |
 | `FF-R5-002` | R5 | A core permission lookup matches the guarded request's established subject/resource scope | all of `app/` | Warning |
 | `FF-R5-004` | R5 | A mounted route declares a permission without an attached guard | all of `app/` | Error |
-| `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | `app/features/*/routes.py` | Error |
+| `FF-R5-005` | R5 | A consumed path parameter lacks an effective Litestar path annotation, uses another source marker, or skips validation | a feature's routes module | Error |
 | `FF-R5-006` | R5 | A mounted route reaches a database write (a repository write, flush or commit) without an authorization guard | all of `app/` | Warning |
 | `FF-R5-007` | R5 | A failure callback compares its own status for an exception with an HTTP status, and Z3 finds an exception for which that status differs from the one Litestar responds with | all of `app/` | Warning |
 | `FF-R5-008` | R5 | The exception logging hook leaves an exception whose response is a server error (5xx) unlogged, or logs one whose response is a client error at warning level or above, proven with Z3 over every modelled exception | all of `app/` | Warning |
@@ -402,7 +402,7 @@ Changing this configuration makes `diff` analyse the full application.
 
 Where code lives and who may import what is declared, not programmed, in
 [architecture.toml](src/flowcheck/architecture.toml). It holds the role of
-every file (`app/features/*/routes.py` is `routes`, the first matching pattern
+every file (`app/features/*/routes.py` and `app/features/*/routes/**` are `routes`, the first matching pattern
 wins) and the structural rules. Each `[[rule]]` is an ordinary rule
 (suppressions, per-folder overrides, this README's table) made of constraints:
 

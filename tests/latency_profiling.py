@@ -32,11 +32,11 @@ from app.capabilities.encryption import material, snapshots
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import SubmissionClaims, SubmissionHeader, SubmissionIssuer, SubmissionVerifier
-from app.features.respondent_links import repository as respondents
-from app.features.respondent_links import service as links
-from app.features.submission_sessions import repository as sessions
-from app.features.submission_sessions import service as starts
-from app.features.submission_snapshots import service as saves
+from app.features.respondent.repositories import resolution as respondents
+from app.features.respondent.repositories import sessions
+from app.features.respondent.services import resolution as links
+from app.features.respondent.services import sessions as starts
+from app.features.respondent.services import snapshots as saves
 
 
 @dataclass
@@ -182,7 +182,7 @@ class Timings:
             (respondents, "insert_recognition", "repository.insert_recognition"),
             (respondents, "revoke_recognition", "repository.revoke_recognition"),
             (respondents, "attach_account", "repository.attach_account"),
-            (saves.repository, "upsert", "repository.upsert_snapshot"),
+            (saves.responses, "save_snapshot", "repository.upsert_snapshot"),
             (starts, "compile_definitions", "validation.compile_definitions"),
             (saves, "validate_snapshot", "validation.answers"),
             (material, "load_public_key", "crypto.load_public_key"),

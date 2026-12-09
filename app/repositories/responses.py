@@ -1,4 +1,4 @@
-"""Read/delete response rows by recovered locator; never resolve core identities."""
+"""Write, read and delete response rows by locator; never resolve core identities."""
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -6,7 +6,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.orm import EncryptedResponse
 from app.models.schema.survey_document.validation.submissions import MAX_REVISION
-from app.models.schema.types import ProtocolVersion, ResponseLocator
+from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
+
+
+async def save_snapshot(
+    session: AsyncSession, locator: ResponseLocator, protocol: ProtocolVersion, revision: SnapshotRevision, payload: bytes
+) -> int | None:
+    """The revision written, or None when the stored snapshot is not older or
+    belongs to another protocol version: the one conditional write a save makes."""
+    statement = insert(EncryptedResponse).values(response_locator=locator, protocol_version=protocol, revision=revision, encrypted_payload=payload)
+    statement = statement.on_conflict_do_update(
+        index_elements=[EncryptedResponse.response_locator],
+        set_={
+            "protocol_version": statement.excluded.protocol_version,
+            "revision": statement.excluded.revision,
+            "encrypted_payload": statement.excluded.encrypted_payload,
+        },
+        where=(statement.excluded.revision > EncryptedResponse.revision)
+        & (statement.excluded.protocol_version == EncryptedResponse.protocol_version),
+    ).returning(EncryptedResponse.revision)
+    return await session.scalar(statement)
 
 
 async def revision(session: AsyncSession, locator: ResponseLocator) -> tuple[int, int] | None:

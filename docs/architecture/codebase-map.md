@@ -8,7 +8,7 @@ A living description of the components that exist today: what each owns, what it
 - Describe ownership and contracts, not individual functions.
 - Planned components go under [Not built yet](#not-built-yet), never in the main map.
 
-Last verified against the repository: 2026-11-23. Known failing test: `test_provider_outage_does_not_execute_handler` (returns 401, expects 503).
+Feature entries last verified against the repository: 2026-12-09; other entries: 2026-11-23. Known failing test: `test_provider_outage_does_not_execute_handler` (returns 401, expects 503).
 
 ## Layout
 
@@ -21,7 +21,7 @@ app/
 │   │   ├── permissions/  permission guard, grant tokens, permission query
 │   │   └── machine.py    machine client guard for machine-to-machine routes
 │   └── extensions/  (empty)
-├── features/        business operations (health, projects, project roles, members and invitations, account and account invitations, bare-bones surveys, user provisioning)
+├── features/        business operations: health, projects (roles, members, invitations, survey access), subjects, surveys (versions, links, AI import), respondent, submissions, account (invitations, provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
 ├── database/        engine/session config, migrations
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
@@ -59,7 +59,7 @@ app/
 ### `app/api/routers.py`: router composition
 **Responsibility:** Assembles the routers exposed by each feature.
 **Owns:** `routers`, a list of the router instances exported by features, registered directly on the application.
-**Does not own:** Feature URL prefixes, route grouping, tags, or guard attachment. These belong to each feature's `routes.py`.
+**Does not own:** Feature URL prefixes, route grouping, tags, or guard attachment. These belong to each feature's routes module (`routes.py` or `routes/`).
 
 ### `app/api/errors.py`: HTTP error mapping
 **Responsibility:** Translates application errors into HTTP Problem Details responses.
@@ -101,62 +101,73 @@ app/
 ### `app/api/guards/machine.py`: machine-to-machine routes
 **Responsibility:** Admits only another service, never a user.
 **Owns:** `MachineClientGuard(client_id)`. Passes a client-credentials token whose `azp` is `auth0_provisioning_client_id` and whose `scope` includes the route's `opt["scope"]`; otherwise 403. With no client configured, it refuses everything. A guarded route without `scope` fails with 500.
-**Consumers:** `features/users` registers `require_machine_scope`, which delegates to `connection.app.state.machine_client_guard`, built by `core/app.py`.
+**Consumers:** `features/account` (`user_router`) registers `require_machine_scope`, which delegates to `connection.app.state.machine_client_guard`, built by `core/app.py`.
 
 ### `app/api/execution/`: request execution
 **Status:** Empty package. Reserved for execution coordination such as concurrent request work.
 
+### Feature layout
+Features group related areas rather than one folder per resource. A feature with one area has `routes.py`, `service.py` and `repository.py`. A feature with several splits them into `routes/`, `services/` and `repositories/` packages, one module per area, and keeps one `schemas.py` and `errors.py`. Every router sets `path=""`; each route carries its full path, built from the module's `ROUTE` constant declared directly above the first route of its group (`ROUTE = "/projects/{project_id:int}"`, then `@get(ROUTE + "/members")`). `api/routers.py` registers the routers in a fixed order.
+
 ### `app/features/health/`: liveness and readiness
-**Responsibility:** Infrastructure probes. It is also the reference for feature structure.
+**Responsibility:** Infrastructure probes. It is also the reference for a single-area feature.
 **Owns:** `/health/live` (process check). `/health/ready` (queries both databases). `HealthStatus`. `DatabaseUnavailableError`.
 **Exposes:** A `router` that is public (`exclude_from_auth`).
 **Does not own:** Session creation (database config) and the 503 mapping (`api/errors.py`).
 **Structure:** `routes.py` → `service.py`, with `schemas.py` and `errors.py`. Features without queries have no repository.
 
-### `app/features/projects/`: creation and membership-scoped reads
-**Responsibility:** Project creation, listing, retrieval, and current permission inspection.
-**Owns:** Four routes under `/projects`, feature-local request/response schemas, and project not-found, slug-conflict, and incomplete-catalogue errors. `ProjectService` owns the creation transaction: project, response-store record, Owner role, all catalogue permissions, and creator membership succeed together.
-**Queries:** The repository uses explicit core queries. List/get require active membership; a role is optional. Slug conflicts are handled by a targeted PostgreSQL `ON CONFLICT` clause. Creation verifies that the full catalogue was assigned before committing.
-**Wiring:** Core constructs one `ProjectService` from the response-store reference setting and places it in application state. `dependencies.py` exposes that instance through a provider scoped to this feature's router. Request sessions and user IDs are passed to methods.
-**Permission inspection:** The route calls the API-owned permission query, returns sorted names (or an empty list), bypasses permission tokens, and disables response caching.
-**Validation:** Mocked HTTP tests cover the boundary and user guard. Database execution for this implementation slice is deferred.
+### `app/features/projects/`: projects, their team and survey access
+**Responsibility:** Project creation, reads, updates and deletion; project roles; members; invitations sent by the project; survey roles and survey members.
+**Structure:**
+- `routes/projects.py`: `router` (`/projects`, `/projects/{project_id}`, `/my-permissions`) and `role_router` (`/projects/{project_id}/roles`).
+- `routes/team.py`: `member_router` (`/members`) and `invitation_router` (`/invitations`), both requiring `project:manage_members`.
+- `routes/surveys.py`: `survey_role_router` (`/survey-roles`) and `survey_member_router` (`/surveys/{survey_id}/members`).
+- `services/` and `repositories/`: `projects`, `roles` (project and survey roles, functions prefixed `*_project_*` / `*_survey_*`), `members` (project and survey members) and `invitations`.
 
-### `app/features/project_invitations/`: inviting members by email
-**Responsibility:** Lists, sends and revokes a project's invitations. The invitee's side (accepting, declining) is `account_invitations`.
-**Owns:** `GET`, `POST /projects/{project_id:int}/invitations` and `DELETE .../{invitation_id:int}`, all requiring `project:manage_members`. `InvitationRead` (pending invitations only, so no status or project fields).
+**Creation:** `ProjectService` owns the creation transaction: project, response-store record, Owner role, all catalogue permissions, and creator membership succeed together. Slug conflicts are handled by a targeted PostgreSQL `ON CONFLICT` clause, and creation verifies that the full catalogue was assigned before committing.
+**Queries:** The repository uses explicit core queries. List/get require active membership; a role is optional. Slug conflicts are handled by a targeted PostgreSQL `ON CONFLICT` clause. Creation verifies that the full catalogue was assigned before committing.
+**Permission inspection:** The route calls the API-owned permission query, returns sorted names (or an empty list), bypasses permission tokens, and disables response caching.
+**Roles and members:** The Owner (system) role cannot be edited, deleted or assigned. Members cannot change or remove themselves, and the owner keeps their role and stays active. Foreign-key violations map to not-found errors through `MISSING_REFERENCE` (`repositories/members.py`) and `app/database/integrity.py`.
+**Invitations:** Lists, sends and revokes a project's invitations; the invitee's side is in `account`. `InvitationRead` covers pending invitations only.
 **Rules:** An invitation is refused for an address that belongs to a member, or that already has a pending invitation (compared case-insensitively), and for the Owner role. Sending is two statements in one transaction: `get_send_facts` reads what the rules need (key-share locking the project, share-locking the role), the service enforces the rules in Python, then `insert_invitation` inserts with `ON CONFLICT DO NOTHING` against the partial unique index `uq_project_invitations_pending_email`, so concurrent sends to one address cannot both insert. Revoking updates a pending invitation to `revoked` and reads existence only when nothing changed (404 vs 409). `tests/test_project_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
 **Email:** The invitee is emailed (`project_member_invite`) before the transaction commits, so an invitation that could not be sent is rolled back. The link is `{site_url}/invitations/{token}`; only the token's SHA-256 hash is stored.
-**Wiring:** `InvitationService` is a `FeatureService` built in `create_app` from `EmailService` and `settings.site_url`; routes receive it as `invitation_service`.
+**Wiring:** `ProjectService` and `InvitationService` (`EmailService`, `settings.site_url`) are `FeatureService`s built in `create_app`; the role and member services are module functions.
 
-### `app/features/account_invitations/`: the invitee's invitations
-**Responsibility:** Lets a user list, accept and decline the invitations addressed to their email, by invitation id (the inbox) or by the emailed token (the invitation page).
-**Owns:** Under `/account/invitations`: `GET` (pending, oldest first), `POST /{invitation_id:int}/accept`, `POST /{invitation_id:int}/decline` and `POST /resolve/{token}/accept`, behind `require_user`; and `GET /resolve/{token}` (`InvitationPreview`), which is public (`exclude_from_auth`) so the page can show the invitation before sign-in. `MyInvitationRead`, `MembershipRead`.
-**Rules:** An invitation is the user's when addressed to their `users.email`, compared case-insensitively; anyone else's is 404. The inbox routes need a verified email (FlowForm's record, else Auth0's word for the same address, recorded), so a sign-up with someone else's address cannot see or act on their invitations. Accepting by token proves the mailbox: it records `email_verified` and, after the commit, marks the address verified in Auth0 when Auth0 holds the same one (best effort, logged on failure). Only a pending invitation is accepted or declined (409 otherwise). Accepting is plain statements in one transaction: update the invitation to `accepted` with `RETURNING` (no match: read its status for 404 vs 409), then insert the membership with the invitation's role, `ON CONFLICT DO NOTHING` on user and project (already a member: 409, rolling back the accept). `tests/test_account_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
-**Wiring:** `AccountInvitationService(auth0_management)`, a `FeatureService` routes receive as `account_invitation_service`; the public preview is a module function.
-**Not handled:** `expires_at` is returned but not enforced, since sending never sets it.
+### `app/features/subjects/`: subjects and participants
+**Responsibility:** The people known to a project (`project_subjects`), and the enrolled subset, participants.
+**Owns:** `router` (`GET /projects/{project_id}/subjects`, `GET`/`PATCH .../subjects/{subject_id:uuid}`) and `participant_router` (`GET`/`POST .../participants`, `PATCH`/`DELETE .../participants/{participant_id:uuid}`). Unenrolling keeps the subject row. `SubjectNotFoundError`, `ParticipantNotFoundError`, `SubjectCodeConflictError`.
+**Structure:** `routes.py` → `service.py` → `repository.py`.
 
-### `app/features/respondent_links/`: respondent survey access
-**Responsibility:** Resolves a link to its survey and published document, and binds an authenticated link to its assigned account.
-**Owns:** `POST /respondent/links/resolve` (optional user authentication) and `POST /respondent/links/verification/link` (a user is required).
+### `app/features/surveys/`: surveys, versions and links
+**Responsibility:** Survey operations within a project, their document versions, the links respondents open, and AI import.
+**Structure:**
+- `routes/surveys.py`: `router` (`/projects/{project_id}/surveys`, survey reads, updates, deletion and `/my-permissions`) and `ai_import_router` (`POST /surveys/ai-import`).
+- `routes/versions.py`: one `router` for `/projects/{project_id}/surveys/{survey_id}/versions`, including draft content, `publish` and `archive`.
+- `routes/links.py`: `router` for `.../surveys/{survey_id}/links`, including the link URL and `send-email`.
+- `services/`: `surveys`, `versions` (drafting and publishing; publishing locks the version with `lock_for_publishing`), `links` (`SurveyLinkService`) and `ai_import` (`AIImportService`). `repositories/`: `surveys`, `versions` and `links`.
+
+### `app/features/respondent/`: the respondent's side
+**Responsibility:** Resolves a link or a public survey to its published document, lists public surveys, binds an authenticated link to its account, and runs submission sessions and snapshot saves.
+**Owns:** `routes.py` with `resolution_router` (`POST /respondent/links/resolve`, `POST /respondent/public-surveys/resolve`), `catalogue_router` (`GET /respondent/surveys`), `session_router` (`POST /respondent/submission-sessions`, `.../current/complete`) and `snapshot_router` (`PUT /respondent/submission-sessions/current/snapshot`).
+**Structure:** `services/identity.py` (recognition cookie, `token_hash`), `services/resolution.py` (`RespondentLinkService`, `list_public_surveys`), `services/sessions.py` (`SessionService`), `services/snapshots.py` (`SnapshotService`, which stores through `app/repositories/responses.py`'s `save_snapshot`); `repositories/resolution.py` and `repositories/sessions.py`.
 **Rules:** Resolution is one joined read. It refuses inactive, expired and used assigned links, general links to private surveys, unpublished/deleted/empty versions, missing response stores and unmatched authenticated accounts. It never consumes a link or starts a submission session. Responses contain link metadata, respondent survey metadata and `{version_id, content}`; credentials and subject email addresses are not echoed.
-**Verification:** Reads the link and resolves the assigned and canonical subjects together, without locks, checks account/email ownership, consolidates an existing subject for the same account, then binds the account. Recognition keeps a valid matching cookie; otherwise it rotates it, merging anonymous continuity only when it does not belong to another account. All database writes share one transaction. A concurrent change to the same subjects is refused by `project_subjects`' constraints, or by the account bind's check that the subject has no account yet. That refusal is a 409 `SubjectChangedError`. Session start claims an assigned link with a conditional update (`used_at IS NULL`). Recognition credentials are stored as SHA-256 hashes; the raw credential is issued only in the Secure, HttpOnly, SameSite=Lax cookie scoped to `/respondent` for one year. The service stays in one cohesive file.
-**Validation:** `tests/test_respondent_links.py` covers HTTP, access rules, binding and recognition with mocked repositories. Real PostgreSQL execution remains deferred.
+**Verification:** Reads the link and resolves the assigned and canonical subjects together, without locks, checks account/email ownership, consolidates an existing subject for the same account, then binds the account. Recognition keeps a valid matching cookie; otherwise it rotates it, merging anonymous continuity only when it does not belong to another account. All database writes share one transaction. A concurrent change to the same subjects is refused by `project_subjects`' constraints, or by the account bind's check that the subject has no account yet. That refusal is a 409 `SubjectChangedError`. Session start claims an assigned link with a conditional update (`used_at IS NULL`). Recognition credentials are stored as SHA-256 hashes; the raw credential is issued only in the Secure, HttpOnly, SameSite=Lax cookie scoped to `/respondent` for one year.
 
-### `app/features/account/`: the acting user's account
-**Responsibility:** Profile, email, username, password, MFA, email verification and deletion of the user's own account, in FlowForm and in Auth0.
-**Owns:** Under `/account`, behind `require_user`: `GET`/`PATCH /profile` (`ProfileRead`), `POST /change-email`, `/change-username`, `/change-password` (`PasswordChangeTicket`, Auth0's hosted page), `/clear-mfa`, `/resend-verification`, `/check-verification` (`EmailVerificationRead`) and `DELETE /account`.
+### `app/features/submissions/`: reading submitted responses
+**Responsibility:** Lists, reads, exports and deletes a survey's submissions.
+**Owns:** `router` under `/projects/{project_id}/surveys/{survey_id}/submissions`: list, `/{session_id:uuid}/response`, `POST /export` and `DELETE /{session_id:uuid}`, all `no-store`.
+**Structure:** `routes.py` → `service.py` → `repository.py`, with `services/export.py` for the export.
+
+### `app/features/account/`: the acting user's account, invitations and provisioning
+**Responsibility:** Profile, email, username, password, MFA, email verification and deletion of the user's own account, in FlowForm and in Auth0; the invitations addressed to the user; user provisioning.
+**Structure:** `routes/account.py` (`router` under `/account`, and `user_router` for `/users/provision`), `routes/invitations.py` (`invitation_router` and the public `public_invitation_router` under `/account/invitations`), `services/account.py` (`AccountService`, `provision_user`), `services/invitations.py` (`AccountInvitationService`, `preview_invitation`), and one `repository.py`.
+**Account:** Behind `require_user`: `GET`/`PATCH /account/profile` (`ProfileRead`), `POST /change-email`, `/change-username`, `/change-password` (`PasswordChangeTicket`, Auth0's hosted page), `/clear-mfa`, `/resend-verification`, `/check-verification` (`EmailVerificationRead`) and `DELETE /account`.
 **Rules:** Where both sides change, the local write runs inside the transaction, then the Auth0 call, then the commit: an Auth0 failure rolls the write back, and only a failed commit after Auth0 succeeded leaves them apart (a retry repairs it). `display_name` is kept in both; `nickname`, `picture` and `username` only in Auth0. Changing the email sets `email_verified` false here and in Auth0, which emails the new address a link; the current address is a no-op. Deletion is refused while the user holds the Owner role in a project (delete the project first); it deletes the row (memberships cascade, references are cleared), then the Auth0 identity (idempotent), then commits. A token naming a deleted user gets 404. Verification checks trust the local flag when true; otherwise they query Auth0 for the same address and record a positive answer. Negative answers are not cached, so verification can be retried immediately.
-**Wiring:** `AccountService(auth0_management)`, a `FeatureService` routes receive as `account_service`. `tests/test_account_postgres.py` runs the workflows on PostgreSQL with Auth0 faked.
-
-### `app/features/surveys/`: surveys (bare-bones)
-**Responsibility:** Survey operations within a project.
-**Owns:** `GET /projects/{project_id:int}/surveys/{survey_id:int}` (`survey:view`), `SurveyRead`, and a service that echoes the IDs until a survey table exists.
-**Exposes:** `router`, which owns the survey URL prefix, handlers, tags, and guard attachment. `api/routers.py` includes it directly.
-
-### `app/features/users/`: user provisioning
-**Responsibility:** Creates the FlowForm user for an Auth0 user on first sign-in.
-**Owns:** `POST /users/provision` (machine client guard, scope `users:provision`, left out of OpenAPI), called only by the Auth0 Post-Login Action in `infra/auth0/actions/provision-user.js`. `create_or_get_user`: `INSERT ... ON CONFLICT (auth0_user_id) DO NOTHING RETURNING id`, then a select when the user already existed. Idempotent; an existing row is not updated.
-**Structure:** `routes.py` → `service.py` (owns the transaction) → `repository.py`, with `schemas.py`. The upsert is PostgreSQL-only; `tests/test_user_provisioning_postgres.py` runs it when `FLOWFORM_TEST_POSTGRES_URL` is set.
+**Invitations:** Lets a user list, accept and decline the invitations addressed to their email, by invitation id (the inbox) or by the emailed token (the invitation page): `GET /account/invitations` (pending, oldest first), `POST /{invitation_id:int}/accept`, `/decline` and `POST /resolve/{token}/accept` behind `require_user`, and `GET /resolve/{token}` (`InvitationPreview`), public so the page can show the invitation before sign-in.
+**Rules:** An invitation is the user's when addressed to their `users.email`, compared case-insensitively; anyone else's is 404. The inbox routes need a verified email (FlowForm's record, else Auth0's word for the same address, recorded), so a sign-up with someone else's address cannot see or act on their invitations. Accepting by token proves the mailbox: it records `email_verified` and, after the commit, marks the address verified in Auth0 when Auth0 holds the same one (best effort, logged on failure). Only a pending invitation is accepted or declined (409 otherwise). Accepting is plain statements in one transaction: update the invitation to `accepted` with `RETURNING` (no match: read its status for 404 vs 409), then insert the membership with the invitation's role, `ON CONFLICT DO NOTHING` on user and project (already a member: 409, rolling back the accept). `tests/test_account_invitations_postgres.py` runs the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
+**Not handled:** `expires_at` is returned but not enforced, since sending never sets it.
+**Provisioning:** `POST /users/provision` (machine client guard, scope `users:provision`, left out of OpenAPI), called only by the Auth0 Post-Login Action in `infra/auth0/actions/provision-user.js`. `INSERT ... ON CONFLICT (auth0_user_id) DO NOTHING RETURNING id`, then a select when the user already existed. Idempotent; an existing row is not updated.
+**Wiring:** `AccountService(auth0_management)` and `AccountInvitationService(auth0_management)` are `FeatureService`s routes receive as `account_service` and `account_invitation_service`. `tests/test_account_postgres.py`, `tests/test_account_invitations_postgres.py` and `tests/test_user_provisioning_postgres.py` run the queries when `FLOWFORM_TEST_POSTGRES_URL` is set.
 
 ### `app/core/settings.py`: configuration
 **Responsibility:** Typed, validated application configuration.
@@ -242,7 +253,6 @@ app/
 
 | Area | Placeholder | Intended role |
 | --- | --- | --- |
-| Survey persistence and remaining project administration | `app/features/` | Updates/deletion, roles, members, invitations, subjects, and participants |
 | Shared capabilities | `app/capabilities/` | Encryption, token signing, email |
 | Shared queries | `app/repositories/` | Queries reused across features (only `users.py` so far) |
 | Shared models | `app/models/` | Transport-independent data structures beyond `orm` and `schema` |

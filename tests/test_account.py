@@ -8,7 +8,6 @@ from uuid import UUID
 
 import pytest
 
-from app.features.account import service as account_module
 from app.features.account.errors import AccountNotFoundError, AccountOwnsProjectsError
 from app.features.account.schemas import (
     ChangeEmailRequest,
@@ -18,7 +17,8 @@ from app.features.account.schemas import (
     ProfileRead,
     UpdateProfileRequest,
 )
-from app.features.account.service import AccountService
+from app.features.account.services import account as account_module
+from app.features.account.services.account import AccountService
 from app.integrations.auth0.errors import (
     AccountChangeUnsupportedError,
     AccountManagementNotConfiguredError,

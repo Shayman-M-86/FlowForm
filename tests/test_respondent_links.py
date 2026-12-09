@@ -15,9 +15,11 @@ from pydantic import SecretStr
 
 from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyIntro, SurveyInvitations, welcome_page
-from app.features.respondent_links import errors, repository, service
-from app.features.respondent_links.schemas import LinkRead, PublishedVersionRead, ResolvedLink, SurveyAccessRead, SurveyRead
-from app.features.respondent_links.services.identity import COOKIE_NAME
+from app.features.respondent import errors
+from app.features.respondent.repositories import resolution as repository
+from app.features.respondent.schemas import LinkRead, PublishedVersionRead, ResolvedLink, SurveyAccessRead, SurveyRead
+from app.features.respondent.services import resolution as service
+from app.features.respondent.services.identity import COOKIE_NAME
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SubjectId, UserId
 

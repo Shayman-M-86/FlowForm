@@ -327,6 +327,29 @@ class Execution:
             return self.global_value(f"{value.symbol}.{attr}", state, frame)
         return UNKNOWN
 
+    def joined_string(self, node, state: State, frame: Frame) -> Value:
+        """An f-string whose parts are all known: literal text, and plain names or
+        constants formatted without a conversion or format spec (``f"{ROUTE}/surveys"``).
+        Anything else, such as a call inside the braces, stays unknown and is not
+        evaluated, as before."""
+        parts = []
+        for part in node.values:
+            if isinstance(part, nodes.Const) and isinstance(part.value, str):
+                parts.append(part.value)
+                continue
+            if not (
+                isinstance(part, nodes.FormattedValue)
+                and part.conversion in (-1, None)
+                and part.format_spec is None
+                and isinstance(part.value, (nodes.Name, nodes.Const))
+            ):
+                return UNKNOWN
+            value = self.eval(part.value, state, frame)
+            if not value.known or not isinstance(value.constant, (str, int)) or isinstance(value.constant, bool):
+                return UNKNOWN
+            parts.append(str(value.constant))
+        return self.constant("".join(parts))
+
     def eval(self, node, state: State, frame: Frame) -> Value:
         if node is None:
             return self.constant(None)
@@ -456,12 +479,21 @@ class Execution:
         if isinstance(node, nodes.UnaryOp) and node.op == "not":
             truth = self.truth(node.operand, state, frame)
             return self.constant(not truth) if truth is not None else UNKNOWN
+        if isinstance(node, nodes.BinOp) and node.op == "+":
+            # Strings joined from known constants are known: a route path built
+            # from a module prefix (`ROUTE + "/surveys"`).
+            left, right = self.eval(node.left, state, frame), self.eval(node.right, state, frame)
+            if left.known and right.known and isinstance(left.constant, str) and isinstance(right.constant, str):
+                return self.constant(left.constant + right.constant)
+            return UNKNOWN
         if isinstance(node, (nodes.BoolOp, nodes.Compare, nodes.BinOp)):
             # Evaluate children for effects even when the condition/value is unknown.
             for child in node.get_children():
                 self.eval(child, state, frame)
             return UNKNOWN
-        if isinstance(node, (nodes.JoinedStr, nodes.FormattedValue)):
+        if isinstance(node, nodes.JoinedStr):
+            return self.joined_string(node, state, frame)
+        if isinstance(node, nodes.FormattedValue):
             return UNKNOWN
         self.note(
             node,

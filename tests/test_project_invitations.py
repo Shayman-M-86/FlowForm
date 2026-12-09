@@ -11,17 +11,17 @@ from uuid import UUID
 import pytest
 
 from app.capabilities.email.errors import EmailSendError
-from app.features.project_invitations.errors import (
-    AlreadyMemberError,
+from app.features.projects.errors import (
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
-    InvitationNotPendingError,
-    InvitationProjectNotFoundError,
-    InvitationRoleNotFoundError,
+    InvitationNotRevocableError,
+    InviteeAlreadyMemberError,
     OwnerRoleNotAssignableError,
+    ProjectNotFoundError,
+    ProjectRoleNotFoundError,
 )
-from app.features.project_invitations.schemas import InvitationRead, SendInvitationRequest
-from app.features.project_invitations.service import InvitationService
+from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.services.invitations import InvitationService
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
 
 ACTOR = UserId(UUID(int=101))
@@ -122,14 +122,14 @@ def test_invitation_requests_are_validated_at_the_boundary(client, invitation_se
 @pytest.mark.parametrize(
     "method,error,status",
     [
-        ("POST", InvitationProjectNotFoundError, 404),
-        ("POST", InvitationRoleNotFoundError, 404),
+        ("POST", ProjectNotFoundError, 404),
+        ("POST", ProjectRoleNotFoundError, 404),
         ("POST", OwnerRoleNotAssignableError, 422),
-        ("POST", AlreadyMemberError, 409),
+        ("POST", InviteeAlreadyMemberError, 409),
         ("POST", InvitationAlreadyPendingError, 409),
         ("POST", EmailSendError, 503),
         ("DELETE", InvitationNotFoundError, 404),
-        ("DELETE", InvitationNotPendingError, 409),
+        ("DELETE", InvitationNotRevocableError, 409),
     ],
 )
 def test_invitation_failures_map_to_problem_responses(client, monkeypatch, method, error, status):
@@ -198,7 +198,7 @@ def invitation_repository(monkeypatch):
         return state["revoked"]
 
     for function in (get_send_facts, insert_invitation, revoke_pending):
-        monkeypatch.setattr(f"app.features.project_invitations.repository.{function.__name__}", function)
+        monkeypatch.setattr(f"app.features.projects.repositories.invitations.{function.__name__}", function)
     return state
 
 
@@ -224,9 +224,9 @@ def test_an_inserted_invitation_is_emailed_with_its_token(invitations, invitatio
 @pytest.mark.parametrize(
     "facts,role_id,error",
     [
-        (None, None, InvitationProjectNotFoundError),
-        (SimpleNamespace(**{**vars(FACTS), "is_member": True}), None, AlreadyMemberError),
-        (SimpleNamespace(**{**vars(FACTS), "role_is_system": None}), ProjectRoleId(7), InvitationRoleNotFoundError),
+        (None, None, ProjectNotFoundError),
+        (SimpleNamespace(**{**vars(FACTS), "is_member": True}), None, InviteeAlreadyMemberError),
+        (SimpleNamespace(**{**vars(FACTS), "role_is_system": None}), ProjectRoleId(7), ProjectRoleNotFoundError),
         (SimpleNamespace(**{**vars(FACTS), "role_is_system": True}), ProjectRoleId(7), OwnerRoleNotAssignableError),
     ],
     ids=["missing project", "already a member", "missing role", "owner role"],
@@ -265,7 +265,7 @@ def test_a_pending_invitation_is_revoked(invitations, invitation_repository, tra
     assert transaction.outcome == "committed"
 
 
-@pytest.mark.parametrize("revoked,error", [(None, InvitationNotFoundError), (False, InvitationNotPendingError)])
+@pytest.mark.parametrize("revoked,error", [(None, InvitationNotFoundError), (False, InvitationNotRevocableError)])
 def test_only_a_pending_invitation_of_the_project_is_revoked(invitations, invitation_repository, transaction, revoked, error):
     invitation_repository["revoked"] = revoked
     with pytest.raises(error):

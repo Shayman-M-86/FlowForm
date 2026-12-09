@@ -13,8 +13,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.features.users import service
-from app.features.users.schemas import ProvisionUserRequest
+from app.features.account.schemas import ProvisionUserRequest
+from app.features.account.services import account as service
 from app.models.orm import CoreBase, User
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")

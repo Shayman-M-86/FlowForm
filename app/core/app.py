@@ -44,15 +44,15 @@ from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.config import database_configs
-from app.features.account.service import AccountService
-from app.features.account_invitations.service import AccountInvitationService
-from app.features.ai_import.service import AIImportService
-from app.features.project_invitations.service import InvitationService
-from app.features.respondent_links.service import RespondentLinkService
-from app.features.submission_results.service import ResultService
-from app.features.submission_sessions.service import SessionService
-from app.features.submission_snapshots.service import SnapshotService
-from app.features.survey_links.service import SurveyLinkService
+from app.features.account.services.account import AccountService
+from app.features.account.services.invitations import AccountInvitationService
+from app.features.projects.services.invitations import InvitationService
+from app.features.respondent.services.resolution import RespondentLinkService
+from app.features.respondent.services.sessions import SessionService
+from app.features.respondent.services.snapshots import SnapshotService
+from app.features.submissions.service import ResultService
+from app.features.surveys.services.ai_import import AIImportService
+from app.features.surveys.services.links import SurveyLinkService
 from app.integrations.auth0.management import create_auth0_management
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.kms import KMS

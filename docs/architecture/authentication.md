@@ -35,7 +35,7 @@ sequenceDiagram
    sign-in and refresh-token exchange it reads `app_metadata.user_id`. Only
    when that is missing does it call FlowForm to provision the user, then it
    saves the result in `app_metadata`.
-2. **Provisioning** (`POST /users/provision`, `app/features/users/`). It
+2. **Provisioning** (`POST /users/provision`, `app/features/account/`). It
    creates the user, or finds the existing one by `auth0_user_id`, and returns
    its UUID. It is idempotent: a retried Action or concurrent first sign-ins
    produce one row. An existing row is not updated.
@@ -93,8 +93,8 @@ require the signed-in account to match the assigned subject. The separate
 
 ## Management API
 
-Account operations (`app/features/account/`) and invitation workflows
-(`app/features/account_invitations/`) call the Auth0 Management API through
+Account operations and the invitee's invitation workflows (`app/features/account/`)
+call the Auth0 Management API through
 `app/integrations/auth0/management.py`. That is outbound and separate from
 token verification: its own machine-to-machine token, with the Management API
 as audience.

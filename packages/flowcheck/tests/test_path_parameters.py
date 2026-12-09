@@ -224,3 +224,46 @@ def test_installed_litestar_behavior_matches_the_metadata_model():
     assert msgspec.structs.asdict(accepted)["value"] == 1
     accepted = msgspec.convert({"value": 0}, type=named.signature_model)
     assert msgspec.structs.asdict(accepted)["value"] == 0
+
+
+@pytest.mark.parametrize(
+    "decorator,prefix",
+    [
+        ('ROUTE + "/surveys/{survey_id:int}"', 'ROUTE = "/projects/{project_id:int}"'),
+        ('f"{ROUTE}/surveys/{{survey_id:int}}"', 'ROUTE = "/projects/{project_id:int}"'),
+        ('PROJECTS + "/{project_id:int}" + "/surveys/{survey_id:int}"', 'PROJECTS = "/projects"'),
+    ],
+)
+def test_route_path_built_from_a_module_prefix(app_copy, decorator, prefix):
+    """A handler's full path may join a module constant to the rest of its
+    path, with ``+`` or an f-string, under a router without a prefix."""
+    (app_copy / ROUTES).write_text(
+        "from litestar import Router, get\n"
+        "from app.models.schema.types import PathProjectId, PathSurveyId\n"
+        f"{prefix}\n"
+        f"@get({decorator})\n"
+        "async def example(project_id: PathProjectId, survey_id: PathSurveyId) -> dict:\n"
+        '    return {"project": project_id, "survey": survey_id}\n'
+        'router = Router(path="", route_handlers=[example])\n'
+    )
+    project = Project(app_copy)
+    entry = next(item for item in project.execution().entries if item.phase == "handler" and item.source.path == ROUTES)
+    assert entry.path == "/projects/{project_id:int}/surveys/{survey_id:int}"
+    assert findings(app_copy) == []
+
+
+def test_route_path_with_a_call_in_its_f_string_stays_unresolved(app_copy):
+    """Only names and constants are folded into an f-string path; a call is not
+    run to build one."""
+    (app_copy / ROUTES).write_text(
+        "from litestar import Router, get\n"
+        "def prefix() -> str:\n"
+        '    return "/projects/{project_id:int}"\n'
+        '@get(f"{prefix()}/surveys")\n'
+        "async def example() -> dict:\n"
+        "    return {}\n"
+        'router = Router(path="", route_handlers=[example])\n'
+    )
+    project = Project(app_copy)
+    entry = next(item for item in project.execution().entries if item.phase == "handler" and item.source.path == ROUTES)
+    assert entry.path == ""

@@ -6,10 +6,10 @@ from uuid import UUID
 
 import pytest
 
-from app.features.account.service import AccountService
-from app.features.account_invitations import service as invitations
-from app.features.account_invitations.errors import EmailNotVerifiedError, InvitationNotFoundError
-from app.features.account_invitations.service import AccountInvitationService
+from app.features.account.errors import EmailNotVerifiedError, InvitationNotFoundError
+from app.features.account.services import invitations
+from app.features.account.services.account import AccountService
+from app.features.account.services.invitations import AccountInvitationService
 from app.integrations.auth0.errors import IdentityProviderUnavailableError
 from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.schema.types import InvitationId, UserId

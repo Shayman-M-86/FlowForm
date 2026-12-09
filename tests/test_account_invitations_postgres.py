@@ -15,17 +15,17 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.features.account_invitations import service
-from app.features.account_invitations.errors import (
+from app.features.account.errors import (
     AlreadyMemberError,
     EmailNotVerifiedError,
     InvitationNotFoundError,
     InvitationNotPendingError,
 )
-from app.features.account_invitations.schemas import MembershipRead
-from app.features.account_invitations.service import AccountInvitationService
-from app.features.project_invitations.schemas import SendInvitationRequest
-from app.features.project_invitations.service import InvitationService
+from app.features.account.schemas import MembershipRead
+from app.features.account.services import invitations as service
+from app.features.account.services.invitations import AccountInvitationService
+from app.features.projects.schemas import SendInvitationRequest
+from app.features.projects.services.invitations import InvitationService
 from app.integrations.auth0.errors import IdentityProviderUnavailableError
 from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.orm import CoreBase

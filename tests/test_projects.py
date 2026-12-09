@@ -7,9 +7,9 @@ from uuid import UUID
 
 import pytest
 
-from app.features.projects import service
 from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotFoundError, ProjectSlugConflictError
 from app.features.projects.schemas import ProjectPermissions, ProjectRead, UpdateProjectRequest
+from app.features.projects.services import projects as service
 from app.models.schema.types import ProjectId, UserId
 
 ACTOR = UserId(UUID(int=101))
@@ -45,12 +45,12 @@ def project_service(monkeypatch, granted):
         calls.append(("delete", project_id))
 
     granted.update({"project:edit", "project:delete"})
-    monkeypatch.setattr("app.features.projects.service.update_project", update)
-    monkeypatch.setattr("app.features.projects.service.delete_project", delete)
-    monkeypatch.setattr("app.features.projects.service.create_project", create)
-    monkeypatch.setattr("app.features.projects.service.list_projects", list_projects)
-    monkeypatch.setattr("app.features.projects.service.get_project", get_project)
-    monkeypatch.setattr("app.features.projects.service.get_my_permissions", get_permissions)
+    monkeypatch.setattr("app.features.projects.services.projects.update_project", update)
+    monkeypatch.setattr("app.features.projects.services.projects.delete_project", delete)
+    monkeypatch.setattr("app.features.projects.services.projects.create_project", create)
+    monkeypatch.setattr("app.features.projects.services.projects.list_projects", list_projects)
+    monkeypatch.setattr("app.features.projects.services.projects.get_project", get_project)
+    monkeypatch.setattr("app.features.projects.services.projects.get_my_permissions", get_permissions)
     return calls, granted
 
 
@@ -177,7 +177,7 @@ def test_project_mutation_failures_map_to_problem_responses(project_client, monk
     async def fail(*args):
         raise error
 
-    monkeypatch.setattr(f"app.features.projects.service.{'update' if method == 'PATCH' else 'delete'}_project", fail)
+    monkeypatch.setattr(f"app.features.projects.services.projects.{'update' if method == 'PATCH' else 'delete'}_project", fail)
     response = client.request(
         method, "/projects/1", headers={"Authorization": f"Bearer {ACTOR}"}, json={"name": "Renamed"} if method == "PATCH" else None
     )
@@ -208,7 +208,7 @@ def project_repository(monkeypatch):
         )
 
     for function in (delete_project, update_project):
-        monkeypatch.setattr(f"app.features.projects.repository.{function.__name__}", function)
+        monkeypatch.setattr(f"app.features.projects.repositories.projects.{function.__name__}", function)
     return state
 
 
