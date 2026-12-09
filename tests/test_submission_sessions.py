@@ -179,8 +179,9 @@ def test_full_recovery_survives_reconstructing_capabilities(issued):
 
 
 def test_completion_checks_revision_and_is_idempotent_without_revoking_writes(issued, monkeypatch, transaction):
-    monkeypatch.setattr(repository, "lock_completion", AsyncMock(return_value=issued.record))
-    monkeypatch.setattr(repository, "get_key", AsyncMock(return_value=issued.key))
+    monkeypatch.setattr(
+        repository, "lock_completion", AsyncMock(return_value=SimpleNamespace(SubmissionSession=issued.record, SurveyKeyVersion=issued.key))
+    )
     monkeypatch.setattr(responses, "revision", AsyncMock(return_value=(1, 12)))
     data = CompleteSessionRequest(completion_token=issued.response.completion_token, revision="12")
     response_transaction = type(transaction)()
@@ -193,8 +194,9 @@ def test_completion_checks_revision_and_is_idempotent_without_revoking_writes(is
 
 
 def test_completion_does_not_claim_an_unobserved_revision(issued, monkeypatch, transaction):
-    monkeypatch.setattr(repository, "lock_completion", AsyncMock(return_value=issued.record))
-    monkeypatch.setattr(repository, "get_key", AsyncMock(return_value=issued.key))
+    monkeypatch.setattr(
+        repository, "lock_completion", AsyncMock(return_value=SimpleNamespace(SubmissionSession=issued.record, SurveyKeyVersion=issued.key))
+    )
     monkeypatch.setattr(responses, "revision", AsyncMock(return_value=(1, 15)))
     with pytest.raises(SnapshotRevisionError):
         asyncio.run(

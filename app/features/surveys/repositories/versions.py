@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import Row, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, undefer
 
 from app.models.orm import Survey, SurveyVersion, document_json
 from app.models.schema.enums import SurveyVersionStatus
@@ -31,7 +31,8 @@ async def list_versions(session: AsyncSession, survey_id: SurveyId) -> Sequence[
 
 
 async def get_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> SurveyVersion | None:
-    return await session.scalar(select(SurveyVersion).where(*live(survey_id, version_number)))
+    """The version with its parsed document."""
+    return await session.scalar(select(SurveyVersion).where(*live(survey_id, version_number)).options(undefer(SurveyVersion.content)))
 
 
 async def get_version_detail(session: AsyncSession, survey_id: SurveyId, version_number: int) -> Row | None:
@@ -93,17 +94,20 @@ async def save_content(session: AsyncSession, version_id: SurveyVersionId, conte
     ).one()
 
 
-async def lock_for_publishing(session: AsyncSession, survey_id: SurveyId, version_number: int) -> SurveyVersion | None:
-    """The version, with it and its survey locked until the transaction ends, so
-    the survey's published version changes one at a time. No-key locks, so
-    submission sessions referencing them are not blocked."""
-    return await session.scalar(
-        select(SurveyVersion)
-        .join(Survey, Survey.id == SurveyVersion.survey_id)
-        .where(SurveyVersion.survey_id == survey_id, SurveyVersion.version_number == version_number, SurveyVersion.deleted_at.is_(None))
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
-    )
+async def lock_for_publishing(session: AsyncSession, survey_id: SurveyId, version_number: int) -> Row | None:
+    """The version and whether it has a document (``has_content``), with it and
+    its survey locked until the transaction ends, so the survey's published
+    version changes one at a time. No-key locks, so submission sessions
+    referencing them are not blocked."""
+    return (
+        await session.execute(
+            select(SurveyVersion, SurveyVersion.content.is_not(None).label("has_content"))
+            .join(Survey, Survey.id == SurveyVersion.survey_id)
+            .where(SurveyVersion.survey_id == survey_id, SurveyVersion.version_number == version_number, SurveyVersion.deleted_at.is_(None))
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
 
 
 async def set_status(session: AsyncSession, version_id: SurveyVersionId, status: SurveyVersionStatus) -> SurveyVersion:

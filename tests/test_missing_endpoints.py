@@ -20,7 +20,7 @@ from app.core.app import create_app
 from app.features.respondent.repositories import resolution as public_repository
 from app.features.submissions import repository as result_repository
 from app.features.submissions.errors import ResponseNotFoundError
-from app.features.submissions.schemas import ExportResultsRequest, ResultsExport, SubmissionResponse, SubmissionSessionSummary
+from app.features.submissions.schemas import ExportResultsRequest, ResultsExport, SubmissionSessionSummary
 from app.features.submissions.service import ResultService
 from app.features.submissions.services.export import answer_rows, format_export
 from app.features.surveys.errors import SurveyGenerationFailedError, SurveyGenerationUnavailableError
@@ -34,6 +34,7 @@ from app.models.schema.types import (
     SubjectId,
     SubmissionSessionId,
     SurveyId,
+    SurveyVersionId,
 )
 from app.repositories import responses
 from tests.settings_values import make_settings
@@ -70,6 +71,7 @@ def session_record():
     """A stored submission session, as export reads it."""
     return SimpleNamespace(
         id=SubmissionSessionId(UUID(int=7)),
+        survey_version_id=SurveyVersionId(2),
         project_subject_id=SubjectId(UUID(int=8)),
         link_id=None,
         session_status="in_progress",
@@ -200,21 +202,24 @@ def test_export_plaintext_is_explicit_and_csv_is_safe():
     session = session_read()
     content = SurveyContent.model_validate(CONTENT)
     snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "=1+1"}]})
-    response = SubmissionResponse(session=session, revision="1", snapshot=snapshot)
     assert answer_rows(session, content, None)[0]["answer_value"] is None
-    rows = answer_rows(session, content, response)
+    rows = answer_rows(session, content, snapshot)
     assert json.loads(format_export(rows, "json", 5).body)[0]["answer_value"] == "=1+1"
     csv_row = next(csv.DictReader(io.StringIO(format_export(rows, "csv", 5).body)))
     assert csv_row["answer_value"] == "'=1+1"
 
 
+def export_reads(monkeypatch, sessions: int = 1) -> AsyncMock:
+    """One batch of sessions on version 2, then none; returns the document read."""
+    batch = [SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=object(), version_number=2) for _ in range(sessions)]
+    monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[batch, []]))
+    documents = AsyncMock(return_value={SurveyVersionId(2): SurveyContent.model_validate(CONTENT)})
+    monkeypatch.setattr("app.features.submissions.repository.get_documents", documents)
+    return documents
+
+
 def test_export_does_not_decrypt_by_default(monkeypatch):
-    record = session_record()
-    monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
-    monkeypatch.setattr(
-        "app.features.submissions.repository.get_material",
-        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(version_number=2, content=SurveyContent.model_validate(CONTENT)))),
-    )
+    export_reads(monkeypatch)
     recovery: Any = SimpleNamespace(decrypt=AsyncMock(), locator=AsyncMock())
     exported = asyncio.run(ResultService(recovery).export(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json")))
     assert json.loads(exported.body)[0]["answer_value"] is None
@@ -298,21 +303,21 @@ def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
 
 
 def test_export_explicitly_includes_decrypted_answers(monkeypatch):
-    record = session_record()
-    monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
-    monkeypatch.setattr(
-        "app.features.submissions.repository.get_material",
-        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(version_number=2, content=SurveyContent.model_validate(CONTENT)))),
-    )
+    documents = export_reads(monkeypatch, sessions=3)
     snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]})
-    service = ResultService(AsyncMock())
-    get = AsyncMock(return_value=SubmissionResponse(session=session_read(), revision="1", snapshot=snapshot))
-    monkeypatch.setattr(service, "get", get)
+    stored = AsyncMock(return_value={b"L" * 32: object()})
+    monkeypatch.setattr(responses, "get_responses", stored)
+    recovery: Any = SimpleNamespace(locator=AsyncMock(return_value=b"L" * 32), decrypt=AsyncMock(return_value=snapshot))
     exported = asyncio.run(
-        service.export(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json", include_decrypted_answer_values=True))
+        ResultService(recovery).export(
+            AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json", include_decrypted_answer_values=True)
+        )
     )
-    assert json.loads(exported.body)[0]["answer_value"] == "Good"
-    get.assert_awaited_once()
+    assert [row["answer_value"] for row in json.loads(exported.body)] == ["Good"] * 3
+    # One document read and one response read for the whole batch.
+    documents.assert_awaited_once()
+    stored.assert_awaited_once()
+    assert recovery.decrypt.await_count == 3
 
 
 def test_public_directory_queries_only_public_surveys():
@@ -327,9 +332,9 @@ def test_public_directory_queries_only_public_surveys():
 
 def test_export_selection_is_scoped_and_empty_means_empty():
     session = AsyncMock()
-    session.scalars.return_value = []
+    session.execute.return_value = SimpleNamespace(all=lambda: [])
     assert asyncio.run(result_repository.export_batch(session, ProjectId(1), SurveyId(5), [], None)) == []
-    statement = session.scalars.call_args.args[0].compile(dialect=postgresql.dialect())
+    statement = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
     assert statement.params["project_id_1"] == 1
-    assert statement.params["survey_id_1"] == 5
+    assert statement.params["survey_id_2"] == 5
     assert statement.params["id_1"] == []

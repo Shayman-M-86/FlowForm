@@ -5,8 +5,9 @@ import io
 import json
 from typing import Literal
 
-from app.features.submissions.schemas import ResultsExport, SubmissionResponse, SubmissionSessionSummary
+from app.features.submissions.schemas import ResultsExport, SubmissionSessionSummary
 from app.models.schema.survey_document import SurveyContent
+from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 
 COLUMNS = (
     "session_id",
@@ -23,8 +24,8 @@ COLUMNS = (
 )
 
 
-def answer_rows(session: SubmissionSessionSummary, content: SurveyContent | None, response: SubmissionResponse | None) -> list[dict]:
-    answers = {answer.field_uuid: answer.model_dump(mode="json") for answer in response.snapshot.answers} if response and response.snapshot else {}
+def answer_rows(session: SubmissionSessionSummary, content: SurveyContent | None, snapshot: SubmissionSnapshot | None) -> list[dict]:
+    answers = {answer.field_uuid: answer.model_dump(mode="json") for answer in snapshot.answers} if snapshot else {}
     metadata = {
         "session_id": str(session.id),
         "subject_id": str(session.subject_id) if session.subject_id else None,

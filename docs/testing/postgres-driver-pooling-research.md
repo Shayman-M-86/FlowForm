@@ -1,5 +1,10 @@
 # PostgreSQL driver and pooling research, 8 December 2026
 
+> **Historical.** Measured with the respondent latency harness, retired on
+> 10 December 2026 (see git history for `tests/test_submission_latency.py`).
+> The findings stand; the commands below no longer run. Current latency
+> testing: [API latency](api-latency.md).
+
 Changing connection checks and read-transaction behavior helped more than
 replacing the pool. Psycopg 3 with SQLAlchemy's existing pool is a credible
 supported candidate, especially with autocommit for the single read-only resolve

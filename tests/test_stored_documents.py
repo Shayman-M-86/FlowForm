@@ -17,7 +17,7 @@ from app.models.orm import document_json
 from app.models.orm.survey import SurveyDocument
 from app.models.schema.responses import stored_document
 from app.models.schema.survey_document import SurveyContent
-from tests.test_submission_latency import survey_data
+from tests.latency_support import survey_data
 
 DOCUMENT = SurveyContent.model_validate(survey_data(5)[0])
 NOW = datetime.now(UTC)

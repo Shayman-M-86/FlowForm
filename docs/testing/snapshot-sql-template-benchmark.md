@@ -1,5 +1,10 @@
 # Reusable snapshot SQL benchmark, 8 December 2026
 
+> **Historical.** Measured with the respondent latency harness, retired on
+> 10 December 2026 (see git history for `tests/test_submission_latency.py`).
+> The findings stand; the commands below no longer run. Current latency
+> testing: [API latency](api-latency.md).
+
 A reusable parameterized SQLAlchemy upsert improved snapshot-save throughput by
 6.7% at 24 concurrent requests in this local experiment. This is a modest saving,
 not evidence of a large throughput multiplier.

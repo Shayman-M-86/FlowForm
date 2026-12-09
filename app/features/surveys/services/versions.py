@@ -7,6 +7,7 @@ published version leaves the survey unpublished. An archived version stays
 archived. Survey encryption keys are not provisioned here yet: they belong with
 the submission-session work (encryption-architecture-idea/11-key-lifecycle.md)."""
 
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.surveys.errors import (
@@ -82,22 +83,22 @@ async def save_content(session: AsyncSession, survey_id: SurveyId, version_numbe
         return from_row(VersionResponse, await repository.save_content(session, version.id, data.content))
 
 
-def check_publishable(version: SurveyVersion | None) -> SurveyVersion:
-    if version is None:
+def check_publishable(locked: Row | None) -> SurveyVersion:
+    if locked is None:
         raise VersionNotFoundError
-    if version.status != "draft":
+    if locked.SurveyVersion.status != "draft":
         raise VersionNotPublishableError
-    if version.content is None:
+    if not locked.has_content:
         raise VersionHasNoContentError
-    return version
+    return locked.SurveyVersion
 
 
-def check_archivable(version: SurveyVersion | None) -> SurveyVersion:
-    if version is None:
+def check_archivable(locked: Row | None) -> SurveyVersion:
+    if locked is None:
         raise VersionNotFoundError
-    if version.status == "archived":
+    if locked.SurveyVersion.status == "archived":
         raise VersionAlreadyArchivedError
-    return version
+    return locked.SurveyVersion
 
 
 async def publish_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:

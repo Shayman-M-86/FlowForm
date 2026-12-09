@@ -1,5 +1,10 @@
 # Small snapshot speedup experiments, 8 December 2026
 
+> **Historical.** Measured with the respondent latency harness, retired on
+> 10 December 2026 (see git history for `tests/test_submission_latency.py`).
+> The findings stand; the commands below no longer run. Current latency
+> testing: [API latency](api-latency.md).
+
 Three additional test-only opportunities now accompany the reusable ORM upsert:
 SQLAlchemy Core execution, fixed bound driver SQL, and the existing single-query
 connection probe combined with driver SQL. Production code and dependencies were

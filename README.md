@@ -133,8 +133,9 @@ required by default, optional with `optional_auth`, and absent with
 
 ## Database migrations
 
-To measure real session-start and answer-save latency against disposable Docker
-PostgreSQL, use the [submission latency test](docs/testing/submission-latency.md).
+To measure the latency of the whole survey lifecycle (editing, publishing,
+links, respondent resolution, sessions and saves, results and export) against
+disposable Docker PostgreSQL, use the [API latency benchmark](docs/testing/api-latency.md).
 
 Submission session/snapshot endpoints, signing and KMS configuration, response
 recovery and retention are documented in

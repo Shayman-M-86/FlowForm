@@ -176,13 +176,10 @@ class SessionService(FeatureService):
         data: CompleteSessionRequest,
     ) -> CompleteSessionResponse:
         async with session.begin():
-            record = await repository.lock_completion(
-                session,
-                token_hash(data.completion_token),
-            )
-
-            if record is None:
+            locked = await repository.lock_completion(session, token_hash(data.completion_token))
+            if locked is None:
                 raise SessionNotFoundError
+            record, key = locked.SubmissionSession, locked.SurveyKeyVersion
 
             revision = int(data.revision)
             if already_completed(record, revision):
@@ -190,12 +187,6 @@ class SessionService(FeatureService):
                     completed_at=cast(Timestamp, record.completed_at),
                     revision=data.revision,
                 )
-
-            key = await repository.get_key(
-                session,
-                record.survey_id,
-                record.key_version,
-            )
 
             locator = await self.recovery.locator(record, key)
 

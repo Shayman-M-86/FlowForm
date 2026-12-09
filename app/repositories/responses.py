@@ -1,5 +1,7 @@
 """Write, read and delete response rows by locator; never resolve core identities."""
 
+from collections.abc import Collection
+
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +41,12 @@ async def revision(session: AsyncSession, locator: ResponseLocator) -> tuple[int
 
 async def get_response(session: AsyncSession, locator: ResponseLocator) -> EncryptedResponse | None:
     return await session.scalar(select(EncryptedResponse).where(EncryptedResponse.response_locator == locator))
+
+
+async def get_responses(session: AsyncSession, locators: Collection[ResponseLocator]) -> dict[bytes, EncryptedResponse]:
+    """The stored responses among ``locators``, by locator: one read for an export batch."""
+    rows = await session.scalars(select(EncryptedResponse).where(EncryptedResponse.response_locator.in_(locators)))
+    return {bytes(row.response_locator): row for row in rows}
 
 
 async def delete_response(session: AsyncSession, locator: ResponseLocator) -> None:

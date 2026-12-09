@@ -63,6 +63,11 @@ def version(status="draft", content=None, revision=0):
     )
 
 
+def locked(stored):
+    """A version as lock_for_publishing reads it: with whether it has a document."""
+    return None if stored is None else SimpleNamespace(SurveyVersion=stored, has_content=stored.content is not None)
+
+
 class Recorder:
     """Stands in for a repository module: named results, and the calls made."""
 
@@ -151,7 +156,7 @@ def test_content_saves_only_over_the_read_revision_of_a_draft(monkeypatch, trans
     ],
 )
 def test_only_a_draft_with_content_is_published(monkeypatch, transaction, stored, error):
-    repo = Recorder(lock_for_publishing=stored)
+    repo = Recorder(lock_for_publishing=locked(stored))
     monkeypatch.setattr(publishing, "repository", repo)
     with pytest.raises(error):
         run(publishing.publish_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
@@ -159,7 +164,7 @@ def test_only_a_draft_with_content_is_published(monkeypatch, transaction, stored
 
 
 def test_publishing_archives_the_previous_version_first(monkeypatch, transaction):
-    repo = Recorder(lock_for_publishing=version(content={}), set_status=version(status="published", content={}))
+    repo = Recorder(lock_for_publishing=locked(version(content={})), set_status=version(status="published", content={}))
     monkeypatch.setattr(publishing, "repository", repo)
     assert run(publishing.publish_version(transaction, SURVEY, 2)).status == "published"  # type: ignore[arg-type]
     assert repo.calls == [
@@ -171,11 +176,11 @@ def test_publishing_archives_the_previous_version_first(monkeypatch, transaction
 
 
 def test_archiving_unpublishes_and_refuses_an_archived_version(monkeypatch, transaction):
-    repo = Recorder(lock_for_publishing=version(status="published", content={}), set_status=version(status="archived"))
+    repo = Recorder(lock_for_publishing=locked(version(status="published", content={})), set_status=version(status="archived"))
     monkeypatch.setattr(publishing, "repository", repo)
     run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
     assert repo.calls[1:] == [("unpublish", 5, 40), ("set_status", 40, "archived")]
-    monkeypatch.setattr(publishing, "repository", Recorder(lock_for_publishing=version(status="archived")))
+    monkeypatch.setattr(publishing, "repository", Recorder(lock_for_publishing=locked(version(status="archived"))))
     with pytest.raises(VersionAlreadyArchivedError):
         run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
 

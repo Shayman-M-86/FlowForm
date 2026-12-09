@@ -1,5 +1,10 @@
 # Submission timing analysis, 8 December 2026
 
+> **Historical.** Measured with the respondent latency harness, retired on
+> 10 December 2026 (see git history for `tests/test_submission_latency.py`).
+> The findings stand; the commands below no longer run. Current latency
+> testing: [API latency](api-latency.md).
+
 Most normal local latency comes from database/driver exchanges, transaction
 completion, and Python work constructing and processing SQLAlchemy queries.
 Warm hybrid cryptography is a small part. Occasional large outliers in this

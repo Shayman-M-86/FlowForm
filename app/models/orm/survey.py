@@ -138,7 +138,10 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     version_number: Mapped[SurveyVersionNumber] = mapped_column(Integer, nullable=False)
     status: Mapped[SurveyVersionStatus] = mapped_column(Text, default="draft", nullable=False)
     revision: Mapped[DocumentRevision] = mapped_column(Integer, nullable=False, default=0)
-    content: Mapped[SurveyContent | None] = mapped_column(SurveyDocument(), nullable=True, default=None)
+    # Deferred, and raising if touched unloaded: reading a version parses and
+    # validates its whole document, so only queries that use it load it
+    # (``undefer``) and those that send it on read ``document_json`` instead.
+    content: Mapped[SurveyContent | None] = mapped_column(SurveyDocument(), nullable=True, default=None, deferred=True, deferred_raiseload=True)
     published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
         Uuid,

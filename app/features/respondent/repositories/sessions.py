@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -104,12 +104,19 @@ async def consume_link(session: AsyncSession, link_id: SurveyLinkId) -> SurveyLi
     )
 
 
-async def lock_completion(session: AsyncSession, token_hash: str) -> SubmissionSession | None:
-    return await session.scalar(select(SubmissionSession).where(SubmissionSession.completion_token_hash == token_hash).with_for_update())
-
-
-async def get_key(session: AsyncSession, survey_id: SurveyId, version: SurveyKeyVersionId) -> SurveyKeyVersion:
-    return (await session.scalars(select(SurveyKeyVersion).where(SurveyKeyVersion.survey_id == survey_id, SurveyKeyVersion.version == version))).one()
+async def lock_completion(session: AsyncSession, token_hash: str) -> Row | None:
+    """The session the completion credential names, locked, with its survey key."""
+    return (
+        await session.execute(
+            select(SubmissionSession, SurveyKeyVersion)
+            .join(
+                SurveyKeyVersion,
+                (SurveyKeyVersion.survey_id == SubmissionSession.survey_id) & (SurveyKeyVersion.version == SubmissionSession.key_version),
+            )
+            .where(SubmissionSession.completion_token_hash == token_hash)
+            .with_for_update(of=SubmissionSession)
+        )
+    ).one_or_none()
 
 
 async def mark_completed(session: AsyncSession, session_id: SubmissionSessionId, revision: int, completed_at: Timestamp) -> None:
