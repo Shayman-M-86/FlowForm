@@ -5,17 +5,18 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.features.projects.errors import ProjectRoleNameConflictError, ProjectRoleNotFoundError, SystemRoleProtectedError
-from app.features.projects.schemas import CreateRoleRequest, RoleRead, UpdateRoleRequest
+from app.features.projects.schemas import CreateRoleRequest, RoleResponse, UpdateRoleRequest
 from app.features.projects.services import roles as service
 from app.models.orm import Permission, ProjectRole
 from app.models.schema.types import ProjectId, ProjectRoleId, UserId
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
-ROLE = RoleRead(
+ROLE = RoleResponse(
     id=ProjectRoleId(7),
     project_id=ProjectId(1),
     name="Analyst",
@@ -69,7 +70,7 @@ OPERATIONS = [
 
 
 def test_role_routes_reach_the_service_with_typed_inputs(client, role_service):
-    assert request(client, "GET").json() == [ROLE.model_dump(mode="json")]
+    assert request(client, "GET").json() == [msgspec.to_builtins(ROLE)]
     created = request(client, "POST", body={"name": " Analyst ", "permissions": ["survey:view", "survey:view", "submission:view"]})
     assert created.status_code == 201
     updated = request(client, "PATCH", "/projects/1/roles/7", {"description": None, "permissions": []})

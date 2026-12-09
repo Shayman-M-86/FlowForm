@@ -5,10 +5,11 @@ Construction does no I/O. ``connected()`` opens the SES client and keeps it
 or a worker's main loop. Rendering is synchronous; only the SES request is
 awaited.
 
-``send`` returns SES's message ID once the message is submitted, or None when
-sending is disabled (no sender configured). Anything else raises
-``EmailSendError``. A message ID means SES accepted the message, not that it
-was delivered.
+``send`` returns SES's message ID once the message is submitted, and raises
+otherwise: ``EmailNotConfiguredError`` when sending is disabled (no sender
+configured), ``EmailSendError`` when SES refuses or cannot be reached. A caller
+that records a send inside a transaction therefore never commits an unsent
+email. A message ID means SES accepted the message, not that it was delivered.
 """
 
 from collections.abc import AsyncGenerator
@@ -20,7 +21,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 from types_aiobotocore_sesv2 import SESV2Client
 
-from app.capabilities.email.errors import EmailSendError
+from app.capabilities.email.errors import EmailNotConfiguredError, EmailSendError
 
 
 class EmailService:
@@ -56,10 +57,10 @@ class EmailService:
             finally:
                 self.ses = None
 
-    async def send(self, *, to: str, subject: str, template: str, **context: object) -> str | None:
+    async def send(self, *, to: str, subject: str, template: str, **context: object) -> str:
         """Render ``templates/{template}.html`` and ``.txt`` with ``context`` and submit them to ``to``."""
         if self.sender is None:
-            return None
+            raise EmailNotConfiguredError
         if self.ses is None:
             raise RuntimeError("EmailService.send called outside connected()")
         html = self.templates.get_template(f"{template}.html").render(context)

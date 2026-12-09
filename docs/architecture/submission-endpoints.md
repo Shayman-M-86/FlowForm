@@ -37,7 +37,7 @@ All endpoints return `Cache-Control: no-store`.
 
 | Endpoint | Authority | Result |
 | --- | --- | --- |
-| `POST /respondent/submission-sessions` | Public slug or link; optional Auth0 user | 201, attempt credentials and pinned version |
+| `POST /respondent/submission-sessions` | Survey access token from resolution; optional Auth0 user | 201, attempt credentials |
 | `PUT /respondent/submission-sessions/current/snapshot` | Submission JWT in JSON body | 200, accepted revision; 409 if equal/older |
 | `POST /respondent/submission-sessions/current/complete` | Opaque completion credential in JSON body | 200, observed completion revision/time |
 | `GET /projects/{project_id}/surveys/{survey_id}/submissions` | Current `submission:view`, scoped to survey | Paginated session metadata |
@@ -47,22 +47,21 @@ Result routes ignore cached permission grants (`fresh=true`). The write JWT and
 completion credential cannot retrieve answers. A missing response row returns
 `snapshot: null, revision: null`; it is distinct from an empty saved snapshot.
 
-Start accepts either:
+Resolution (`POST /respondent/links/resolve` or `POST /respondent/public-surveys/resolve`)
+returns `survey` (`id`, `title`), `published_version` (`version_id`, `content`) and
+`access` (`token`, `expires_at`). Start accepts that token:
 
 ```json
-{"access": {"type": "public_slug", "public_slug": "study"}}
+{"access_token": "<access.token from resolution>"}
 ```
 
-```json
-{"access": {"type": "link_token", "token": "the-link-token"}}
-```
-
-The response includes `status`, `started_at`, `expires_at`, `survey_version_id`, `survey_content`,
-`subject_code`, `submission_token` and `completion_token`. The recognition cookie
-is Secure, HttpOnly and SameSite=Lax, scoped to `/respondent`; its database form
-is a SHA-256 hash. Recognition associates a project subject, not an old attempt.
-Render the document returned by start: it is the pinned version even if publishing
-changed after a prior link resolve. Configured CORS origins allow credentials;
+The response includes `status`, `started_at`, `expires_at`, `subject_code`,
+`submission_token` and `completion_token`. It does not repeat the survey
+document: render the one resolution returned. The access token pins that
+version, so the session is for it even if publishing changed after the resolve.
+The recognition cookie is Secure, HttpOnly and SameSite=Lax, scoped to
+`/respondent`; its database form is a SHA-256 hash. Recognition associates a
+project subject, not an old attempt. Configured CORS origins allow credentials;
 cross-origin clients must opt into sending cookies to retain browser recognition.
 
 Every start generates new independent material. No participant resume endpoint,

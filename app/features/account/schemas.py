@@ -1,7 +1,9 @@
-"""Contracts owned by the account feature."""
+"""Contracts owned by the account feature: Pydantic requests, msgspec responses
+(``app/models/schema/responses.py``)."""
 
 from typing import Annotated
 
+import msgspec
 from pydantic import BaseModel, ConfigDict
 
 from app.models.schema.enums import ProjectInvitationStatus, ProjectMemberStatus
@@ -27,7 +29,7 @@ type Username = Annotated[str, str_cons(128, r"^[A-Za-z0-9_+\-.!#$'^`~@]+$")]
 type PictureUrl = Annotated[str, str_cons(2048, r"^https://\S+$")]
 
 
-class ProfileRead(BaseModel):
+class ProfileResponse(msgspec.Struct):
     """``email_verified`` is FlowForm's record; ``POST /account/check-verification`` refreshes it from Auth0."""
 
     id: UserId
@@ -56,13 +58,13 @@ class ChangeUsernameRequest(BaseModel):
     username: Username
 
 
-class PasswordChangeTicket(BaseModel):
+class PasswordChangeTicketResponse(msgspec.Struct):
     """A single-use link to Auth0's hosted password-change page."""
 
     ticket_url: str
 
 
-class EmailVerificationRead(BaseModel):
+class EmailVerificationResponse(msgspec.Struct):
     email_verified: bool
 
 
@@ -75,11 +77,11 @@ class ProvisionUserRequest(BaseModel):
     display_name: DisplayName | None = None
 
 
-class ProvisionedUser(BaseModel):
+class ProvisionedUserResponse(msgspec.Struct):
     user_id: UserId
 
 
-class MyInvitationRead(BaseModel):
+class MyInvitationResponse(msgspec.Struct):
     """A pending invitation addressed to the acting user's email.
     ``invited_by_*`` is null once the inviting user is deleted."""
 
@@ -94,7 +96,7 @@ class MyInvitationRead(BaseModel):
     created_at: Timestamp
 
 
-class InvitationPreview(BaseModel):
+class InvitationPreviewResponse(msgspec.Struct):
     """What the holder of an emailed token may see before signing in."""
 
     email: Email
@@ -104,7 +106,7 @@ class InvitationPreview(BaseModel):
     expires_at: Timestamp | None
 
 
-class MembershipRead(BaseModel):
+class MembershipResponse(msgspec.Struct):
     """The membership an accepted invitation created."""
 
     id: MembershipId

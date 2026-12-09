@@ -29,7 +29,7 @@ from app.features.account.errors import (
     InvitationNotFoundError,
     InvitationNotPendingError,
 )
-from app.features.account.schemas import InvitationPreview, MembershipRead, MyInvitationRead
+from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse, MyInvitationResponse
 from app.integrations.auth0.management import Auth0Management
 from app.models.schema.types import Email, InvitationId, UserId
 from app.repositories import users
@@ -54,7 +54,7 @@ async def not_acted_on(session: AsyncSession, email: Email, invitation_id: Invit
     return InvitationNotPendingError()
 
 
-async def join(session: AsyncSession, user_id: UserId, email: Email, invitation_id: InvitationId) -> MembershipRead:
+async def join(session: AsyncSession, user_id: UserId, email: Email, invitation_id: InvitationId) -> MembershipResponse:
     invitation = await repository.accept_pending(session, user_id, email, invitation_id)
     if invitation is None:
         raise await not_acted_on(session, email, invitation_id)
@@ -64,7 +64,7 @@ async def join(session: AsyncSession, user_id: UserId, email: Email, invitation_
     return membership
 
 
-async def preview_invitation(session: AsyncSession, token: str) -> InvitationPreview:
+async def preview_invitation(session: AsyncSession, token: str) -> InvitationPreviewResponse:
     """Any invitation, whatever its status, to anyone holding its token."""
     invitation = await repository.get_preview(session, token_hash(token))
     if invitation is None:
@@ -89,12 +89,12 @@ class AccountInvitationService(FeatureService):
             await users.set_email_verified(session, user_id, account.email)
         return account.email
 
-    async def list_invitations(self, session: AsyncSession, user_id: UserId) -> list[MyInvitationRead]:
+    async def list_invitations(self, session: AsyncSession, user_id: UserId) -> list[MyInvitationResponse]:
         async with session.begin():
             email = await self.verified_email(session, user_id)
             return await repository.list_pending(session, email)
 
-    async def accept_invitation(self, session: AsyncSession, user_id: UserId, invitation_id: InvitationId) -> MembershipRead:
+    async def accept_invitation(self, session: AsyncSession, user_id: UserId, invitation_id: InvitationId) -> MembershipResponse:
         async with session.begin():
             email = await self.verified_email(session, user_id)
             return await join(session, user_id, email, invitation_id)
@@ -105,7 +105,7 @@ class AccountInvitationService(FeatureService):
             if not await repository.decline_pending(session, email, invitation_id):
                 raise await not_acted_on(session, email, invitation_id)
 
-    async def accept_invitation_by_token(self, session: AsyncSession, user_id: UserId, token: str) -> MembershipRead:
+    async def accept_invitation_by_token(self, session: AsyncSession, user_id: UserId, token: str) -> MembershipResponse:
         async with session.begin():
             invitation_id = await repository.find_by_token(session, token_hash(token))
             if invitation_id is None:

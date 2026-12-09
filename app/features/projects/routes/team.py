@@ -3,12 +3,12 @@ manage-members permission."""
 
 from litestar import Request, Router, delete, get, patch, post
 from litestar.datastructures import State
-from litestar.di import NamedDependency
 from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
+from app.api.services import Service
 from app.database.sessions import DbSession
-from app.features.projects.schemas import InvitationRead, MemberRead, SendInvitationRequest, UpdateMemberRequest
+from app.features.projects.schemas import InvitationResponse, MemberResponse, SendInvitationRequest, UpdateMemberRequest
 from app.features.projects.services import members
 from app.features.projects.services.invitations import InvitationService
 from app.models.schema.types import PathInvitationId, PathMembershipId, PathProjectId, UserId
@@ -20,7 +20,7 @@ ROUTE = "/projects/{project_id:int}"
 
 
 @get(ROUTE + "/members", opt=MANAGE_MEMBERS)
-async def list_members(project_id: PathProjectId, core_session: DbSession) -> list[MemberRead]:
+async def list_members(project_id: PathProjectId, core_session: DbSession) -> list[MemberResponse]:
     return await members.list_members(core_session, project_id)
 
 
@@ -31,7 +31,7 @@ async def update_member(
     data: JSONBody[UpdateMemberRequest],
     request: Request[UserId, dict, State],
     core_session: DbSession,
-) -> MemberRead:
+) -> MemberResponse:
     return await members.update_member(core_session, request.user, project_id, membership_id, data)
 
 
@@ -55,8 +55,8 @@ member_router = Router(
 
 @get(ROUTE + "/invitations", opt=MANAGE_MEMBERS)
 async def list_invitations(
-    project_id: PathProjectId, core_session: DbSession, invitation_service: NamedDependency[InvitationService]
-) -> list[InvitationRead]:
+    project_id: PathProjectId, core_session: DbSession, invitation_service: Service[InvitationService]
+) -> list[InvitationResponse]:
     """The project's pending invitations, oldest first."""
     return await invitation_service.list_invitations(core_session, project_id)
 
@@ -67,8 +67,8 @@ async def send_invitation(
     data: JSONBody[SendInvitationRequest],
     request: Request[UserId, dict, State],
     core_session: DbSession,
-    invitation_service: NamedDependency[InvitationService],
-) -> InvitationRead:
+    invitation_service: Service[InvitationService],
+) -> InvitationResponse:
     return await invitation_service.send_invitation(core_session, request.user, project_id, data)
 
 
@@ -77,7 +77,7 @@ async def revoke_invitation(
     project_id: PathProjectId,
     invitation_id: PathInvitationId,
     core_session: DbSession,
-    invitation_service: NamedDependency[InvitationService],
+    invitation_service: Service[InvitationService],
 ) -> None:
     await invitation_service.revoke_invitation(core_session, project_id, invitation_id)
 

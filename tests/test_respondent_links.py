@@ -17,16 +17,22 @@ from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyIntro, SurveyInvitations, welcome_page
 from app.features.respondent import errors
 from app.features.respondent.repositories import resolution as repository
-from app.features.respondent.schemas import LinkRead, PublishedVersionRead, ResolvedLink, SurveyAccessRead, SurveyRead
+from app.features.respondent.schemas import (
+    PublishedVersion,
+    ResolvedSurveyResponse,
+    RespondentSurvey,
+    SurveyAccessToken,
+)
 from app.features.respondent.services import resolution as service
 from app.features.respondent.services.identity import COOKIE_NAME
-from app.models.schema.survey_document import SurveyContent
+from app.models.schema.responses import from_row, stored_document
 from app.models.schema.types import SubjectId, UserId
 
 USER = UserId(UUID(int=11))
 OTHER = UserId(UUID(int=12))
 SUBJECT = SubjectId(UUID(int=21))
 NOW = datetime.now(UTC)
+STORED_DOCUMENT = '{"title": "Study", "sections": []}'
 PATH = "/respondent/links/resolve"
 HEADERS = {"Authorization": f"Bearer {USER}"}
 TOKEN = "a.b.c"
@@ -61,16 +67,16 @@ def data():
         created_at=NOW,
         updated_at=NOW,
     )
-    version = SimpleNamespace(id=4, status="published", deleted_at=None, content=SurveyContent(title="Study", sections=[]))
-    return SimpleNamespace(SurveyLink=link, Survey=survey, SurveyVersion=version, assigned_user_id=None)
+    version = SimpleNamespace(id=4, status="published", deleted_at=None)
+    # The published document as Postgres returns jsonb text: read without the parsed column.
+    return SimpleNamespace(SurveyLink=link, Survey=survey, SurveyVersion=version, content_json=STORED_DOCUMENT, assigned_user_id=None)
 
 
 def resolved(data):
-    return ResolvedLink(
-        link=LinkRead.model_validate(data.SurveyLink),
-        survey=SurveyRead.model_validate(data.Survey),
-        published_version=PublishedVersionRead.model_validate(data.SurveyVersion),
-        access=SurveyAccessRead(token="issued-access", expires_at=int(NOW.timestamp()) + 300),
+    return ResolvedSurveyResponse(
+        survey=from_row(RespondentSurvey, data.Survey),
+        published_version=PublishedVersion(version_id=data.SurveyVersion.id, content=stored_document(data.content_json)),
+        access=SurveyAccessToken(token="issued-access", expires_at=NOW + timedelta(seconds=300)),
     )
 
 
@@ -94,7 +100,8 @@ def test_resolution_accepts_anonymous_and_authenticated_people(feature_client, h
     payload = response.json()
     assert payload["survey"]["title"] == "Study"
     assert payload["published_version"] == {"version_id": 4, "content": {"title": "Study", "sections": []}}
-    assert "token" not in payload["link"] and "assigned_subject_email" not in payload["link"]
+    assert payload.keys() == {"survey", "published_version", "access"}
+    assert payload["survey"] == {"id": 2, "title": "Study"}
     assert response.headers["cache-control"] == "no-store"
     assert "set-cookie" not in response.headers
 
@@ -184,6 +191,7 @@ def stored(monkeypatch, data):
             SurveyLink=state["row"].SurveyLink,
             Survey=state["row"].Survey,
             SurveyVersion=state["row"].SurveyVersion,
+            content_json=state["row"].content_json,
             assigned=state.get("assigned", state["subject"]),
             target=state["subject"],
             account_subject=state["previous"],
@@ -263,14 +271,14 @@ def test_allowed_links_return_the_published_document_and_access(stored, data, tr
         ("SurveyLink", "expires_at", NOW - timedelta(seconds=1), errors.LinkExpiredError),
         ("SurveyVersion", "status", "draft", errors.SurveyNotPublishedError),
         ("SurveyVersion", "status", "archived", errors.SurveyNotPublishedError),
-        ("SurveyVersion", "content", None, errors.SurveyNotPublishedError),
+        ("", "content_json", None, errors.SurveyNotPublishedError),
         ("SurveyVersion", "deleted_at", NOW, errors.SurveyNotPublishedError),
         ("Survey", "visibility", "private", errors.PrivateSurveyGeneralLinkError),
         ("Survey", "default_response_store_id", None, errors.SurveyNoResponseStoreError),
     ],
 )
 def test_resolution_refuses_invalid_access_state(stored, data, transaction, target, field, value, error):
-    setattr(getattr(data, target), field, value)
+    setattr(getattr(data, target) if target else data, field, value)
     with pytest.raises(error):
         resolve(stored, transaction)
     assert stored["writes"] == []
@@ -319,7 +327,7 @@ def assigned(stored, data):
 
 def test_resolution_binds_account_and_only_stores_a_recognition_hash(assigned, transaction):
     link, token = resolve(assigned, transaction, USER)
-    assert link.link.id == assigned["row"].SurveyLink.id and transaction.outcome == "committed"
+    assert link.survey.id == assigned["row"].Survey.id and transaction.outcome == "committed"
     assert assigned["writes"][0] == ("attach", USER, SUBJECT)
     issued = assigned["writes"][1]
     assert issued[:3] == ("issue", SUBJECT, sha256(token.encode()).hexdigest())

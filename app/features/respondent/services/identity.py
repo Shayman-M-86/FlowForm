@@ -26,8 +26,9 @@ from app.features.respondent.errors import (
     SurveyNotPublishedError,
 )
 from app.features.respondent.repositories import resolution as repository
-from app.features.respondent.schemas import Identity, Recognition
+from app.features.respondent.schemas import Identity, PublishedVersion, Recognition
 from app.models.orm import ProjectSubject, Survey, SurveyLink, SurveyVersion
+from app.models.schema.responses import stored_document
 from app.models.schema.types import ProjectId, SubjectId, Timestamp, UserId
 
 COOKIE_NAME = "flowform_subject_recognition"
@@ -131,20 +132,21 @@ def validate_link(link: SurveyLink) -> None:
         raise LinkAssignmentRequiredError
 
 
-def validate_entry(survey: Survey, version: SurveyVersion | None, link: SurveyLink | None) -> SurveyVersion:
-    """The published version, when this entry may use it. Who may use an
-    authenticated link is the caller's to check (see bind_account)."""
+def validate_entry(survey: Survey, version: SurveyVersion | None, content_json: str | None, link: SurveyLink | None) -> PublishedVersion:
+    """The published version, as sent, when this entry may use it: its
+    document is the stored JSON text (``content_json``), passed on unparsed.
+    Who may use an authenticated link is the caller's to check (see bind_account)."""
     if link is not None:
         validate_link(link)
         if link.link_type == "general" and survey.visibility == "private":
             raise PrivateSurveyGeneralLinkError
     elif survey.visibility != "public":
         raise LinkNotFoundError
-    if version is None or version.status != "published" or version.deleted_at is not None or version.content is None:
+    if version is None or version.status != "published" or version.deleted_at is not None or content_json is None:
         raise SurveyNotPublishedError
     if survey.default_response_store_id is None:
         raise SurveyNoResponseStoreError
-    return version
+    return PublishedVersion(version_id=version.id, content=stored_document(content_json))
 
 
 def browser_subject(user_id: UserId | None, recognized: Recognition | None) -> ProjectSubject | None:

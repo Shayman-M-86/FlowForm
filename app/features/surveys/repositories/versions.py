@@ -6,10 +6,11 @@ never read."""
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import Row, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from app.models.orm import Survey, SurveyVersion
+from app.models.orm import Survey, SurveyVersion, document_json
 from app.models.schema.enums import SurveyVersionStatus
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SurveyId, SurveyVersionId, UserId
@@ -31,6 +32,17 @@ async def list_versions(session: AsyncSession, survey_id: SurveyId) -> Sequence[
 
 async def get_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> SurveyVersion | None:
     return await session.scalar(select(SurveyVersion).where(*live(survey_id, version_number)))
+
+
+async def get_version_detail(session: AsyncSession, survey_id: SurveyId, version_number: int) -> Row | None:
+    """The version with its document as stored JSON text (``content_json``), to
+    send on unparsed; the parsed ``content`` is not loaded, and touching it raises."""
+    statement = (
+        select(SurveyVersion, document_json(SurveyVersion.content).label("content_json"))
+        .options(defer(SurveyVersion.content, raiseload=True))
+        .where(*live(survey_id, version_number))
+    )
+    return (await session.execute(statement)).one_or_none()
 
 
 async def lock_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> SurveyVersion | None:

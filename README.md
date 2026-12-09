@@ -234,7 +234,7 @@ Each feature exports its own `Router` instance, including its URL prefix and tag
     "/{survey_id:int}",
     opt={"permission": PERMISSIONS.survey.view},
 )
-async def get_survey(project_id: DatabaseId, survey_id: DatabaseId) -> SurveyRead: ...
+async def get_survey(project_id: DatabaseId, survey_id: DatabaseId) -> SurveyResponse: ...
 ```
 
 For each request the guard reads the subject from `request.user`, the IDs from the path, the permission token from the `FlowForm-Permission-Token` header, and the permission from `opt`. The permission's name says what it applies to: a `project:` permission requires `{project_id:int}` in the path, and a `survey:` permission requires `{project_id:int}` and `{survey_id:int}`. A guarded route that does not declare `permission` fails with HTTP 500 rather than becoming public. `"fresh": True` forces a database lookup for sensitive operations. The authenticated subject string is available as `request.user`, verified access claims as the `request.auth` dictionary, and the `Grant` as `request.state.permission`.

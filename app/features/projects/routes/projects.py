@@ -12,9 +12,9 @@ from app.database.sessions import DbSession
 from app.features.projects.schemas import (
     CreateProjectRequest,
     CreateRoleRequest,
-    ProjectPermissions,
-    ProjectRead,
-    RoleRead,
+    ProjectPermissionsResponse,
+    ProjectResponse,
+    RoleResponse,
     UpdateProjectRequest,
     UpdateRoleRequest,
 )
@@ -32,7 +32,7 @@ async def create_project(
     data: JSONBody[CreateProjectRequest],
     request: Request[UserId, dict, State],
     core_session: DbSession,
-) -> ProjectRead:
+) -> ProjectResponse:
     return await projects.create_project(core_session, request.user, data)
 
 
@@ -40,7 +40,7 @@ async def create_project(
 async def list_projects(
     request: Request[UserId, dict, State],
     core_session: DbSession,
-) -> list[ProjectRead]:
+) -> list[ProjectResponse]:
     return await projects.list_projects(core_session, request.user)
 
 
@@ -49,7 +49,7 @@ async def get_project(
     project_id: PathProjectId,
     request: Request[UserId, dict, State],
     core_session: DbSession,
-) -> ProjectRead:
+) -> ProjectResponse:
     return await projects.get_project(core_session, request.user, project_id)
 
 
@@ -58,7 +58,7 @@ async def get_my_permissions(
     project_id: PathProjectId,
     request: Request[UserId, dict, State],
     core_session: DbSession,
-) -> ProjectPermissions:
+) -> ProjectPermissionsResponse:
     return await projects.get_my_permissions(core_session, request.user, project_id)
 
 
@@ -71,7 +71,7 @@ async def update_project(
     project_id: PathProjectId,
     data: JSONBody[UpdateProjectRequest],
     core_session: DbSession,
-) -> ProjectRead:
+) -> ProjectResponse:
     return await projects.update_project(core_session, project_id, data)
 
 
@@ -96,12 +96,12 @@ router = Router(
 
 
 @get(ROUTE + "/{project_id:int}/roles", opt=MANAGE_ROLES)
-async def list_roles(project_id: PathProjectId, core_session: DbSession) -> list[RoleRead]:
+async def list_roles(project_id: PathProjectId, core_session: DbSession) -> list[RoleResponse]:
     return await roles.list_project_roles(core_session, project_id)
 
 
 @post(ROUTE + "/{project_id:int}/roles", opt=MANAGE_ROLES)
-async def create_role(project_id: PathProjectId, data: JSONBody[CreateRoleRequest], core_session: DbSession) -> RoleRead:
+async def create_role(project_id: PathProjectId, data: JSONBody[CreateRoleRequest], core_session: DbSession) -> RoleResponse:
     return await roles.create_project_role(core_session, project_id, data)
 
 
@@ -111,7 +111,7 @@ async def update_role(
     role_id: PathProjectRoleId,
     data: JSONBody[UpdateRoleRequest],
     core_session: DbSession,
-) -> RoleRead:
+) -> RoleResponse:
     return await roles.update_project_role(core_session, project_id, role_id, data)
 
 

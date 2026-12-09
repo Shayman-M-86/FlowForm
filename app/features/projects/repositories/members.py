@@ -9,13 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import NotFoundError
 from app.database.integrity import violated_foreign_key
 from app.features.projects.errors import MemberNotFoundError, ProjectRoleNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
-from app.features.projects.schemas import MemberRead, SurveyMemberRead, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, SurveyMemberResponse, UpdateMemberRequest
 from app.models.orm import ProjectMembership, ProjectRole, Survey, SurveyMembershipRole, User
+from app.models.schema.responses import from_row
 from app.models.schema.types import MembershipId, ProjectId, SurveyId, SurveyRoleId
 
 
 def members(project_id: ProjectId) -> Select:
-    """The project's memberships with the columns of ``MemberRead``."""
+    """The project's memberships with the columns of ``MemberResponse``."""
     return (
         select(
             ProjectMembership.id,
@@ -37,18 +38,18 @@ def members(project_id: ProjectId) -> Select:
     )
 
 
-async def list_members(session: AsyncSession, project_id: ProjectId) -> list[MemberRead]:
+async def list_members(session: AsyncSession, project_id: ProjectId) -> list[MemberResponse]:
     rows = await session.execute(members(project_id).order_by(ProjectMembership.created_at, ProjectMembership.id))
-    return [MemberRead.model_validate(row._mapping) for row in rows]
+    return [from_row(MemberResponse, row) for row in rows]
 
 
 ROLE_KEY = "fk_project_memberships_role_same_project"
 
 
-async def get_member(session: AsyncSession, project_id: ProjectId, membership_id: MembershipId) -> MemberRead | None:
+async def get_member(session: AsyncSession, project_id: ProjectId, membership_id: MembershipId) -> MemberResponse | None:
     """The membership, or None when the project has no such membership."""
     row = (await session.execute(members(project_id).where(ProjectMembership.id == membership_id))).one_or_none()
-    return None if row is None else MemberRead.model_validate(row._mapping)
+    return None if row is None else from_row(MemberResponse, row)
 
 
 async def update_member(session: AsyncSession, project_id: ProjectId, membership_id: MembershipId, data: UpdateMemberRequest) -> None:
@@ -80,7 +81,7 @@ async def delete_member(session: AsyncSession, project_id: ProjectId, membership
 
 
 def assignments(project_id: ProjectId, survey_id: SurveyId) -> Select:
-    """The survey's role assignments with the columns of ``SurveyMemberRead``."""
+    """The survey's role assignments with the columns of ``SurveyMemberResponse``."""
     return (
         select(
             SurveyMembershipRole.membership_id,
@@ -96,14 +97,14 @@ def assignments(project_id: ProjectId, survey_id: SurveyId) -> Select:
     )
 
 
-async def list_assignments(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[SurveyMemberRead]:
+async def list_assignments(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[SurveyMemberResponse]:
     rows = await session.execute(assignments(project_id, survey_id).order_by(SurveyMembershipRole.created_at, SurveyMembershipRole.membership_id))
-    return [SurveyMemberRead.model_validate(row._mapping) for row in rows]
+    return [from_row(SurveyMemberResponse, row) for row in rows]
 
 
-async def get_assignment(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, membership_id: MembershipId) -> SurveyMemberRead:
+async def get_assignment(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, membership_id: MembershipId) -> SurveyMemberResponse:
     row = (await session.execute(assignments(project_id, survey_id).where(SurveyMembershipRole.membership_id == membership_id))).one()
-    return SurveyMemberRead.model_validate(row._mapping)
+    return from_row(SurveyMemberResponse, row)
 
 
 async def survey_exists(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> bool:

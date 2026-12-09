@@ -9,11 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import NotFoundError
 from app.database.integrity import violated_foreign_key
 from app.features.projects.errors import ProjectNotFoundError, ProjectRoleNotFoundError
-from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
+from app.models.schema.responses import from_row
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
-# The columns of ``InvitationRead`` an invitation row holds; the inviter's name
+# The columns of ``InvitationResponse`` an invitation row holds; the inviter's name
 # comes from ``users``.
 INVITATION_COLUMNS = (
     ProjectInvitation.id,
@@ -32,7 +33,7 @@ MISSING_REFERENCE: dict[str, type[NotFoundError]] = {
 }
 
 
-async def list_pending(session: AsyncSession, project_id: ProjectId) -> list[InvitationRead]:
+async def list_pending(session: AsyncSession, project_id: ProjectId) -> list[InvitationResponse]:
     statement = (
         select(*INVITATION_COLUMNS, User.display_name.label("invited_by_name"))
         .outerjoin(User, User.id == ProjectInvitation.invited_by_user_id)
@@ -40,7 +41,7 @@ async def list_pending(session: AsyncSession, project_id: ProjectId) -> list[Inv
         .order_by(ProjectInvitation.created_at, ProjectInvitation.id)
     )
     rows = (await session.execute(statement)).mappings()
-    return [InvitationRead.model_validate(row) for row in rows]
+    return [from_row(InvitationResponse, row) for row in rows]
 
 
 async def get_send_facts(session: AsyncSession, project_id: ProjectId, data: SendInvitationRequest) -> Row | None:
@@ -68,7 +69,7 @@ async def insert_invitation(
     project_id: ProjectId,
     data: SendInvitationRequest,
     token_hash: str,
-) -> InvitationRead | None:
+) -> InvitationResponse | None:
     """The inserted invitation, or None when the
     address already has a pending invitation to the project (the pending-email
     index, so concurrent sends cannot both insert). A project or role deleted
@@ -100,7 +101,7 @@ async def insert_invitation(
         if missing is None:
             raise
         raise missing from error
-    return None if row is None else InvitationRead.model_validate(row)
+    return None if row is None else from_row(InvitationResponse, row)
 
 
 async def revoke_pending(session: AsyncSession, project_id: ProjectId, invitation_id: InvitationId) -> bool | None:

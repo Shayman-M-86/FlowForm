@@ -4,8 +4,8 @@ page_size: PageSize = DEFAULT_PAGE_SIZE``."""
 
 from typing import Annotated
 
+import msgspec
 from litestar.params import Parameter
-from pydantic import BaseModel
 
 from app.models.schema.limits import SHORT_TEXT
 
@@ -17,10 +17,12 @@ PageSize = Annotated[int, Parameter(ge=1, le=MAX_PAGE_SIZE)]
 Search = Annotated[str | None, Parameter(min_length=1, max_length=SHORT_TEXT)]
 
 
-class Page[T](BaseModel):
-    """One page of a listing, and the number of items in all its pages."""
+class PageResponse(msgspec.Struct):
+    """One page of a listing, and the number of items in all its pages.
 
-    items: list[T]
+    Each listing subclasses it with its ``items`` (``SubjectPageResponse``), so
+    OpenAPI names every page type plainly and keeps its item type."""
+
     total: int
     page: int
     page_size: int

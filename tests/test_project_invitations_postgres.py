@@ -24,7 +24,7 @@ from app.features.projects.errors import (
     ProjectNotFoundError,
     ProjectRoleNotFoundError,
 )
-from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.features.projects.services.invitations import InvitationService
 from app.models.orm import CoreBase
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
@@ -133,7 +133,9 @@ def test_a_refused_send_inserts_nothing(project_id, fields, error):
 def test_an_address_has_one_pending_invitation_even_under_concurrent_sends():
     async def test(email, send, revoke, list_pending):
         results = await asyncio.gather(*(send(email=address) for address in ("race@x.io", "Race@x.io", "RACE@x.io")), return_exceptions=True)
-        assert sorted(type(result).__name__ for result in results) == sorted([InvitationAlreadyPendingError.__name__] * 2 + [InvitationRead.__name__])
+        assert sorted(type(result).__name__ for result in results) == sorted(
+            [InvitationAlreadyPendingError.__name__] * 2 + [InvitationResponse.__name__]
+        )
         assert len(await list_pending()) == 1
 
     run(test)
@@ -145,7 +147,7 @@ def test_an_invitation_that_cannot_be_emailed_is_not_kept():
         with pytest.raises(EmailSendError):
             await send(email="new@x.io")
         email.fail = False
-        assert isinstance(await send(email="new@x.io"), InvitationRead)
+        assert isinstance(await send(email="new@x.io"), InvitationResponse)
 
     run(test)
 

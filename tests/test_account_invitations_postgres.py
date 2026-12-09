@@ -21,7 +21,7 @@ from app.features.account.errors import (
     InvitationNotFoundError,
     InvitationNotPendingError,
 )
-from app.features.account.schemas import MembershipRead
+from app.features.account.schemas import MembershipResponse
 from app.features.account.services import invitations as service
 from app.features.account.services.invitations import AccountInvitationService
 from app.features.projects.schemas import SendInvitationRequest
@@ -204,7 +204,7 @@ def test_concurrent_accepts_make_one_membership():
     async def test(db):
         invitation_id, _ = await db.invite("ann@x.io")
         results = await asyncio.gather(*(db.call(db.invitations.accept_invitation, ANN, invitation_id) for _ in range(3)), return_exceptions=True)
-        assert sorted(type(result).__name__ for result in results) == sorted([InvitationNotPendingError.__name__] * 2 + [MembershipRead.__name__])
+        assert sorted(type(result).__name__ for result in results) == sorted([InvitationNotPendingError.__name__] * 2 + [MembershipResponse.__name__])
         assert await db.sql("select count(*) from project_memberships where user_id = :ann", ann=ANN) == 1
 
     run(test)

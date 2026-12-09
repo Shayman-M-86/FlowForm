@@ -6,10 +6,11 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.features.projects.errors import MemberNotFoundError, MemberSelfActionError, OwnerProtectedError, ProjectRoleNotFoundError
-from app.features.projects.schemas import MemberRead, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, UpdateMemberRequest
 from app.features.projects.services import members as service
 from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, UserId
 
@@ -18,8 +19,8 @@ OTHER = UserId(UUID(int=202))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
 
 
-def member(user_id=OTHER, is_owner=False) -> MemberRead:
-    return MemberRead(
+def member(user_id=OTHER, is_owner=False) -> MemberResponse:
+    return MemberResponse(
         id=MembershipId(9),
         user_id=user_id,
         email="other@example.com",
@@ -75,7 +76,7 @@ OPERATIONS = [
 
 
 def test_member_routes_reach_the_service_with_the_acting_user(client, member_service):
-    assert request(client, "GET").json() == [MEMBER.model_dump(mode="json")]
+    assert request(client, "GET").json() == [msgspec.to_builtins(MEMBER)]
     assert request(client, "PATCH", "/projects/1/members/9", {"role_id": None}).status_code == 200
     assert request(client, "DELETE", "/projects/1/members/9").status_code == 204
     assert member_service == [
@@ -183,7 +184,7 @@ def remove(transaction, actor=ACTOR):
 
 def test_a_member_is_updated_and_read_back(member_repository, transaction):
     updated = update(transaction, UpdateMemberRequest(role_id=ProjectRoleId(7), status="suspended"))
-    assert updated == member().model_copy(update={"joined_at": updated.joined_at})
+    assert updated == msgspec.structs.replace(member(), **{"joined_at": updated.joined_at})
     assert member_repository["calls"] == ["get member", "get role", "update", "get member"]
     assert transaction.outcome == "committed"
 

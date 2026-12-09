@@ -6,15 +6,16 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.features.account.errors import AccountNotFoundError, AccountOwnsProjectsError
 from app.features.account.schemas import (
     ChangeEmailRequest,
     ChangeUsernameRequest,
-    EmailVerificationRead,
-    PasswordChangeTicket,
-    ProfileRead,
+    EmailVerificationResponse,
+    PasswordChangeTicketResponse,
+    ProfileResponse,
     UpdateProfileRequest,
 )
 from app.features.account.services import account as account_module
@@ -30,7 +31,7 @@ from app.models.schema.types import UserId
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
-PROFILE = ProfileRead(id=ACTOR, email="ann@x.io", display_name="Ann", email_verified=True)
+PROFILE = ProfileResponse(id=ACTOR, email="ann@x.io", display_name="Ann", email_verified=True)
 
 # (method, path, body, service method, response status)
 OPERATIONS = [
@@ -47,8 +48,8 @@ OPERATIONS = [
 RESULTS: dict[str, Any] = {
     "get_profile": PROFILE,
     "update_profile": PROFILE,
-    "change_password": PasswordChangeTicket(ticket_url="https://tenant/ticket"),
-    "check_verification": EmailVerificationRead(email_verified=False),
+    "change_password": PasswordChangeTicketResponse(ticket_url="https://tenant/ticket"),
+    "check_verification": EmailVerificationResponse(email_verified=False),
 }
 
 
@@ -71,7 +72,7 @@ def test_each_route_reaches_its_service_method_as_the_acting_user(feature_client
     assert response.status_code == status
     assert calls[0][:2] == (name, ACTOR)
     if name in RESULTS:
-        assert response.json() == RESULTS[name].model_dump(mode="json")
+        assert response.json() == msgspec.to_builtins(RESULTS[name])
 
 
 @pytest.mark.parametrize("method,path,body,name,status", OPERATIONS)

@@ -20,14 +20,21 @@ from app.core.app import create_app
 from app.features.respondent.repositories import resolution as public_repository
 from app.features.submissions import repository as result_repository
 from app.features.submissions.errors import ResponseNotFoundError
-from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.schemas import ExportResultsRequest, ResultsExport, SubmissionResponse, SubmissionSessionSummary
 from app.features.submissions.service import ResultService
 from app.features.submissions.services.export import answer_rows, format_export
 from app.features.surveys.errors import SurveyGenerationFailedError, SurveyGenerationUnavailableError
 from app.features.surveys.services.ai_import import AIImportService
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_document.validation.submissions import MAX_REVISION, SubmissionSnapshot
-from app.models.schema.types import ProjectId, ProtocolVersion, ResponseLocator, SubmissionSessionId, SurveyId
+from app.models.schema.types import (
+    ProjectId,
+    ProtocolVersion,
+    ResponseLocator,
+    SubjectId,
+    SubmissionSessionId,
+    SurveyId,
+)
 from app.repositories import responses
 from tests.settings_values import make_settings
 
@@ -59,12 +66,27 @@ CONTENT = {
 }
 
 
-def session_read():
-    return SessionRead(
-        id=UUID(int=7),
-        survey_version_id=2,
-        project_subject_id=UUID(int=8),
+def session_record():
+    """A stored submission session, as export reads it."""
+    return SimpleNamespace(
+        id=SubmissionSessionId(UUID(int=7)),
+        project_subject_id=SubjectId(UUID(int=8)),
+        link_id=None,
         session_status="in_progress",
+        started_at=datetime.now(UTC),
+        completed_at=None,
+        completion_revision=None,
+        expires_at=datetime.now(UTC),
+    )
+
+
+def session_read():
+    return SubmissionSessionSummary(
+        id=SubmissionSessionId(UUID(int=7)),
+        version_number=2,
+        subject_id=SubjectId(UUID(int=8)),
+        link_id=None,
+        status="in_progress",
         started_at=datetime.now(UTC),
         completed_at=None,
         completion_revision=None,
@@ -178,7 +200,7 @@ def test_export_plaintext_is_explicit_and_csv_is_safe():
     session = session_read()
     content = SurveyContent.model_validate(CONTENT)
     snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "=1+1"}]})
-    response = ResponseRead(session=session, revision="1", snapshot=snapshot)
+    response = SubmissionResponse(session=session, revision="1", snapshot=snapshot)
     assert answer_rows(session, content, None)[0]["answer_value"] is None
     rows = answer_rows(session, content, response)
     assert json.loads(format_export(rows, "json", 5).body)[0]["answer_value"] == "=1+1"
@@ -187,11 +209,11 @@ def test_export_plaintext_is_explicit_and_csv_is_safe():
 
 
 def test_export_does_not_decrypt_by_default(monkeypatch):
-    record = session_read()
+    record = session_record()
     monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
     monkeypatch.setattr(
         "app.features.submissions.repository.get_material",
-        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(content=SurveyContent.model_validate(CONTENT)))),
+        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(version_number=2, content=SurveyContent.model_validate(CONTENT)))),
     )
     recovery: Any = SimpleNamespace(decrypt=AsyncMock(), locator=AsyncMock())
     exported = asyncio.run(ResultService(recovery).export(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json")))
@@ -276,15 +298,15 @@ def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
 
 
 def test_export_explicitly_includes_decrypted_answers(monkeypatch):
-    record = session_read()
+    record = session_record()
     monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[[record], []]))
     monkeypatch.setattr(
         "app.features.submissions.repository.get_material",
-        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(content=SurveyContent.model_validate(CONTENT)))),
+        AsyncMock(return_value=SimpleNamespace(SurveyVersion=SimpleNamespace(version_number=2, content=SurveyContent.model_validate(CONTENT)))),
     )
     snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]})
     service = ResultService(AsyncMock())
-    get = AsyncMock(return_value=ResponseRead(session=record, revision="1", snapshot=snapshot))
+    get = AsyncMock(return_value=SubmissionResponse(session=session_read(), revision="1", snapshot=snapshot))
     monkeypatch.setattr(service, "get", get)
     exported = asyncio.run(
         service.export(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json", include_decrypted_answer_values=True))

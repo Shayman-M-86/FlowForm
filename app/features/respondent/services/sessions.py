@@ -57,18 +57,18 @@ def definitions_of(content: SurveyContent) -> tuple[AnswerDefinition, ...]:
         raise UnsupportedDefinitionError from error
 
 
-def check_context(context: StartContext) -> tuple[SurveyVersion, SurveyContent, ResponseStore, ProjectSubject]:
-    """The version, its content, the store and the subject a session needs.
-    Access was checked when the token was issued; this checks only what may
-    have changed since."""
-    version, store, subject = context.version, context.store, context.subject
-    if version is None or version.content is None or subject is None:
+def check_context(context: StartContext) -> tuple[SurveyVersion, str, ResponseStore, ProjectSubject]:
+    """The version, its document's stored JSON text, the store and the subject
+    a session needs. Access was checked when the token was issued; this checks
+    only what may have changed since."""
+    version, content_json, store, subject = context.version, context.content_json, context.store, context.subject
+    if version is None or content_json is None or subject is None:
         raise SurveyUnavailableError
     if store is None:
         raise SurveyNoResponseStoreError
     if store.connection_reference != {"bind_key": "response"}:
         raise SubmissionUnavailable("The response destination is not configured on this deployment")
-    return version, version.content, store, subject
+    return version, content_json, store, subject
 
 
 async def create_first_key(session: AsyncSession, survey_id: SurveyId, keys: SurveyKeys) -> SurveyKeyVersion:
@@ -126,10 +126,11 @@ class SessionService(FeatureService):
             context = await repository.get_start_context(session, access)
             if context is None:
                 raise SurveyUnavailableError
-            version, content, store, subject = check_context(context)
+            version, content_json, store, subject = check_context(context)
             survey = context.survey
 
-            definitions = definitions_of(content)
+            # The answer definitions come from the validated document.
+            definitions = definitions_of(SurveyContent.model_validate_json(content_json))
             key = context.key or await create_first_key(session, survey.id, self.keys)
 
             session_id = SubmissionSessionId(uuid4())
@@ -163,8 +164,6 @@ class SessionService(FeatureService):
         return StartSessionResponse(
             started_at=started_at,
             expires_at=expires_at,
-            survey_version_id=version.id,
-            survey_content=content,
             subject_code=subject.subject_code,
             submission_token=token,
             completion_token=completion_token,

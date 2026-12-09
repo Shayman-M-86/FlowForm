@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.features.account.errors import (
@@ -14,7 +15,7 @@ from app.features.account.errors import (
     InvitationNotFoundError,
     InvitationNotPendingError,
 )
-from app.features.account.schemas import InvitationPreview, MembershipRead
+from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse
 from app.features.account.services.invitations import AccountInvitationService
 from app.models.schema.types import UserId
 
@@ -22,8 +23,8 @@ ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
 TOKEN = "A" * 43
 NOW = datetime.now(UTC)
-MEMBERSHIP = MembershipRead(id=4, project_id=1, role_id=11, status="active", joined_at=NOW)  # type: ignore[arg-type]
-PREVIEW = InvitationPreview(email="ann@x.io", project_name="Study", invited_by_name=None, status="pending", expires_at=None)
+MEMBERSHIP = MembershipResponse(id=4, project_id=1, role_id=11, status="active", joined_at=NOW)  # type: ignore[arg-type]
+PREVIEW = InvitationPreviewResponse(email="ann@x.io", project_name="Study", invited_by_name=None, status="pending", expires_at=None)
 
 USER_OPERATIONS = [
     ("GET", "/account/invitations"),
@@ -65,7 +66,7 @@ def calls(monkeypatch):
 def test_routes_reach_the_service_as_the_acting_user(feature_client, calls):
     assert feature_client.get("/account/invitations", headers=HEADERS).json() == []
     accepted = feature_client.post("/account/invitations/7/accept", headers=HEADERS)
-    assert (accepted.status_code, accepted.json()) == (200, MEMBERSHIP.model_dump(mode="json"))
+    assert (accepted.status_code, accepted.json()) == (200, msgspec.to_builtins(MEMBERSHIP))
     assert feature_client.post("/account/invitations/7/decline", headers=HEADERS).status_code == 204
     assert feature_client.post(f"/account/invitations/resolve/{TOKEN}/accept", headers=HEADERS).status_code == 200
     assert calls == [("list", ACTOR), ("accept", ACTOR, 7), ("decline", ACTOR, 7), ("accept by token", ACTOR, TOKEN)]
@@ -73,7 +74,7 @@ def test_routes_reach_the_service_as_the_acting_user(feature_client, calls):
 
 def test_the_token_preview_is_public(feature_client, calls):
     response = feature_client.get(f"/account/invitations/resolve/{TOKEN}")
-    assert (response.status_code, response.json()) == (200, PREVIEW.model_dump(mode="json"))
+    assert (response.status_code, response.json()) == (200, msgspec.to_builtins(PREVIEW))
     assert calls == [("preview", TOKEN)]
 
 

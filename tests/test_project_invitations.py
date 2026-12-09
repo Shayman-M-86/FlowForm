@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.capabilities.email.errors import EmailSendError
@@ -20,13 +21,13 @@ from app.features.projects.errors import (
     ProjectNotFoundError,
     ProjectRoleNotFoundError,
 )
-from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.features.projects.services.invitations import InvitationService
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
-INVITATION = InvitationRead(
+INVITATION = InvitationResponse(
     id=InvitationId(5),
     email="new@example.com",
     role_id=ProjectRoleId(7),
@@ -78,9 +79,9 @@ OPERATIONS = [
 
 
 def test_invitation_routes_reach_the_service_with_the_acting_user(client, invitation_service):
-    assert request(client, "GET").json() == [INVITATION.model_dump(mode="json")]
+    assert request(client, "GET").json() == [msgspec.to_builtins(INVITATION)]
     sent = request(client, "POST", body={"email": "new@example.com", "role_id": 7})
-    assert (sent.status_code, sent.json()) == (201, INVITATION.model_dump(mode="json"))
+    assert (sent.status_code, sent.json()) == (201, msgspec.to_builtins(INVITATION))
     assert request(client, "DELETE", "/projects/1/invitations/5").status_code == 204
     assert invitation_service == [
         ("list", 1),

@@ -6,9 +6,10 @@ from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.account.schemas import InvitationPreview, MembershipRead, MyInvitationRead, ProvisionUserRequest
+from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse, MyInvitationResponse, ProvisionUserRequest
 from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
 from app.models.schema.enums import ProjectInvitationStatus
+from app.models.schema.responses import from_row
 from app.models.schema.types import DisplayName, Email, InvitationId, UserId
 
 
@@ -69,7 +70,7 @@ async def create_or_get_user(session: AsyncSession, user: ProvisionUserRequest) 
 # ── Invitations ───────────────────────────────────────────────────────────────
 
 
-async def list_pending(session: AsyncSession, email: Email) -> list[MyInvitationRead]:
+async def list_pending(session: AsyncSession, email: Email) -> list[MyInvitationResponse]:
     statement = (
         select(
             ProjectInvitation.id,
@@ -87,14 +88,14 @@ async def list_pending(session: AsyncSession, email: Email) -> list[MyInvitation
         .where(func.lower(ProjectInvitation.invited_email) == email.lower(), ProjectInvitation.status == "pending")
         .order_by(ProjectInvitation.created_at, ProjectInvitation.id)
     )
-    return [MyInvitationRead.model_validate(row) for row in (await session.execute(statement)).mappings()]
+    return [from_row(MyInvitationResponse, row) for row in (await session.execute(statement)).mappings()]
 
 
 async def find_by_token(session: AsyncSession, token_hash: str) -> InvitationId | None:
     return await session.scalar(select(ProjectInvitation.id).where(ProjectInvitation.token_hash == token_hash))
 
 
-async def get_preview(session: AsyncSession, token_hash: str) -> InvitationPreview | None:
+async def get_preview(session: AsyncSession, token_hash: str) -> InvitationPreviewResponse | None:
     statement = (
         select(
             ProjectInvitation.invited_email.label("email"),
@@ -108,7 +109,7 @@ async def get_preview(session: AsyncSession, token_hash: str) -> InvitationPrevi
         .where(ProjectInvitation.token_hash == token_hash)
     )
     row = (await session.execute(statement)).mappings().one_or_none()
-    return None if row is None else InvitationPreview.model_validate(row)
+    return None if row is None else from_row(InvitationPreviewResponse, row)
 
 
 async def accept_pending(session: AsyncSession, user_id: UserId, email: Email, invitation_id: InvitationId) -> Row | None:
@@ -146,7 +147,7 @@ async def get_status(session: AsyncSession, email: Email, invitation_id: Invitat
     )
 
 
-async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipRead | None:
+async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipResponse | None:
     """The user's new membership of the invitation's project, with its role, or
     None when they are already a member (the user-project unique constraint)."""
     statement = (
@@ -162,4 +163,4 @@ async def insert_membership(session: AsyncSession, user_id: UserId, invitation: 
         )
     )
     row = (await session.execute(statement)).mappings().one_or_none()
-    return None if row is None else MembershipRead.model_validate(row)
+    return None if row is None else from_row(MembershipResponse, row)

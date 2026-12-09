@@ -16,38 +16,39 @@ The public survey catalogue lists every public survey, without store or
 creator identifiers.
 """
 
+from datetime import UTC, datetime
+
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.pagination import Page, offset
+from app.api.pagination import offset
 from app.api.services import FeatureService
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.features.respondent.errors import LinkAuthRequiredError, LinkNotFoundError
 from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.schemas import (
-    LinkRead,
-    PublicSurveyRead,
-    PublishedVersionRead,
-    ResolvedLink,
-    ResolvedSurvey,
-    SurveyAccessRead,
-    SurveyRead,
+    PublicSurvey,
+    PublicSurveyPageResponse,
+    ResolvedSurveyResponse,
+    SurveyAccessToken,
     identity_of,
+    survey_resolution,
 )
 from app.features.respondent.services.identity import bind_account, reconcile_recognition, resolve_subject, token_hash, validate_entry
-from app.models.orm import ProjectSubject, Survey, SurveyLink, SurveyVersion
-from app.models.schema.types import Slug, UserId
+from app.models.orm import ProjectSubject, Survey, SurveyLink
+from app.models.schema.responses import from_row
+from app.models.schema.types import Slug, SurveyVersionId, UserId
 
 
 def hash_of(recognition_token: str | None) -> str | None:
     return token_hash(recognition_token) if recognition_token is not None else None
 
 
-async def list_public_surveys(session: AsyncSession, page: int, page_size: int) -> Page[PublicSurveyRead]:
+async def list_public_surveys(session: AsyncSession, page: int, page_size: int) -> PublicSurveyPageResponse:
     records = await repository.list_public(session, offset(page, page_size), page_size)
     total = await repository.count_public(session)
-    return Page(items=[PublicSurveyRead.model_validate(record) for record in records], total=total, page=page, page_size=page_size)
+    return PublicSurveyPageResponse(items=[from_row(PublicSurvey, record) for record in records], total=total, page=page, page_size=page_size)
 
 
 async def verify_account(session: AsyncSession, user_id: UserId, row: Row, token_hash: str | None) -> tuple[ProjectSubject, str | None]:
@@ -70,13 +71,13 @@ class RespondentLinkService(FeatureService):
         self.access = access
 
     def grant(
-        self, user_id: UserId | None, survey: Survey, version: SurveyVersion, subject: ProjectSubject, link: SurveyLink | None
-    ) -> SurveyAccessRead:
+        self, user_id: UserId | None, version_id: SurveyVersionId, survey: Survey, subject: ProjectSubject, link: SurveyLink | None
+    ) -> SurveyAccessToken:
         issued = self.access.issue(
             SurveyAccessGrant(
                 project_id=survey.project_id,
                 survey_id=survey.id,
-                version_id=version.id,
+                version_id=version_id,
                 subject_id=subject.id,
                 user_id=user_id,
                 link_id=link.id if link is not None else None,
@@ -84,12 +85,13 @@ class RespondentLinkService(FeatureService):
             ),
             link.expires_at if link is not None else None,
         )
-        return SurveyAccessRead(token=issued.token, expires_at=issued.expires_at)
+        return SurveyAccessToken(token=issued.token, expires_at=datetime.fromtimestamp(issued.expires_at, UTC))
 
+    # flowcheck: ignore[FF-C-004] the one authorisation step for links (see the route): its reach is the checks submission start relies on
     async def resolve_link(
         self, session: AsyncSession, user_id: UserId | None, invitation: str, recognition_token: str | None
-    ) -> tuple[ResolvedLink, str | None]:
-        """The link, survey, published document and access token, and a new
+    ) -> tuple[ResolvedSurveyResponse, str | None]:
+        """The survey, published document and access token, and a new
         browser recognition token when the browser needs one."""
         claims = self.invitations.verify(invitation)
         token_hash = hash_of(recognition_token)
@@ -100,7 +102,7 @@ class RespondentLinkService(FeatureService):
             link, survey = row.SurveyLink, row.Survey
             if (link.link_type, link.assigned_subject_id) != (claims.link_type, claims.subject_id):
                 raise LinkNotFoundError
-            version = validate_entry(survey, row.SurveyVersion, link)
+            published = validate_entry(survey, row.SurveyVersion, row.content_json, link)
             if link.link_type == "authenticated":
                 if user_id is None:
                     raise LinkAuthRequiredError
@@ -109,17 +111,13 @@ class RespondentLinkService(FeatureService):
                 subject, recognition = await resolve_subject(
                     session, user_id, survey.project_id, link.assigned_subject_id, row.target, identity_of(row)
                 )
-            resolved = ResolvedLink(
-                link=LinkRead.model_validate(link),
-                survey=SurveyRead.model_validate(survey),
-                published_version=PublishedVersionRead.model_validate(version),
-                access=self.grant(user_id, survey, version, subject, link),
-            )
+            resolved = survey_resolution(survey, published, self.grant(user_id, published.version_id, survey, subject, link))
         return resolved, recognition
 
+    # flowcheck: ignore[FF-C-004] the one authorisation step for public surveys (see the route): its reach is the checks submission start relies on
     async def resolve_public(
         self, session: AsyncSession, user_id: UserId | None, public_slug: Slug, recognition_token: str | None
-    ) -> tuple[ResolvedSurvey, str | None]:
+    ) -> tuple[ResolvedSurveyResponse, str | None]:
         """A public survey's published document and access token, and a new
         browser recognition token when the browser needs one."""
         token_hash = hash_of(recognition_token)
@@ -128,11 +126,7 @@ class RespondentLinkService(FeatureService):
             if row is None:
                 raise LinkNotFoundError
             survey = row.Survey
-            version = validate_entry(survey, row.SurveyVersion, None)
+            published = validate_entry(survey, row.SurveyVersion, row.content_json, None)
             subject, recognition = await resolve_subject(session, user_id, survey.project_id, None, None, identity_of(row))
-            resolved = ResolvedSurvey(
-                survey=SurveyRead.model_validate(survey),
-                published_version=PublishedVersionRead.model_validate(version),
-                access=self.grant(user_id, survey, version, subject, None),
-            )
+            resolved = survey_resolution(survey, published, self.grant(user_id, published.version_id, survey, subject, None))
         return resolved, recognition

@@ -83,4 +83,3 @@ def error_responses(handler: HTTPRouteHandler, kwargs_model: KwargsModel) -> dic
         responses[HTTPStatus.FORBIDDEN] = problem(ProblemDetails, "The caller may not perform this operation.")
     responses[DEFAULT] = problem(ProblemDetails, DEFAULT_DESCRIPTION)
     return responses
-

@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import msgspec
 import pytest
 
 from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotFoundError, ProjectSlugConflictError
-from app.features.projects.schemas import ProjectPermissions, ProjectRead, UpdateProjectRequest
+from app.features.projects.schemas import ProjectPermissionsResponse, ProjectResponse, UpdateProjectRequest
 from app.features.projects.services import projects as service
 from app.models.schema.types import ProjectId, UserId
 
@@ -18,7 +19,7 @@ ACTOR = UserId(UUID(int=101))
 @pytest.fixture
 def project_service(monkeypatch, granted):
     calls: list[tuple[Any, ...]] = []
-    project = ProjectRead(id=ProjectId(1), name="Research", slug="research", created_by_user_id=ACTOR, created_at=datetime.now(UTC))
+    project = ProjectResponse(id=ProjectId(1), name="Research", slug="research", created_by_user_id=ACTOR, created_at=datetime.now(UTC))
 
     async def create(session, user_id, data):
         calls.append(("create", data.name, data.slug, user_id))
@@ -34,12 +35,12 @@ def project_service(monkeypatch, granted):
 
     async def get_permissions(session, user_id, project_id):
         calls.append(("permissions", project_id, user_id))
-        return ProjectPermissions(permissions=["project:delete", "project:edit"])
+        return ProjectPermissionsResponse(permissions=["project:delete", "project:edit"])
 
     async def update(session, project_id, data):
         changes = data.model_dump(exclude_unset=True)
         calls.append(("update", project_id, changes))
-        return project.model_copy(update=changes)
+        return msgspec.structs.replace(project, **changes)
 
     async def delete(session, project_id):
         calls.append(("delete", project_id))
@@ -200,7 +201,7 @@ def project_repository(monkeypatch):
         state["calls"].append("update")
         if not state["exists"]:
             return None
-        return ProjectRead(
+        return ProjectResponse(
             id=project_id,
             created_by_user_id=ACTOR,
             created_at=datetime.now(UTC),

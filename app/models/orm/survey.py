@@ -12,9 +12,12 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    func,
 )
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, QueryableAttribute, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
 from app.models.orm.base import CoreBase, TimestampMixin
@@ -52,6 +55,13 @@ class SurveyDocument(TypeDecorator[SurveyContent]):
 
     def process_result_value(self, value: dict | None, dialect: Dialect) -> SurveyContent | None:
         return SurveyContent.model_validate(value) if value is not None else None
+
+
+def document_json(column: QueryableAttribute[SurveyContent | None]) -> ColumnElement[str | None]:
+    """A stored survey document as its JSON text, neither parsed nor validated;
+    NULL when there is none. For a read that only sends the document on: every
+    stored document was validated as it was written (``process_bind_param``)."""
+    return func.nullif(sql_cast(column, Text), "null")
 
 
 class Survey(TimestampMixin, CoreBase, kw_only=True):

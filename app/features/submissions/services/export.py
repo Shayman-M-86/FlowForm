@@ -5,19 +5,32 @@ import io
 import json
 from typing import Literal
 
-from app.features.submissions.schemas import ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.schemas import ResultsExport, SubmissionResponse, SubmissionSessionSummary
 from app.models.schema.survey_document import SurveyContent
 
-COLUMNS = ("session_id", "subject_id", "survey_version_id", "status", "started_at", "completed_at", "field_uuid", "field_id", "state", "answer_value")
+COLUMNS = (
+    "session_id",
+    "subject_id",
+    "link_id",
+    "version_number",
+    "status",
+    "started_at",
+    "completed_at",
+    "field_uuid",
+    "field_id",
+    "state",
+    "answer_value",
+)
 
 
-def answer_rows(session: SessionRead, content: SurveyContent | None, response: ResponseRead | None) -> list[dict]:
+def answer_rows(session: SubmissionSessionSummary, content: SurveyContent | None, response: SubmissionResponse | None) -> list[dict]:
     answers = {answer.field_uuid: answer.model_dump(mode="json") for answer in response.snapshot.answers} if response and response.snapshot else {}
     metadata = {
         "session_id": str(session.id),
-        "subject_id": str(session.project_subject_id) if session.project_subject_id else None,
-        "survey_version_id": session.survey_version_id,
-        "status": session.session_status,
+        "subject_id": str(session.subject_id) if session.subject_id else None,
+        "link_id": str(session.link_id) if session.link_id else None,
+        "version_number": session.version_number,
+        "status": session.status,
         "started_at": session.started_at.isoformat(),
         "completed_at": session.completed_at.isoformat() if session.completed_at else None,
     }

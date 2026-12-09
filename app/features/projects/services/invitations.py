@@ -24,7 +24,7 @@ from app.features.projects.errors import (
     ProjectRoleNotFoundError,
 )
 from app.features.projects.repositories import invitations as repository
-from app.features.projects.schemas import InvitationRead, SendInvitationRequest
+from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
 
@@ -48,10 +48,10 @@ class InvitationService(FeatureService):
         self.email = email
         self.accept_url = f"{site_url.rstrip('/')}/invitations/"
 
-    async def list_invitations(self, session: AsyncSession, project_id: ProjectId) -> list[InvitationRead]:
+    async def list_invitations(self, session: AsyncSession, project_id: ProjectId) -> list[InvitationResponse]:
         return await repository.list_pending(session, project_id)
 
-    async def send_invitation(self, session: AsyncSession, user_id: UserId, project_id: ProjectId, data: SendInvitationRequest) -> InvitationRead:
+    async def send_invitation(self, session: AsyncSession, user_id: UserId, project_id: ProjectId, data: SendInvitationRequest) -> InvitationResponse:
         """The email is sent before the transaction commits: an invitation that
         could not be emailed is not kept, so the request can simply be retried."""
         token = token_urlsafe(32)
@@ -63,7 +63,7 @@ class InvitationService(FeatureService):
             await self.email_invitation(invitation, facts.project_name, token)
             return invitation
 
-    async def email_invitation(self, invitation: InvitationRead, project_name: str, token: str) -> None:
+    async def email_invitation(self, invitation: InvitationResponse, project_name: str, token: str) -> None:
         await self.email.send(
             to=invitation.email,
             subject=f"You've been invited to {project_name}",

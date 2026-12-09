@@ -5,8 +5,10 @@ participant is a subject enrolled in the project; its ``id`` is the subject's.""
 
 from typing import ClassVar
 
+import msgspec
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.pagination import PageResponse
 from app.models.schema.patch import PatchRequest
 from app.models.schema.types import Email, SubjectCode, SubjectId, SubjectName, Timestamp, UserId
 
@@ -19,9 +21,7 @@ class UpdateSubjectRequest(PatchRequest):
     contact_email: Email | None = None
 
 
-class SubjectRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class SubjectResponse(msgspec.Struct):
     id: SubjectId
     subject_code: SubjectCode
     name: SubjectName | None
@@ -30,6 +30,10 @@ class SubjectRead(BaseModel):
     enrolled_at: Timestamp | None
     canonical_subject_id: SubjectId | None
     created_at: Timestamp
+
+
+class SubjectPageResponse(PageResponse):
+    items: list[SubjectResponse]
 
 
 class CreateParticipantRequest(BaseModel):
@@ -52,10 +56,14 @@ class UpdateParticipantRequest(PatchRequest):
     subject_code: SubjectCode | None = None
 
 
-class ParticipantRead(BaseModel):
+class ParticipantResponse(msgspec.Struct):
     id: SubjectId
     subject_code: SubjectCode
     name: SubjectName | None
     email: Email | None
     enrolled_at: Timestamp
     created_at: Timestamp
+
+
+class ParticipantPageResponse(PageResponse):
+    items: list[ParticipantResponse]

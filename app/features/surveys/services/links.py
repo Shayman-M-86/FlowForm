@@ -32,7 +32,7 @@ from app.features.surveys.errors import (
     SurveyNotFoundError,
 )
 from app.features.surveys.repositories import links as repository
-from app.features.surveys.schemas import CreateLinkRequest, LinkRead, LinkUrlRead, UpdateLinkRequest
+from app.features.surveys.schemas import CreateLinkRequest, LinkResponse, LinkUrlResponse, UpdateLinkRequest
 from app.models.orm import SurveyLink
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
@@ -42,8 +42,8 @@ def link_url(link: SurveyLink, respond_url: str, intro: SurveyIntro, invitations
     return f"{respond_url}#invitation={invitations.issue(link, welcome)}&welcome={welcome.encoded}"
 
 
-def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkRead:
-    return LinkRead(
+def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkResponse:
+    return LinkResponse(
         id=link.id,
         name=link.name,
         is_active=link.is_active,
@@ -88,16 +88,16 @@ class SurveyLinkService(FeatureService):
             raise SurveyNotFoundError
         return SurveyIntro(title=row.title, description=row.description)
 
-    async def list_links(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[LinkRead]:
+    async def list_links(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[LinkResponse]:
         return [read_link(row.SurveyLink, row.assigned_subject_email) for row in await repository.list_links(session, project_id, survey_id)]
 
-    async def get_url(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlRead:
+    async def get_url(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
         link = await repository.get_link(session, project_id, survey_id, link_id)
         if link is None:
             raise LinkNotFoundError
-        return LinkUrlRead(url=self.url(link, await self.intro(session, project_id, survey_id)))
+        return LinkUrlResponse(url=self.url(link, await self.intro(session, project_id, survey_id)))
 
-    async def create_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkRead:
+    async def create_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
         async with session.begin():
             row = await repository.insert_link(session, project_id, survey_id, data, token_urlsafe(32))
             check_link(row, assigning=True)
@@ -105,7 +105,7 @@ class SurveyLinkService(FeatureService):
 
     async def update_link(
         self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, data: UpdateLinkRequest
-    ) -> LinkRead:
+    ) -> LinkResponse:
         async with session.begin():
             row = await repository.update_link(session, project_id, survey_id, link_id, data.model_dump(exclude_unset=True))
             if row is None:
@@ -118,7 +118,7 @@ class SurveyLinkService(FeatureService):
             if not await repository.delete_link(session, project_id, survey_id, link_id):
                 raise LinkNotFoundError
 
-    async def send_email(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkRead:
+    async def send_email(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkResponse:
         """Email the link's url to its assigned subject. ``emailed_at`` is set
         first and commits only once the email is sent, so a refused or failed
         send leaves it unset."""

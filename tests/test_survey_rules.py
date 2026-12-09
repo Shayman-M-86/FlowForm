@@ -10,11 +10,14 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import jwt
+import msgspec
 import pytest
 from asyncpg.exceptions import ForeignKeyViolationError
 from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 
+from app.capabilities.email.errors import EmailNotConfiguredError
+from app.capabilities.email.service import EmailService
 from app.capabilities.survey_invitations.tokens import AUDIENCE, MEDIA_TYPE, SurveyInvitations
 from app.database.integrity import blocked_by, violated_foreign_key
 from app.features.projects import errors as role_errors
@@ -290,7 +293,7 @@ def test_links_are_read_without_their_token_or_survey(monkeypatch):
     listed = run(link_service().list_links(None, 1, 5))  # type: ignore[arg-type]
     assert len(listed) == 3
     assert [call[0] for call in repo.calls] == ["list_links"]
-    assert all("url" not in link.model_dump() and "token" not in link.model_dump() for link in listed)
+    assert all("url" not in msgspec.structs.asdict(link) and "token" not in msgspec.structs.asdict(link) for link in listed)
 
 
 def test_sending_emails_the_subject_its_url_then_marks_the_link(monkeypatch, transaction):
@@ -298,7 +301,7 @@ def test_sending_emails_the_subject_its_url_then_marks_the_link(monkeypatch, tra
     repo = Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row(title="Sleep study"))
     monkeypatch.setattr(links, "repository", repo)
     sent = run(link_service(email).send_email(transaction, 1, 5, UUID(int=1)))  # type: ignore[arg-type]
-    assert sent.emailed_at == NOW and "url" not in sent.model_dump()
+    assert sent.emailed_at == NOW and "url" not in msgspec.structs.asdict(sent)
     assert email.sent[0]["to"] == "p@x.io" and email.sent[0]["survey_name"] == "Sleep study"
     assert fragment(email.sent[0]["survey_url"])[0] == "https://app.test/respond"
     assert [call[0] for call in repo.calls] == ["mark_emailed", "get_intro"]
@@ -312,6 +315,14 @@ def test_a_link_without_a_recipient_is_not_sent(monkeypatch, transaction):
     with pytest.raises(LinkNoRecipientError):
         run(link_service(email).send_email(transaction, 1, 5, UUID(int=1)))  # type: ignore[arg-type]
     assert email.sent == []
+
+
+def test_a_link_is_not_marked_emailed_when_email_is_disabled(monkeypatch, transaction):
+    """The real service with no sender refuses inside the transaction, so ``emailed_at`` rolls back."""
+    monkeypatch.setattr(links, "repository", Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row()))
+    with pytest.raises(EmailNotConfiguredError):
+        run(link_service(EmailService(None, "ap-southeast-2")).send_email(transaction, 1, 5, UUID(int=1)))  # type: ignore[arg-type]
+    assert transaction.outcome == "rolled back"
 
 
 def test_a_link_update_is_one_write_checked_as_it_leaves_the_link(monkeypatch, transaction):

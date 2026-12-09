@@ -1,12 +1,18 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.pagination import Page, offset
+from app.api.pagination import offset
 from app.api.services import FeatureService
 from app.capabilities.encryption.errors import InvalidProtectedMaterialError
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.features.submissions import repository
 from app.features.submissions.errors import ExportTooLargeError, ResponseNotFoundError
-from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
+from app.features.submissions.schemas import (
+    ExportResultsRequest,
+    ResultsExport,
+    SubmissionResponse,
+    SubmissionSessionPageResponse,
+    read_session,
+)
 from app.features.submissions.services.export import answer_rows, format_export
 from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.survey_document.validation.validator import validate_snapshot
@@ -20,14 +26,18 @@ class ResultService(FeatureService):
     def __init__(self, recovery: ResponseRecovery) -> None:
         self.recovery = recovery
 
-    async def list(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, page: int, page_size: int) -> Page[SessionRead]:
+    async def list(
+        self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, page: int, page_size: int
+    ) -> SubmissionSessionPageResponse:
         records = await repository.list_sessions(session, project_id, survey_id, offset(page, page_size), page_size)
         total = await repository.count_sessions(session, project_id, survey_id)
-        return Page(items=[SessionRead.model_validate(record) for record in records], total=total, page=page, page_size=page_size)
+        return SubmissionSessionPageResponse(
+            items=[read_session(row.SubmissionSession, row.version_number) for row in records], total=total, page=page, page_size=page_size
+        )
 
     async def get(
         self, session: AsyncSession, response_session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId
-    ) -> ResponseRead:
+    ) -> SubmissionResponse:
         material = await repository.get_material(session, project_id, survey_id, session_id)
         if material is None:
             raise ResponseNotFoundError
@@ -43,7 +53,9 @@ class ResultService(FeatureService):
                 validate_snapshot(snapshot, compile_definitions(version.content))
             except ValueError as error:
                 raise InvalidProtectedMaterialError from error
-        return ResponseRead(session=SessionRead.model_validate(record), revision=str(row.revision) if row else None, snapshot=snapshot)
+        return SubmissionResponse(
+            session=read_session(record, version.version_number), revision=str(row.revision) if row else None, snapshot=snapshot
+        )
 
     async def export(
         self,
@@ -67,7 +79,7 @@ class ResultService(FeatureService):
                 response = (
                     await self.get(session, response_session, project_id, survey_id, record.id) if data.include_decrypted_answer_values else None
                 )
-                rows.extend(answer_rows(SessionRead.model_validate(record), material.SurveyVersion.content, response))
+                rows.extend(answer_rows(read_session(record, material.SurveyVersion.version_number), material.SurveyVersion.content, response))
             after = records[-1].id
         return format_export(rows, data.format, survey_id)
 

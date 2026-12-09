@@ -1,7 +1,7 @@
 from typing import Literal
 
-from pydantic import BaseModel
+import msgspec
 
 
-class HealthStatus(BaseModel):
+class HealthStatusResponse(msgspec.Struct):
     status: Literal["ok", "ready"]

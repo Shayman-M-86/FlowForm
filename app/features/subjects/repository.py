@@ -8,12 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.subjects.errors import SubjectCodeConflictError
-from app.features.subjects.schemas import ParticipantRead, SubjectRead
+from app.features.subjects.schemas import ParticipantResponse, SubjectResponse
 from app.models.orm import ProjectSubject
 from app.models.schema.enums import CanonicalSubjectFilter
+from app.models.schema.responses import from_row
 from app.models.schema.types import ProjectId, SubjectId
 
-# The columns of ``ParticipantRead``.
+# The columns of ``ParticipantResponse``.
 PARTICIPANT_COLUMNS = (
     ProjectSubject.id,
     ProjectSubject.subject_code,
@@ -54,7 +55,7 @@ async def list_subjects(
     search: str | None,
     offset: int,
     limit: int,
-) -> tuple[list[SubjectRead], int | None]:
+) -> tuple[list[SubjectResponse], int | None]:
     """The page, and the number of matching subjects on all pages; None when the page is empty."""
     statement = (
         filtered(select(ProjectSubject, func.count().over().label("total")), canonical, is_participant, search)
@@ -64,7 +65,7 @@ async def list_subjects(
         .limit(limit)
     )
     rows = (await session.execute(statement)).all()
-    return [SubjectRead.model_validate(row.ProjectSubject) for row in rows], rows[0].total if rows else None
+    return [from_row(SubjectResponse, row.ProjectSubject) for row in rows], rows[0].total if rows else None
 
 
 async def count_subjects(
@@ -94,7 +95,7 @@ async def update_subject(session: AsyncSession, project_id: ProjectId, subject_i
 
 async def list_participants(
     session: AsyncSession, project_id: ProjectId, search: str | None, offset: int, limit: int
-) -> tuple[list[ParticipantRead], int | None]:
+) -> tuple[list[ParticipantResponse], int | None]:
     """The page, and the number of matching participants on all pages; None when the page is empty."""
     statement = (
         matching(select(*PARTICIPANT_COLUMNS, func.count().over().label("total")).where(*enrolled(project_id)), search)
@@ -103,14 +104,14 @@ async def list_participants(
         .limit(limit)
     )
     rows = (await session.execute(statement)).all()
-    return [ParticipantRead.model_validate(row._mapping) for row in rows], rows[0].total if rows else None
+    return [from_row(ParticipantResponse, row) for row in rows], rows[0].total if rows else None
 
 
 async def count_participants(session: AsyncSession, project_id: ProjectId, search: str | None) -> int:
     return (await session.execute(matching(select(func.count()).where(*enrolled(project_id)), search))).scalar_one()
 
 
-async def insert_participant(session: AsyncSession, project_id: ProjectId, columns: dict[str, Any]) -> ParticipantRead:
+async def insert_participant(session: AsyncSession, project_id: ProjectId, columns: dict[str, Any]) -> ParticipantResponse:
     """A subject enrolled now."""
     try:
         row = (
@@ -120,10 +121,12 @@ async def insert_participant(session: AsyncSession, project_id: ProjectId, colum
         ).one()
     except IntegrityError as error:
         raise SubjectCodeConflictError from error
-    return ParticipantRead.model_validate(row._mapping)
+    return from_row(ParticipantResponse, row)
 
 
-async def update_participant(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, columns: dict[str, Any]) -> ParticipantRead | None:
+async def update_participant(
+    session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, columns: dict[str, Any]
+) -> ParticipantResponse | None:
     """The participant as changed; None when the project has no such participant."""
     try:
         row = (
@@ -133,7 +136,7 @@ async def update_participant(session: AsyncSession, project_id: ProjectId, subje
         ).one_or_none()
     except IntegrityError as error:
         raise SubjectCodeConflictError from error
-    return None if row is None else ParticipantRead.model_validate(row._mapping)
+    return None if row is None else from_row(ParticipantResponse, row)
 
 
 async def unenrol(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId) -> bool:

@@ -12,11 +12,11 @@ from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, Un
 from sqlalchemy import Row, Select, case, func, insert, literal, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, aliased
+from sqlalchemy.orm import InstrumentedAttribute, aliased, defer
 
 from app.features.respondent.errors import SubjectChangedError
 from app.features.respondent.schemas import Recognition
-from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion, User
+from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion, User, document_json
 from app.models.schema.types import ProjectId, Slug, SubjectCode, SubjectId, SurveyId, SurveyLinkId, Timestamp, UserId
 
 SUBJECT_RULES = {
@@ -24,6 +24,11 @@ SUBJECT_RULES = {
     "ck_project_subjects_alias_has_no_account",
     "uq_project_subjects_project_user",
 }
+
+
+# An entry reads its published document as JSON text (``content_json``) to send
+# it on unparsed; the parsed ``content`` is never loaded, and touching it raises.
+SENT_DOCUMENT = defer(SurveyVersion.content, raiseload=True)
 
 
 def with_identity(user_id: UserId | None, project_id: InstrumentedAttribute[ProjectId], statement: Select, token_hash: str | None) -> Select:
@@ -150,8 +155,15 @@ async def get_entry(
     target = aliased(ProjectSubject, name="target")
     statement = (
         select(
-            SurveyLink, Survey, SurveyVersion, assigned, target, select(User.email).where(User.id == user_id).scalar_subquery().label("account_email")
+            SurveyLink,
+            Survey,
+            SurveyVersion,
+            document_json(SurveyVersion.content).label("content_json"),
+            assigned,
+            target,
+            select(User.email).where(User.id == user_id).scalar_subquery().label("account_email"),
         )
+        .options(SENT_DOCUMENT)
         .join(Survey, (Survey.project_id == SurveyLink.project_id) & (Survey.id == SurveyLink.survey_id))
         .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
         .outerjoin(assigned, (assigned.project_id == SurveyLink.project_id) & (assigned.id == SurveyLink.assigned_subject_id))
@@ -165,7 +177,8 @@ async def get_public_entry(session: AsyncSession, user_id: UserId | None, public
     """The public survey named by its slug, with its published version and the
     account and browser identity in its project."""
     statement = (
-        select(Survey, SurveyVersion)
+        select(Survey, SurveyVersion, document_json(SurveyVersion.content).label("content_json"))
+        .options(SENT_DOCUMENT)
         .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
         .where(Survey.public_slug == public_slug)
     )

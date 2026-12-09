@@ -23,17 +23,17 @@ from app.features.projects.errors import (
 )
 from app.features.projects.repositories import members as repository
 from app.features.projects.repositories import roles
-from app.features.projects.schemas import MemberRead, SetSurveyRoleRequest, SurveyMemberRead, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, SetSurveyRoleRequest, SurveyMemberResponse, UpdateMemberRequest
 from app.models.schema.types import MembershipId, ProjectId, SurveyId, UserId
 
 
-def found(member: MemberRead | None) -> MemberRead:
+def found(member: MemberResponse | None) -> MemberResponse:
     if member is None:
         raise MemberNotFoundError
     return member
 
 
-async def get_other_member(session: AsyncSession, user_id: UserId, project_id: ProjectId, membership_id: MembershipId) -> MemberRead:
+async def get_other_member(session: AsyncSession, user_id: UserId, project_id: ProjectId, membership_id: MembershipId) -> MemberResponse:
     """A membership that is not the acting user's own."""
     member = found(await repository.get_member(session, project_id, membership_id))
     if member.user_id == user_id:
@@ -41,7 +41,7 @@ async def get_other_member(session: AsyncSession, user_id: UserId, project_id: P
     return member
 
 
-async def check_changes(session: AsyncSession, project_id: ProjectId, member: MemberRead, data: UpdateMemberRequest) -> None:
+async def check_changes(session: AsyncSession, project_id: ProjectId, member: MemberResponse, data: UpdateMemberRequest) -> None:
     """The owner keeps their role and stays active. A new role must be a
     non-system role of the project."""
     if member.is_owner and ("role_id" in data.model_fields_set or data.status == "suspended"):
@@ -55,7 +55,7 @@ async def check_changes(session: AsyncSession, project_id: ProjectId, member: Me
         raise OwnerProtectedError
 
 
-async def list_members(session: AsyncSession, project_id: ProjectId) -> list[MemberRead]:
+async def list_members(session: AsyncSession, project_id: ProjectId) -> list[MemberResponse]:
     return await repository.list_members(session, project_id)
 
 
@@ -65,7 +65,7 @@ async def update_member(
     project_id: ProjectId,
     membership_id: MembershipId,
     data: UpdateMemberRequest,
-) -> MemberRead:
+) -> MemberResponse:
     """The membership is read back after the update; it is not found if it was
     deleted meanwhile."""
     async with session.begin():
@@ -84,7 +84,7 @@ async def remove_member(session: AsyncSession, user_id: UserId, project_id: Proj
             raise MemberNotFoundError
 
 
-async def list_survey_members(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[SurveyMemberRead]:
+async def list_survey_members(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[SurveyMemberResponse]:
     """Assignments exist only on a survey of the project, so the survey is
     looked up only when it has none."""
     members = await repository.list_assignments(session, project_id, survey_id)
@@ -95,7 +95,7 @@ async def list_survey_members(session: AsyncSession, project_id: ProjectId, surv
 
 async def set_survey_role(
     session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, membership_id: MembershipId, data: SetSurveyRoleRequest
-) -> SurveyMemberRead:
+) -> SurveyMemberResponse:
     async with session.begin():
         await repository.set_role(session, project_id, survey_id, membership_id, data.role_id)
         return await repository.get_assignment(session, project_id, survey_id, membership_id)

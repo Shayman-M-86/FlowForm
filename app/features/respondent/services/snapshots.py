@@ -8,7 +8,7 @@ from app.api.services import FeatureService
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.tokens import SubmissionVerifier, decode_binary
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
-from app.features.respondent.schemas import SavedSnapshot, SaveSnapshotRequest
+from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
 from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot, revision_value
 from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
@@ -21,7 +21,7 @@ class SnapshotService(FeatureService):
     def __init__(self, verifier: SubmissionVerifier) -> None:
         self.verifier = verifier
 
-    async def save(self, session: AsyncSession, data: SaveSnapshotRequest) -> SavedSnapshot:
+    async def save(self, session: AsyncSession, data: SaveSnapshotRequest) -> SavedSnapshotResponse:
         async with asyncio.timeout(30):
             claims = self.verifier.verify(data.submission_token)
             snapshot = SubmissionSnapshot(answers=data.answers)
@@ -39,4 +39,4 @@ class SnapshotService(FeatureService):
                 accepted = await responses.save_snapshot(session, locator, protocol, revision, payload)
                 if accepted is None:
                     raise StaleSnapshotError
-            return SavedSnapshot(revision=str(accepted))
+            return SavedSnapshotResponse(revision=str(accepted))

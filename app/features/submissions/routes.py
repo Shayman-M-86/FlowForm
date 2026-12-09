@@ -1,12 +1,12 @@
 from litestar import Response, Router, delete, get, post
 from litestar.datastructures import CacheControlHeader
-from litestar.di import NamedDependency
 from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission, require_user
-from app.api.pagination import Page, PageNumber, PageSize
+from app.api.pagination import PageNumber, PageSize
+from app.api.services import Service
 from app.database.sessions import DbSession
-from app.features.submissions.schemas import ExportResultsRequest, ResponseRead, SessionRead
+from app.features.submissions.schemas import ExportResultsRequest, SubmissionResponse, SubmissionSessionPageResponse
 from app.features.submissions.service import ResultService
 from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
 
@@ -18,10 +18,10 @@ async def list_sessions(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     core_session: DbSession,
-    submission_result_service: NamedDependency[ResultService],
+    submission_result_service: Service[ResultService],
     page: PageNumber = 1,
     page_size: PageSize = 25,
-) -> Page[SessionRead]:
+) -> SubmissionSessionPageResponse:
     return await submission_result_service.list(core_session, project_id, survey_id, page, page_size)
 
 
@@ -33,8 +33,8 @@ async def get_response(
     session_id: PathSubmissionSessionId,
     core_session: DbSession,
     response_session: DbSession,
-    submission_result_service: NamedDependency[ResultService],
-) -> ResponseRead:
+    submission_result_service: Service[ResultService],
+) -> SubmissionResponse:
     return await submission_result_service.get(core_session, response_session, project_id, survey_id, session_id)
 
 
@@ -45,7 +45,7 @@ async def export_results(
     data: JSONBody[ExportResultsRequest],
     core_session: DbSession,
     response_session: DbSession,
-    submission_result_service: NamedDependency[ResultService],
+    submission_result_service: Service[ResultService],
 ) -> Response[str]:
     exported = await submission_result_service.export(core_session, response_session, project_id, survey_id, data)
     return Response(
@@ -60,7 +60,7 @@ async def delete_submission(
     session_id: PathSubmissionSessionId,
     core_session: DbSession,
     response_session: DbSession,
-    submission_result_service: NamedDependency[ResultService],
+    submission_result_service: Service[ResultService],
 ) -> None:
     await submission_result_service.delete(core_session, response_session, project_id, survey_id, session_id)
 

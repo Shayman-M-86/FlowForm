@@ -28,7 +28,7 @@ from app.capabilities.encryption.snapshots import (
 )
 from app.capabilities.encryption.tokens import InvalidSubmissionCredential, decode_binary
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
-from app.features.respondent.schemas import SavedSnapshot, SaveSnapshotRequest
+from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
 from app.features.respondent.services.snapshots import SnapshotService
 from app.models.schema.survey_document import AnswerDefinition, SurveyContent
 from app.models.schema.survey_document.validation.compile import compile_definitions
@@ -183,7 +183,7 @@ def test_invalid_answers_never_reach_persistence(monkeypatch, transaction, crede
 
 def test_http_snapshot_uses_its_credential_without_auth0(feature_client, monkeypatch):
     async def save(self, session, data):
-        return SavedSnapshot(revision=data.revision)
+        return SavedSnapshotResponse(revision=data.revision)
 
     monkeypatch.setattr(SnapshotService, "save", save)
     response = feature_client.put("/respondent/submission-sessions/current/snapshot", json=request("credential").model_dump(mode="json"))

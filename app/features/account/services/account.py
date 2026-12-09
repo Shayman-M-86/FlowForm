@@ -10,22 +10,23 @@ from app.features.account.errors import AccountNotFoundError, AccountOwnsProject
 from app.features.account.schemas import (
     ChangeEmailRequest,
     ChangeUsernameRequest,
-    EmailVerificationRead,
-    PasswordChangeTicket,
-    ProfileRead,
-    ProvisionedUser,
+    EmailVerificationResponse,
+    PasswordChangeTicketResponse,
+    ProfileResponse,
+    ProvisionedUserResponse,
     ProvisionUserRequest,
     UpdateProfileRequest,
 )
 from app.integrations.auth0.management import Auth0Management
+from app.models.schema.responses import from_row
 from app.models.schema.types import UserId
 from app.repositories import users
 
 
-async def provision_user(session: AsyncSession, user: ProvisionUserRequest) -> ProvisionedUser:
+async def provision_user(session: AsyncSession, user: ProvisionUserRequest) -> ProvisionedUserResponse:
     async with session.begin():
         user_id = await repository.create_or_get_user(session, user)
-    return ProvisionedUser(user_id=user_id)
+    return ProvisionedUserResponse(user_id=user_id)
 
 
 class AccountService(FeatureService):
@@ -52,16 +53,16 @@ class AccountService(FeatureService):
             raise AccountNotFoundError
         return account
 
-    async def get_profile(self, session: AsyncSession, user_id: UserId) -> ProfileRead:
-        return ProfileRead.model_validate(await self.get_account(session, user_id), from_attributes=True)
+    async def get_profile(self, session: AsyncSession, user_id: UserId) -> ProfileResponse:
+        return from_row(ProfileResponse, await self.get_account(session, user_id))
 
-    async def update_profile(self, session: AsyncSession, user_id: UserId, data: UpdateProfileRequest) -> ProfileRead:
+    async def update_profile(self, session: AsyncSession, user_id: UserId, data: UpdateProfileRequest) -> ProfileResponse:
         async with session.begin():
             account = await self.get_account(session, user_id)
             if data.display_name is not None:
                 await repository.set_display_name(session, user_id, data.display_name)
             await self.auth0.update_profile(account.auth0_user_id, name=data.display_name, nickname=data.nickname, picture=data.picture)
-            return ProfileRead.model_validate(await self.get_account(session, user_id), from_attributes=True)
+            return from_row(ProfileResponse, await self.get_account(session, user_id))
 
     async def change_email(self, session: AsyncSession, user_id: UserId, data: ChangeEmailRequest) -> None:
         """The new address is unverified, here and in Auth0, which emails it a
@@ -78,9 +79,9 @@ class AccountService(FeatureService):
         account = await self.get_account(session, user_id)
         await self.auth0.change_username(account.auth0_user_id, data.username)
 
-    async def change_password(self, session: AsyncSession, user_id: UserId) -> PasswordChangeTicket:
+    async def change_password(self, session: AsyncSession, user_id: UserId) -> PasswordChangeTicketResponse:
         account = await self.get_account(session, user_id)
-        return PasswordChangeTicket(ticket_url=await self.auth0.password_change_url(account.auth0_user_id))
+        return PasswordChangeTicketResponse(ticket_url=await self.auth0.password_change_url(account.auth0_user_id))
 
     async def clear_mfa(self, session: AsyncSession, user_id: UserId) -> None:
         account = await self.get_account(session, user_id)
@@ -90,19 +91,19 @@ class AccountService(FeatureService):
         account = await self.get_account(session, user_id)
         await self.auth0.send_verification_email(account.auth0_user_id)
 
-    async def check_verification(self, session: AsyncSession, user_id: UserId) -> EmailVerificationRead:
+    async def check_verification(self, session: AsyncSession, user_id: UserId) -> EmailVerificationResponse:
         """Ask Auth0 when FlowForm's record says unverified, and record a verified answer."""
         async with session.begin():
             account = await users.get_identity(session, user_id)
             if account is None:
-                return EmailVerificationRead(email_verified=False)
+                return EmailVerificationResponse(email_verified=False)
             if account.email_verified:
-                return EmailVerificationRead(email_verified=True)
+                return EmailVerificationResponse(email_verified=True)
             identity = await self.auth0.get_email(account.auth0_user_id)
             verified = identity.verified and (identity.email or "").casefold() == account.email.casefold()
             if verified:
                 await users.set_email_verified(session, user_id, account.email)
-            return EmailVerificationRead(email_verified=verified)
+            return EmailVerificationResponse(email_verified=verified)
 
     async def delete_account(self, session: AsyncSession, user_id: UserId) -> None:
         """Refused while the user owns a project, which would be left without an

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, delete, insert, or_, select, update
+from sqlalchemy import ColumnElement, Row, delete, insert, literal, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,22 +16,34 @@ from app.models.orm import (
     SubmissionSession,
     Survey,
     SurveyMembershipRole,
+    SurveyVersion,
     project_role_permissions,
     survey_role_permissions,
 )
 from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, SurveyId, UserId
 
-
-async def list_surveys(session: AsyncSession, project_id: ProjectId) -> Sequence[Survey]:
-    return (await session.scalars(select(Survey).where(Survey.project_id == project_id).order_by(Survey.created_at.desc(), Survey.id.desc()))).all()
-
-
-async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Survey | None:
-    return await session.scalar(select(Survey).where(Survey.project_id == project_id, Survey.id == survey_id))
+# Each read gives the survey with the number of its published version.
+published_version_number = (
+    select(SurveyVersion.version_number).where(SurveyVersion.id == Survey.published_version_id).scalar_subquery().label("published_version_number")
+)
 
 
-async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> Survey:
+async def list_surveys(session: AsyncSession, project_id: ProjectId) -> Sequence[Row]:
+    return (
+        await session.execute(
+            select(Survey, published_version_number).where(Survey.project_id == project_id).order_by(Survey.created_at.desc(), Survey.id.desc())
+        )
+    ).all()
+
+
+async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Row | None:
+    return (
+        await session.execute(select(Survey, published_version_number).where(Survey.project_id == project_id, Survey.id == survey_id))
+    ).one_or_none()
+
+
+async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> Row:
     """Responses go to the project's platform store, which every project is created with.
     The public slug is the only unique value, so an integrity violation is a slug conflict."""
     platform_store = (
@@ -43,7 +55,7 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
     )
     try:
         return (
-            await session.scalars(
+            await session.execute(
                 insert(Survey)
                 .values(
                     project_id=project_id,
@@ -53,24 +65,27 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
                     default_response_store_id=platform_store,
                     created_by_user_id=user_id,
                 )
-                .returning(Survey)
+                # A new survey has no published version.
+                .returning(Survey, literal(None).label("published_version_number"))
             )
         ).one()
     except IntegrityError as error:
         raise SurveySlugConflictError from error
 
 
-async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Survey | None:
+async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Row | None:
     """The survey as changed; None when the project has no such survey. The
     public slug is the only unique value, so an integrity violation is a slug conflict."""
     try:
-        return await session.scalar(
-            update(Survey)
-            .where(Survey.project_id == project_id, Survey.id == survey_id)
-            .values(columns)
-            .returning(Survey)
-            .execution_options(populate_existing=True)
-        )
+        return (
+            await session.execute(
+                update(Survey)
+                .where(Survey.project_id == project_id, Survey.id == survey_id)
+                .values(columns)
+                .returning(Survey, published_version_number)
+                .execution_options(populate_existing=True)
+            )
+        ).one_or_none()
     except IntegrityError as error:
         raise SurveySlugConflictError from error
 

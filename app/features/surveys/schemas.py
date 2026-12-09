@@ -4,18 +4,21 @@ A public survey is found by its public slug; private and link-only surveys
 have none. A create request is checked on its own; an update against the
 survey it merges into. A link is read without its credential; its ``url``,
 the respondent address that carries its signed invitation, is read on its own.
+Requests are Pydantic models; responses are msgspec structs
+(``app/models/schema/responses.py``).
 """
 
 from datetime import UTC, datetime
 from typing import Annotated, ClassVar, Self
 
+import msgspec
 from annotated_types import Gt
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.models.schema.enums import PermissionName, SurveyLinkAssignmentSource, SurveyLinkType, SurveyVisibility
 from app.models.schema.patch import PatchRequest
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_versions import VersionRead
+from app.models.schema.survey_versions import VersionResponse
 from app.models.schema.types import (
     DocumentRevision,
     Email,
@@ -27,7 +30,6 @@ from app.models.schema.types import (
     SurveyLinkId,
     SurveyLinkName,
     SurveyTitle,
-    SurveyVersionId,
     SurveyVersionNumber,
     Timestamp,
     UserId,
@@ -58,8 +60,9 @@ class UpdateSurveyRequest(PatchRequest):
     public_slug: Slug | None = None
 
 
-class SurveyRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class SurveyResponse(msgspec.Struct):
+    """``published_version_number`` addresses the published version the way the
+    version routes do."""
 
     id: Annotated[SurveyId, Gt(0)]
     project_id: Annotated[ProjectId, Gt(0)]
@@ -67,13 +70,13 @@ class SurveyRead(BaseModel):
     visibility: SurveyVisibility
     public_slug: Slug | None
     default_response_store_id: ResponseStoreId | None
-    published_version_id: SurveyVersionId | None
+    published_version_number: SurveyVersionNumber | None
     created_by_user_id: UserId | None
     created_at: Timestamp
     updated_at: Timestamp
 
 
-class SurveyPermissions(BaseModel):
+class SurveyPermissionsResponse(msgspec.Struct):
     permissions: list[PermissionName]
 
 
@@ -95,7 +98,7 @@ class SaveContentRequest(BaseModel):
     content: SurveyContent
 
 
-class VersionDetail(VersionRead):
+class VersionDetailResponse(VersionResponse):
     content: SurveyContent | None
 
 
@@ -129,7 +132,7 @@ class UpdateLinkRequest(PatchRequest):
     expires_at: Expiry | None = None
 
 
-class LinkRead(BaseModel):
+class LinkResponse(msgspec.Struct):
     id: SurveyLinkId
     name: SurveyLinkName
     is_active: bool
@@ -143,7 +146,7 @@ class LinkRead(BaseModel):
     created_at: Timestamp
 
 
-class LinkUrlRead(BaseModel):
+class LinkUrlResponse(msgspec.Struct):
     """The link's respondent address: its signed invitation and the survey's
     welcome page. Given only when asked for."""
 
@@ -156,5 +159,5 @@ class AIImportRequest(BaseModel):
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
-class AIImportResponse(BaseModel):
+class AIImportResponse(msgspec.Struct):
     content: SurveyContent

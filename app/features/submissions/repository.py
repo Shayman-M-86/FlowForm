@@ -5,11 +5,16 @@ from app.models.orm import SubmissionSession, SurveyKeyVersion, SurveyVersion
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId
 
 
-async def list_sessions(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int) -> list[SubmissionSession]:
+async def list_sessions(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int) -> list[Row]:
+    """Each session with the number of its version."""
     return list(
         (
-            await session.scalars(
-                select(SubmissionSession)
+            await session.execute(
+                select(SubmissionSession, SurveyVersion.version_number)
+                .join(
+                    SurveyVersion,
+                    (SurveyVersion.survey_id == SubmissionSession.survey_id) & (SurveyVersion.id == SubmissionSession.survey_version_id),
+                )
                 .where(SubmissionSession.project_id == project_id, SubmissionSession.survey_id == survey_id)
                 .order_by(SubmissionSession.started_at.desc(), SubmissionSession.id)
                 .offset(offset)

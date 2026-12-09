@@ -1,6 +1,7 @@
 """Issuance, completion and recovery with real crypto and an in-memory KMS double."""
 
 import asyncio
+import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -10,9 +11,10 @@ from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID
 
+import msgspec
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
@@ -31,6 +33,9 @@ from app.models.schema.survey_document.validation.submissions import SubmissionS
 from app.models.schema.types import ProjectId, SnapshotRevision, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId
 from app.repositories import responses
 from app.workers.submission_cleanup import cleanup_batch
+
+# A published document as Postgres returns jsonb text.
+STORED_DOCUMENT = '{"title": "Study", "sections": []}'
 
 
 def grant(subject_id: Any, link_id: Any, single_use: bool) -> SurveyAccessGrant:
@@ -62,8 +67,7 @@ def issued(monkeypatch, transaction, credential):
     keys = SurveyKeys(kms, "test", "encryption-arn", "linkage-arn")
     rows = {}
     survey = SimpleNamespace(id=2, project_id=1, default_response_store_id=3)
-    content = SurveyContent(title="Study", sections=[])
-    version = SimpleNamespace(id=4, content=content)
+    version = SimpleNamespace(id=4)
     link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6))
     subject = SimpleNamespace(id=UUID(int=6), subject_code="subject")
 
@@ -75,7 +79,7 @@ def issued(monkeypatch, transaction, credential):
         return key
 
     store = SimpleNamespace(id=3, connection_reference={"bind_key": "response"})
-    entry = repository.StartContext(survey=survey, version=version, store=store, key=None, subject=subject)  # type: ignore[arg-type]
+    entry = repository.StartContext(survey=survey, version=version, content_json=STORED_DOCUMENT, store=store, key=None, subject=subject)  # type: ignore[arg-type]
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=entry))
     monkeypatch.setattr(repository, "consume_link", AsyncMock(return_value=link.id))
     monkeypatch.setattr(repository, "active_key", AsyncMock(return_value=None))
@@ -112,6 +116,23 @@ def test_start_commits_core_with_protected_material(issued, transaction):
     assert issued.record.key_version == issued.key.version
 
 
+def test_start_validates_the_document_but_does_not_send_it_again(issued, monkeypatch, transaction):
+    # Resolution already gave the document of the version the access token pins.
+    assert set(msgspec.structs.asdict(issued.response)) == {
+        "status",
+        "started_at",
+        "expires_at",
+        "subject_code",
+        "submission_token",
+        "completion_token",
+    }
+    invalid = dataclasses.replace(issued.context, content_json='{"title": "", "sections": []}')
+    monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=invalid))
+    with pytest.raises(ValidationError):
+        asyncio.run(issued.service.start(transaction, None, issued.request))
+    assert transaction.outcome == "rolled back"
+
+
 def test_start_uses_the_key_a_concurrent_start_inserted_first(issued, monkeypatch, transaction):
     active_key = AsyncMock(return_value=issued.key)
     create_session = AsyncMock()
@@ -138,8 +159,8 @@ def test_entry_claims_only_an_assigned_link_with_one_conditional_write(issued, m
             asyncio.run(issued.service.start(transaction, None, request))
         assert transaction.outcome == "rolled back"
     else:
-        response = asyncio.run(issued.service.start(transaction, None, request))
-        assert response.survey_version_id == issued.context.version.id
+        asyncio.run(issued.service.start(transaction, None, request))
+        assert create_session.await_args_list[0].args[1].survey_version_id == issued.context.version.id
         assert transaction.outcome == "committed"
     assert consume.await_count == (1 if assigned else 0)
     assert create_session.await_count == 1
@@ -186,7 +207,9 @@ def test_completion_does_not_claim_an_unobserved_revision(issued, monkeypatch, t
 
 def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch, transaction):
     material = SimpleNamespace(
-        SubmissionSession=issued.record, SurveyKeyVersion=issued.key, SurveyVersion=SimpleNamespace(content=SurveyContent(title="Study", sections=[]))
+        SubmissionSession=issued.record,
+        SurveyKeyVersion=issued.key,
+        SurveyVersion=SimpleNamespace(version_number=1, content=SurveyContent(title="Study", sections=[])),
     )
     monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
     monkeypatch.setattr(responses, "get_response", AsyncMock(return_value=None))

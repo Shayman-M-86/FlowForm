@@ -18,7 +18,7 @@ from app.models.orm.project_subject import (
 from app.models.orm.response_store import ResponseStore
 from app.models.orm.subject_ip_observation import SubjectIpObservation
 from app.models.orm.submission_session import SubmissionSession
-from app.models.orm.survey import Survey, SurveyVersion
+from app.models.orm.survey import Survey, SurveyVersion, document_json
 from app.models.orm.survey_key import SurveyKeyVersion
 from app.models.orm.survey_link import SurveyLink
 from app.models.orm.survey_role import (
@@ -49,6 +49,7 @@ __all__ = (
     "SurveyMembershipRole",
     "SurveyRole",
     "SurveyVersion",
+    "document_json",
     "TimestampMixin",
     "User",
     "project_role_permissions",

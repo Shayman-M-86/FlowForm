@@ -1,7 +1,9 @@
-"""Contracts owned by the projects feature."""
+"""Contracts owned by the projects feature: Pydantic requests, msgspec responses
+(``app/models/schema/responses.py``)."""
 
 from typing import Annotated, ClassVar
 
+import msgspec
 from annotated_types import Gt
 from pydantic import BaseModel, ConfigDict
 
@@ -37,9 +39,7 @@ class UpdateProjectRequest(PatchRequest):
     slug: Slug | None = None
 
 
-class ProjectRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class ProjectResponse(msgspec.Struct):
     id: Annotated[ProjectId, Gt(0)]
     name: ProjectName
     slug: Slug
@@ -47,7 +47,7 @@ class ProjectRead(BaseModel):
     created_at: Timestamp
 
 
-class ProjectPermissions(BaseModel):
+class ProjectPermissionsResponse(msgspec.Struct):
     permissions: list[PermissionName]
 
 
@@ -69,7 +69,7 @@ class UpdateRoleRequest(PatchRequest):
     permissions: frozenset[ProjectPermission] | None = None
 
 
-class RoleRead(BaseModel):
+class RoleResponse(msgspec.Struct):
     id: ProjectRoleId
     project_id: ProjectId
     name: RoleName
@@ -88,7 +88,7 @@ class UpdateMemberRequest(PatchRequest):
     status: ProjectMemberStatus | None = None
 
 
-class MemberRead(BaseModel):
+class MemberResponse(msgspec.Struct):
     """One member of the project in the request path. ``is_owner``: holds the
     Owner role, so the membership cannot be changed or removed."""
 
@@ -112,7 +112,7 @@ class SendInvitationRequest(BaseModel):
     message: InvitationMessage | None = None
 
 
-class InvitationRead(BaseModel):
+class InvitationResponse(msgspec.Struct):
     """A pending invitation to the project in the request path.
     ``invited_by_*`` is null once the inviting user is deleted."""
 
@@ -143,7 +143,7 @@ class UpdateSurveyRoleRequest(PatchRequest):
     permissions: frozenset[SurveyPermission] | None = None
 
 
-class SurveyRoleRead(BaseModel):
+class SurveyRoleResponse(msgspec.Struct):
     id: SurveyRoleId
     project_id: ProjectId
     name: RoleName
@@ -158,7 +158,7 @@ class SetSurveyRoleRequest(BaseModel):
     role_id: SurveyRoleId
 
 
-class SurveyMemberRead(BaseModel):
+class SurveyMemberResponse(msgspec.Struct):
     """A project member holding a role on the survey in the request path."""
 
     membership_id: MembershipId

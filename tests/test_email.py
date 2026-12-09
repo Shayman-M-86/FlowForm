@@ -14,7 +14,7 @@ from litestar.testing import TestClient
 
 from app.capabilities.email import service
 from app.capabilities.email.api import EMAIL_DEPENDENCIES, email_lifespan
-from app.capabilities.email.errors import EmailSendError
+from app.capabilities.email.errors import EmailNotConfiguredError, EmailSendError
 from app.capabilities.email.service import EmailService
 from app.capabilities.email.worker import worker_email
 
@@ -67,9 +67,10 @@ def test_sends_rendered_html_and_text(ses):
     assert "Hi there" in body["Text"]["Data"]
 
 
-def test_disabled_sends_nothing_and_opens_no_client(monkeypatch):
+def test_disabled_refuses_to_send_and_opens_no_client(monkeypatch):
     monkeypatch.setattr(service, "get_session", lambda: pytest.fail("created an SES client"))
-    assert asyncio.run(send(service_for(None))) is None
+    with pytest.raises(EmailNotConfiguredError):
+        asyncio.run(send(service_for(None)))
 
 
 def test_missing_template_variable_is_an_error(ses):

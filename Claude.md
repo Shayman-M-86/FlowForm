@@ -27,7 +27,7 @@ Features represent functional areas of the API. For example, surveys manages sur
 Each feature owns the components necessary to implement its functionality.
 Component Responsibility
 routes.py Declares Litestar endpoints and delegates to services.
-schemas.py Defines endpoint-specific request and response models.
+schemas.py Defines endpoint-specific request models (Pydantic, `...Request`) and response models (msgspec structs, `...Response`).
 service.py Implements business logic and coordinates operations.
 repository.py Defines database queries and persistence operations.
 errors.py Defines feature-specific application errors.
@@ -107,7 +107,7 @@ Shared models represent reusable data structures rather than endpoint-specific A
 For example, a shared SurveyDefinition may be incorporated into multiple request or response schemas without duplicating its definition.
 
 - app/models/ contains shared, transport-independent data structures.
-- Feature schemas.py defines request and response contracts.
+- Feature schemas.py defines request and response contracts. Requests are Pydantic models, validated where they enter. Responses are `msgspec.Struct`s named `...Response`, built without validation from data the application already holds, usually with `from_row` (app/models/schema/responses.py); never construct a Pydantic model to return it. A listing returns its own `PageResponse` subclass (`SubjectPageResponse`), so OpenAPI names it plainly. A survey document a route only passes on is read as text (`document_json`) and sent unparsed (`stored_document`); parse and validate a document only where the server uses it.
 - app/database/models/ contains database table mappings.
 Separate representations are introduced only when their responsibilities or validation requirements differ.
 Errors are defined close to the component that understands them.
@@ -155,7 +155,7 @@ FlowForm uses centralized dependency construction with Litestar dependency injec
 
 - Core constructs long-lived services, capabilities, and infrastructure clients at startup.
 - `create_app` constructs in five fixed, labelled stages, each using only earlier ones: settings, integrations (external systems and infrastructure clients), guards, capabilities, feature services. It then assembles the Litestar app from them without constructing anything new.
-- Feature services receive shared dependencies through their constructors and are reused across requests. A service instance subclasses `FeatureService` (`app/api/services.py`) and sets `dependency_key`, the route parameter name that receives it; `create_app` holds it in a variable of that name and passes it to `provide_services`, which refuses it at startup if no variable of that name holds it.
+- Feature services receive shared dependencies through their constructors and are reused across requests. A service instance subclasses `FeatureService` (`app/api/services.py`) and sets `dependency_key`, the route parameter name that receives it; a route declares it as `name: Service[TheService]` (no per-request type check); `create_app` holds it in a variable of that name and passes it to `provide_services`, which refuses it at startup if no variable of that name holds it.
 - Litestar injects existing service instances and request-scoped resources into routes.
 - Request-specific resources, such as database sessions and authorization contexts, are passed to service methods rather than stored on shared instances.
 - Workers reuse shared infrastructure but manage their own execution-scoped resources.

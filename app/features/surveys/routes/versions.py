@@ -7,16 +7,16 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.database.sessions import DbSession
-from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetail
+from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
 from app.features.surveys.services import versions as service
-from app.models.schema.survey_versions import VersionRead
+from app.models.schema.survey_versions import VersionResponse
 from app.models.schema.types import PathProjectId, PathSurveyId, PathVersionNumber, UserId
 
 ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
 
 
 @get(ROUTE + "/versions", opt={"permission": PERMISSIONS.survey.view})
-async def list_versions(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> list[VersionRead]:
+async def list_versions(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> list[VersionResponse]:
     return await service.list_versions(core_session, survey_id)
 
 
@@ -27,7 +27,7 @@ async def create_version(
     request: Request[UserId, dict, State],
     core_session: DbSession,
     data: JSONBody[CreateVersionRequest | None] = None,
-) -> VersionRead:
+) -> VersionResponse:
     """A new draft: empty, or a copy of the content of version ``copy_from``."""
     return await service.create_version(core_session, request.user, survey_id, data)
 
@@ -35,7 +35,7 @@ async def create_version(
 @get(ROUTE + "/versions/{version_number:int}", opt={"permission": PERMISSIONS.survey.view})
 async def get_version(
     project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
-) -> VersionDetail:
+) -> VersionDetailResponse:
     return await service.get_version(core_session, survey_id, version_number)
 
 
@@ -46,7 +46,7 @@ async def save_content(
     version_number: PathVersionNumber,
     data: JSONBody[SaveContentRequest],
     core_session: DbSession,
-) -> VersionRead:
+) -> VersionResponse:
     return await service.save_content(core_session, survey_id, version_number, data)
 
 
@@ -57,7 +57,7 @@ async def save_content(
 )
 async def publish_version(
     project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
-) -> VersionRead:
+) -> VersionResponse:
     return await service.publish_version(core_session, survey_id, version_number)
 
 
@@ -68,7 +68,7 @@ async def publish_version(
 )
 async def archive_version(
     project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
-) -> VersionRead:
+) -> VersionResponse:
     return await service.archive_version(core_session, survey_id, version_number)
 
 

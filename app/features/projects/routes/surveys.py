@@ -7,7 +7,13 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.database.sessions import DbSession
-from app.features.projects.schemas import CreateSurveyRoleRequest, SetSurveyRoleRequest, SurveyMemberRead, SurveyRoleRead, UpdateSurveyRoleRequest
+from app.features.projects.schemas import (
+    CreateSurveyRoleRequest,
+    SetSurveyRoleRequest,
+    SurveyMemberResponse,
+    SurveyRoleResponse,
+    UpdateSurveyRoleRequest,
+)
 from app.features.projects.services import members, roles
 from app.models.schema.types import PathMembershipId, PathProjectId, PathSurveyId, PathSurveyRoleId
 
@@ -19,19 +25,19 @@ ROUTE = "/projects/{project_id:int}"
 
 
 @get(ROUTE + "/survey-roles", opt=MANAGE_ROLES)
-async def list_roles(project_id: PathProjectId, core_session: DbSession) -> list[SurveyRoleRead]:
+async def list_roles(project_id: PathProjectId, core_session: DbSession) -> list[SurveyRoleResponse]:
     return await roles.list_survey_roles(core_session, project_id)
 
 
 @post(ROUTE + "/survey-roles", opt=MANAGE_ROLES)
-async def create_role(project_id: PathProjectId, data: JSONBody[CreateSurveyRoleRequest], core_session: DbSession) -> SurveyRoleRead:
+async def create_role(project_id: PathProjectId, data: JSONBody[CreateSurveyRoleRequest], core_session: DbSession) -> SurveyRoleResponse:
     return await roles.create_survey_role(core_session, project_id, data)
 
 
 @patch(ROUTE + "/survey-roles/{role_id:int}", opt=MANAGE_ROLES)
 async def update_role(
     project_id: PathProjectId, role_id: PathSurveyRoleId, data: JSONBody[UpdateSurveyRoleRequest], core_session: DbSession
-) -> SurveyRoleRead:
+) -> SurveyRoleResponse:
     return await roles.update_survey_role(core_session, project_id, role_id, data)
 
 
@@ -49,7 +55,7 @@ survey_role_router = Router(
 
 
 @get(ROUTE + "/surveys/{survey_id:int}/members", opt=MANAGE_MEMBERS)
-async def list_members(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> list[SurveyMemberRead]:
+async def list_members(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> list[SurveyMemberResponse]:
     """The members holding a role on the survey, earliest assigned first."""
     return await members.list_survey_members(core_session, project_id, survey_id)
 
@@ -61,7 +67,7 @@ async def set_role(
     membership_id: PathMembershipId,
     data: JSONBody[SetSurveyRoleRequest],
     core_session: DbSession,
-) -> SurveyMemberRead:
+) -> SurveyMemberResponse:
     """Give the member this role on the survey, replacing any role it held there."""
     return await members.set_survey_role(core_session, project_id, survey_id, membership_id, data)
 
