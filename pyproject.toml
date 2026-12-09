@@ -30,6 +30,7 @@ dependencies = [
     "jinja2>=3.1,<4",
     "auth0-python>=5,<6",
     "cbor2>=6.3.0",
+    "openai>=2,<3",
 ]
 
 [dependency-groups]

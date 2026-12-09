@@ -268,3 +268,28 @@ When enabling OTLP, configure Alloy to forward logs to Loki and traces to Tempo,
 Use `logging.getLogger(__name__)` for logs, `trace.get_tracer(__name__)` for spans, and the normal named `audit_log` from `app.integrations.observability` for best-effort audit events. Durable audit records belong in the database.
 
 Initialization assumes one app factory call per worker and no other owner of global OpenTelemetry providers or instrumentors. Shutdown removes instrumentors and flushes both providers; it does not reset SDK globals for another app instance. Tests explicitly reset both trace and logging globals between apps. The locked SQLAlchemy 2.1 release is covered by integration tests, with the instrumentor's outdated `<2.1` dependency check bypassed.
+
+## Public surveys, AI drafts and submission management
+
+- `GET /respondent/surveys?page=1&page_size=20` lists public survey metadata
+  anonymously (maximum page size 100), including public surveys awaiting publication.
+- `POST /surveys/ai-import` takes `{"prompt":"..."}` from a signed-in user and
+  returns `{"content":...}` validated against the current survey document schema.
+  It creates no database records. Set `FLOWFORM_OPENAI_API_KEY` and optionally
+  `FLOWFORM_OPENAI_MODEL` (default `gpt-4.1-mini`). Missing configuration or a
+  failed/invalid provider response returns 503. Provider response storage is disabled.
+- `POST /projects/{project_id}/surveys/{survey_id}/submissions/export` downloads
+  CSV (default) or JSON. Its body accepts `format`, `session_ids` (optional;
+  an empty list exports nothing), and `include_decrypted_answer_values` (default
+  false). Rows describe each session's survey fields; values and answer states
+  appear only when requested. Exports over 10,000 sessions return 422 rather
+  than a truncated file. CSV protects text cells against spreadsheet formulas.
+- `DELETE /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}`
+  erases the encrypted response before deleting core session metadata and returns
+  204. It preserves the subject and link consumption state. A locator-only marker
+  with no answer data remains at the maximum revision to block outstanding save
+  credentials. Core metadata remains available for retry if erasure or the core
+  commit fails; the two databases do not share an atomic transaction.
+
+Export and deletion both require a fresh `submission:view` permission check,
+matching the legacy API's authorization. Their responses use `Cache-Control: no-store`.

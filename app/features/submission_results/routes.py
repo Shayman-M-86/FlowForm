@@ -1,11 +1,12 @@
-from litestar import Router, get
+from litestar import Response, Router, delete, get, post
 from litestar.datastructures import CacheControlHeader
 from litestar.di import NamedDependency
+from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission, require_user
 from app.api.pagination import Page, PageNumber, PageSize
 from app.database.sessions import DbSession
-from app.features.submission_results.schemas import ResponseRead, SessionRead
+from app.features.submission_results.schemas import ExportResultsRequest, ResponseRead, SessionRead
 from app.features.submission_results.service import ResultService
 from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
 
@@ -35,9 +36,36 @@ async def get_response(
     return await submission_result_service.get(core_session, response_session, project_id, survey_id, session_id)
 
 
+@post("/export", status_code=200, cache_control=CacheControlHeader(no_store=True))
+async def export_results(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    data: JSONBody[ExportResultsRequest],
+    core_session: DbSession,
+    response_session: DbSession,
+    submission_result_service: NamedDependency[ResultService],
+) -> Response[str]:
+    exported = await submission_result_service.export(core_session, response_session, project_id, survey_id, data)
+    return Response(
+        content=exported.body, media_type=exported.media_type, headers={"Content-Disposition": f'attachment; filename="{exported.filename}"'}
+    )
+
+
+@delete("/{session_id:uuid}", cache_control=CacheControlHeader(no_store=True))
+async def delete_submission(
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    session_id: PathSubmissionSessionId,
+    core_session: DbSession,
+    response_session: DbSession,
+    submission_result_service: NamedDependency[ResultService],
+) -> None:
+    await submission_result_service.delete(core_session, response_session, project_id, survey_id, session_id)
+
+
 router = Router(
     path="/projects/{project_id:int}/surveys/{survey_id:int}/submissions",
-    route_handlers=[list_sessions, get_response],
+    route_handlers=[list_sessions, get_response, export_results, delete_submission],
     guards=[require_user, require_permission],
     opt={"permission": PERMISSIONS.submission.view, "resource": "survey", "fresh": True},
     tags=["Submission results"],

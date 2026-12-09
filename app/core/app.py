@@ -26,6 +26,7 @@ from litestar import Litestar
 from litestar.datastructures import State
 from litestar.di import Provide
 from litestar.middleware import DefineMiddleware
+from openai import AsyncOpenAI
 
 from app.api.errors import EXCEPTION_HANDLERS
 from app.api.guards.machine import MachineClientGuard
@@ -38,7 +39,6 @@ from app.capabilities.email.service import EmailService
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import MAX_CREDENTIAL_LIFETIME, SubmissionIssuer, SubmissionVerifier, verification_keys
-from app.capabilities.fake_encryption.encryption import FakeEncryption
 from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
@@ -46,7 +46,7 @@ from app.core.settings import Settings
 from app.database.config import database_configs
 from app.features.account.service import AccountService
 from app.features.account_invitations.service import AccountInvitationService
-from app.features.fake_encryption.service import FakeEncryptionService
+from app.features.ai_import.service import AIImportService
 from app.features.project_invitations.service import InvitationService
 from app.features.respondent_links.service import RespondentLinkService
 from app.features.submission_results.service import ResultService
@@ -54,7 +54,6 @@ from app.features.submission_sessions.service import SessionService
 from app.features.submission_snapshots.service import SnapshotService
 from app.features.survey_links.service import SurveyLinkService
 from app.integrations.auth0.management import create_auth0_management
-from app.integrations.fake_kms import FakeKMSClient
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.kms import KMS
 from app.integrations.observability import configure_observability
@@ -68,9 +67,10 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # ── 2. Integrations ─────────────────────────────────────────────────────────
     # External systems and infrastructure clients. Uses: settings.
     http = httpx.AsyncClient(timeout=5, follow_redirects=False)
+    openai = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value(), timeout=30, max_retries=1) if settings.openai_api_key else None
+    openai_lifespans = [openai] if openai is not None else []
     core_db, response_db = database_configs(settings)
     telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
-    fake_kms = FakeKMSClient(key_id="fake-key-1")  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
     kms = KMS(settings.aws_region, settings.submission_encryption_kms_key is not None)
 
@@ -81,7 +81,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
 
     # ── 4. Capabilities ─────────────────────────────────────────────────────────
     # Reusable application functionality. Uses: settings, integrations.
-    fake_encryption = FakeEncryption(fake_kms)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     email = EmailService(settings.email_from_address, settings.aws_region)  # SES opens in email_lifespan
     submission_issuer = SubmissionIssuer(
         settings.submission_signing_private_key.get_secret_value() if settings.submission_signing_private_key else None,
@@ -104,7 +103,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
 
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
-    fake_encryption_service = FakeEncryptionService(fake_encryption)  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
     invitation_service = InvitationService(email, str(settings.site_url))
     respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
     survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.site_url))
@@ -113,6 +111,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     submission_session_service = SessionService(survey_access, survey_keys, submission_issuer, response_recovery)
     snapshot_service = SnapshotService(submission_verifier)
     submission_result_service = ResultService(response_recovery)
+    ai_import_service = AIImportService(openai, settings.openai_model)
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(
@@ -123,7 +122,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
         dependencies={
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
             **provide_services(
-                fake_encryption_service,  # TODO(fake-encryption-demo)
                 invitation_service,
                 survey_link_service,
                 respondent_link_service,
@@ -132,6 +130,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 submission_session_service,
                 snapshot_service,
                 submission_result_service,
+                ai_import_service,
             ),
         },
         middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
@@ -141,6 +140,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             partial(key_cache_lifespan, settings=settings),
             partial(email_lifespan, email=email),
             partial(kms_lifespan, kms=kms),
+            *openai_lifespans,
             *telemetry_lifespans,
         ],
         logging_config=logging_config(settings),

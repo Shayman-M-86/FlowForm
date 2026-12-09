@@ -1,10 +1,12 @@
 """Read/delete response rows by recovered locator; never resolve core identities."""
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.orm import EncryptedResponse
-from app.models.schema.types import ResponseLocator
+from app.models.schema.survey_document.validation.submissions import MAX_REVISION
+from app.models.schema.types import ProtocolVersion, ResponseLocator
 
 
 async def revision(session: AsyncSession, locator: ResponseLocator) -> tuple[int, int] | None:
@@ -22,3 +24,24 @@ async def get_response(session: AsyncSession, locator: ResponseLocator) -> Encry
 
 async def delete_response(session: AsyncSession, locator: ResponseLocator) -> None:
     await session.execute(delete(EncryptedResponse).where(EncryptedResponse.response_locator == locator))
+
+
+async def erase_response(session: AsyncSession, locator: ResponseLocator, protocol: ProtocolVersion) -> None:
+    """Erase ciphertext and block outstanding stateless save tokens permanently.
+
+    A one-byte marker at the maximum revision satisfies table constraints and
+    cannot pass a save's strictly-greater-revision condition. Upsert also
+    handles sessions which have not saved yet and concurrent in-flight saves.
+    """
+    statement = insert(EncryptedResponse).values(
+        response_locator=locator,
+        protocol_version=protocol,
+        revision=MAX_REVISION,
+        encrypted_payload=b"\x00",
+    )
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[EncryptedResponse.response_locator],
+            set_={"revision": MAX_REVISION, "encrypted_payload": b"\x00"},
+        )
+    )

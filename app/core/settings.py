@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     permission_signing_secret: SecretStr = Field(min_length=32)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     cors_origins: list[str] = []
+    openai_api_key: SecretStr | None = None
+    openai_model: str = Field(default="gpt-4.1-mini", min_length=1)
     # Host-wide key cache shared by all workers (see app/integrations/key_cache.py).
     # Workers share it only when name, capacity and directory match; use a
     # distinct name per deployment on a shared host. A directory override must

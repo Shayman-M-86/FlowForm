@@ -3,13 +3,14 @@
 from app.features.account.routes import router as account_router
 from app.features.account_invitations.routes import public_router as account_invitation_public_router
 from app.features.account_invitations.routes import router as account_invitation_router
-from app.features.fake_encryption.routes import router as fake_encryption_router  # TODO(fake-encryption-demo)
+from app.features.ai_import.routes import router as ai_import_router
 from app.features.health.routes import router as health_router
 from app.features.participants.routes import router as participant_router
 from app.features.project_invitations.routes import router as project_invitation_router
 from app.features.project_members.routes import router as project_member_router
 from app.features.project_roles.routes import router as project_role_router
 from app.features.projects.routes import router as project_router
+from app.features.public_surveys.routes import router as public_survey_router
 from app.features.respondent_links.routes import router as respondent_link_router
 from app.features.subjects.routes import router as subject_router
 from app.features.submission_results.routes import router as submission_result_router
@@ -25,6 +26,8 @@ from app.features.users.routes import router as user_router
 
 routers = [
     health_router,
+    ai_import_router,
+    public_survey_router,
     project_router,
     project_role_router,
     project_member_router,
@@ -45,5 +48,4 @@ routers = [
     submission_snapshot_router,
     submission_result_router,
     user_router,
-    fake_encryption_router,  # TODO(fake-encryption-demo): TEMPORARY AND FAKE
 ]

@@ -1,4 +1,7 @@
-from pydantic import BaseModel, ConfigDict, field_validator
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.schema.enums import SubmissionSessionStatus
 from app.models.schema.survey_document.validation.submissions import RevisionText, SubmissionSnapshot
@@ -27,3 +30,18 @@ class ResponseRead(BaseModel):
     session: SessionRead
     revision: RevisionText | None
     snapshot: SubmissionSnapshot | None
+
+
+class ExportResultsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["csv", "json"] = "csv"
+    include_decrypted_answer_values: bool = False
+    session_ids: Annotated[list[SubmissionSessionId], Field(max_length=10000)] | None = None
+
+
+@dataclass(frozen=True)
+class ResultsExport:
+    body: str
+    media_type: str
+    filename: str

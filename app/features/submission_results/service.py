@@ -5,8 +5,9 @@ from app.api.services import FeatureService
 from app.capabilities.encryption.errors import InvalidProtectedMaterialError
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.features.submission_results import repository
-from app.features.submission_results.errors import ResponseNotFoundError
-from app.features.submission_results.schemas import ResponseRead, SessionRead
+from app.features.submission_results.errors import ExportTooLargeError, ResponseNotFoundError
+from app.features.submission_results.schemas import ExportResultsRequest, ResponseRead, ResultsExport, SessionRead
+from app.features.submission_results.services.export import answer_rows, format_export
 from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.survey_document.validation.validator import validate_snapshot
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId
@@ -43,3 +44,48 @@ class ResultService(FeatureService):
             except ValueError as error:
                 raise InvalidProtectedMaterialError from error
         return ResponseRead(session=SessionRead.model_validate(record), revision=str(row.revision) if row else None, snapshot=snapshot)
+
+    async def export(
+        self,
+        session: AsyncSession,
+        response_session: AsyncSession,
+        project_id: ProjectId,
+        survey_id: SurveyId,
+        data: ExportResultsRequest,
+    ) -> ResultsExport:
+        rows = []
+        after = None
+        count = 0
+        while records := await repository.export_batch(session, project_id, survey_id, data.session_ids, after):
+            count += len(records)
+            if count > 10000:
+                raise ExportTooLargeError
+            for record in records:
+                material = await repository.get_material(session, project_id, survey_id, record.id)
+                if material is None:
+                    raise ResponseNotFoundError
+                response = (
+                    await self.get(session, response_session, project_id, survey_id, record.id) if data.include_decrypted_answer_values else None
+                )
+                rows.extend(answer_rows(SessionRead.model_validate(record), material.SurveyVersion.content, response))
+            after = records[-1].id
+        return format_export(rows, data.format, survey_id)
+
+    async def delete(
+        self,
+        session: AsyncSession,
+        response_session: AsyncSession,
+        project_id: ProjectId,
+        survey_id: SurveyId,
+        session_id: SubmissionSessionId,
+    ) -> None:
+        # Keep core metadata until ciphertext erasure commits, so failures can be retried.
+        async with session.begin():
+            material = await repository.get_material(session, project_id, survey_id, session_id, lock=True)
+            if material is None:
+                raise ResponseNotFoundError
+            record, key = material.SubmissionSession, material.SurveyKeyVersion
+            locator = await self.recovery.locator(record, key)
+            async with response_session.begin():
+                await responses.erase_response(response_session, locator, record.protocol_version)
+            await repository.delete_session(session, project_id, survey_id, session_id)
