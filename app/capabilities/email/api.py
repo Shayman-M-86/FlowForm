@@ -2,7 +2,7 @@
 
 ``create_app`` constructs the service (no I/O) and registers its lifespan:
 
-    email = EmailService(settings.email_from_address, settings.aws_region)
+    email = EmailService(settings.flowform.email.from_address, settings.flowform.aws.region)
     Litestar(..., lifespan=[partial(email_lifespan, email=email), ...])
 
 A feature that sends email registers the dependency on its router and

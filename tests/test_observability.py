@@ -39,23 +39,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
-from app.core.settings import Settings
 from app.database.sessions import DbSession
 from app.integrations.observability import audit_log
 from app.models.schema.types import UserId
+from tests.settings_values import make_settings
 
 SECRET_PARAMETER = "s3cr3t-value"
-
-
-def make_settings(health_settings, **overrides):
-    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
-    values: dict[str, Any] = {
-        **health_settings,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-        **overrides,
-    }
-    return Settings(**values)
 
 
 @pytest.fixture
@@ -87,8 +76,8 @@ def exporters(sdk_enabled, monkeypatch):
 
 
 @pytest.fixture
-def traced_app(health_settings, exporters):
-    return create_app(make_settings(health_settings, otel_sdk_disabled=False))
+def traced_app(exporters):
+    return create_app(make_settings(tracing={"enabled": True}))
 
 
 def attribute_values(items) -> str:
@@ -99,9 +88,9 @@ def otel_handlers() -> list[logging.Handler]:
     return [h for h in logging.getLogger().handlers if isinstance(h, LoggingHandler)]
 
 
-def test_telemetry_is_disabled_by_default(health_settings, monkeypatch):
+def test_telemetry_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("OTEL_SDK_DISABLED")
-    app = create_app(make_settings(health_settings))
+    app = create_app(make_settings())
     assert not any(isinstance(p, OpenTelemetryPlugin) for p in app.plugins)
     with TestClient(app) as client:
         assert client.get("/health/live").status_code == 200
@@ -225,14 +214,14 @@ def test_unhandled_exceptions_are_exported_as_errors(traced_app, exporters):
 
 
 @pytest.mark.parametrize("service_name", ["flowform-api", "flowform-worker"])
-def test_configuration_comes_from_standard_environment_variables(health_settings, exporters, monkeypatch, service_name):
+def test_configuration_comes_from_standard_environment_variables(exporters, monkeypatch, service_name):
     monkeypatch.setenv("OTEL_SERVICE_NAME", service_name)
     monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "deployment.environment.name=test")
     monkeypatch.setenv("OTEL_TRACES_SAMPLER", "traceidratio")
     monkeypatch.setenv("OTEL_TRACES_SAMPLER_ARG", "0.25")
     monkeypatch.setenv("OTEL_ATTRIBUTE_COUNT_LIMIT", "2")
 
-    app = create_app(make_settings(health_settings, otel_sdk_disabled=False))
+    app = create_app(make_settings(tracing={"enabled": True}))
     with TestClient(app):
         provider = trace.get_tracer_provider()
         assert isinstance(provider, TracerProvider)

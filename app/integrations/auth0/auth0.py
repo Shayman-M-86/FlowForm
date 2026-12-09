@@ -12,8 +12,8 @@ def create_auth0_client(settings: Settings, client: httpx.AsyncClient) -> ApiCli
 
     return ApiClient(
         ApiClientOptions(
-            domain=settings.auth0_issuer.host,
-            audience=settings.auth0_audience,
+            domain=settings.flowform.auth0.domain,
+            audience=settings.flowform.auth0.audience,
             custom_fetch=fetch,
             dpop_enabled=False,
         )

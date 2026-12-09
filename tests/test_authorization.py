@@ -24,11 +24,11 @@ from app.api.guards.permissions import tokens
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
-from app.core.settings import Settings
 from app.features.respondent.errors import LinkNotFoundError
 from app.features.respondent.services import resolution as respondent_links
 from app.integrations.auth0.auth0 import create_auth0_client
 from app.models.schema.types import UserId
+from tests.settings_values import make_settings
 
 ISSUER = "https://tenant.auth0.com/"
 AUDIENCE = "https://api.flowform.test"
@@ -113,18 +113,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
         return httpx.Response(200, json=jwks(key))
 
     async def run():
-        # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
-        values: dict[str, Any] = {
-            "core_database_url": "sqlite+aiosqlite:///:memory:",
-            "response_database_url": "sqlite+aiosqlite:///:memory:",
-            "auth0_issuer": ISSUER,
-            "site_url": "https://app.flowform.test",
-        }
-        settings = Settings(
-            **values,
-            auth0_audience=AUDIENCE,
-            permission_signing_secret=SecretStr(SECRET),
-        )
+        settings = make_settings()  # the issuer is https://tenant.auth0.com/, ISSUER
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             verifier = create_auth0_client(settings, client)
             for _ in range(3):
@@ -184,22 +173,7 @@ def configured_client(monkeypatch, key):
     lookup = Lookup()
     lookup.provider = provider
     monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", lookup.get_grant)
-    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
-    # _env_file is a pydantic-settings init option outside the field signature.
-    values: dict[str, Any] = {
-        "_env_file": None,
-        "auth0_issuer": ISSUER,
-        "site_url": "https://app.flowform.test",
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-    }
-    settings = Settings(
-        **values,
-        auth0_audience=AUDIENCE,
-        permission_signing_secret=SecretStr(SECRET),
-        cors_origins=["https://app.flowform.test"],
-        auth0_provisioning_client_id=PROVISIONER,
-    )
+    settings = make_settings(cors={"origins": ["https://app.flowform.test"]}, auth0={"provisioning_client_id": PROVISIONER})
     calls: list[int | str] = []
 
     survey = {"permission": "survey:view"}

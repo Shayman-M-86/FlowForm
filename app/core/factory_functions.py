@@ -24,7 +24,7 @@ from app.integrations.kms import KMS
 
 def logging_config(settings: Settings) -> LoggingConfig:
     return LoggingConfig(
-        root={"handlers": ["queue_listener"], "level": settings.log_level},
+        root={"handlers": ["queue_listener"], "level": settings.flowform.logging.level},
         loggers={
             "litestar": {"propagate": True},
             "uvicorn": {"handlers": [], "propagate": True},
@@ -37,10 +37,10 @@ def logging_config(settings: Settings) -> LoggingConfig:
 
 
 def cors_config(settings: Settings) -> CORSConfig | None:
-    if not settings.cors_origins:
+    if not settings.flowform.cors.origins:
         return None
     return CORSConfig(
-        allow_origins=settings.cors_origins,
+        allow_origins=settings.flowform.cors.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token"],

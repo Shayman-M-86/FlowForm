@@ -15,7 +15,7 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 - [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
 - [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
 
-Both database URLs are required. The example environment explicitly selects separate local SQLite files. Set `FLOWFORM_CORE_DATABASE_URL` and `FLOWFORM_RESPONSE_DATABASE_URL` to the corresponding `postgresql+asyncpg://` URLs when using PostgreSQL. Environment variables override values in `.env`. `FLOWFORM_LOG_LEVEL` controls application logging and defaults to `INFO`.
+Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; IAM authentication is not supported yet). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
 
 ## Architecture
 
@@ -249,15 +249,15 @@ def example(key_cache: NamedDependency[SkipValidation[SharedKeyCache]]) -> None:
     key = key_cache.get(f"tenant/{tenant_id}/survey/{survey_id}/key/{version}")
 ```
 
-`get`, `set`, and `delete` are synchronous and never wait for a lock, so call them directly from async handlers. A miss, a busy slot, or a failed `set` is normal; fall back to the source of truth. `FLOWFORM_KEY_CACHE_NAME`, `FLOWFORM_KEY_CACHE_CAPACITY`, and `FLOWFORM_KEY_CACHE_DIRECTORY` configure it; workers share it only when all three match. Startup fails if an existing mapping has a different capacity or the directory is not private tmpfs. The cache is per host: workers on different machines or containers without a shared `/dev/shm` do not share it. In Docker, run all workers in one container or share an IPC namespace.
+`get`, `set`, and `delete` are synchronous and never wait for a lock, so call them directly from async handlers. A miss, a busy slot, or a failed `set` is normal; fall back to the source of truth. `FLOWFORM_CACHE_NAME`, `FLOWFORM_CACHE_CAPACITY`, and `FLOWFORM_CACHE_DIRECTORY` configure it; workers share it only when all three match. Startup fails if an existing mapping has a different capacity or the directory is not private tmpfs. The cache is per host: workers on different machines or containers without a shared `/dev/shm` do not share it. In Docker, run all workers in one container or share an IPC namespace.
 
 Survey and project contracts, the permission query, Auth0 Management API operations, Valkey wiring, speculative execution, and worker jobs are future feature work.
 
 ## Observability
 
-`create_app()` builds logging, plugins and lifespans in place and declares the app with them. Ordinary Python logging writes to stderr at `FLOWFORM_LOG_LEVEL`, independently of telemetry.
+`create_app()` builds logging, plugins and lifespans in place and declares the app with them. Ordinary Python logging writes to stderr at `FLOWFORM_LOGGING_LEVEL`, independently of telemetry.
 
-`configure_observability(settings, engines)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists when `settings.otel_sdk_disabled` is true, which is the default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and both SQLAlchemy engines. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
+`configure_observability(settings, engines)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists unless `FLOWFORM_TRACING_ENABLED` is true; it is false by default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and both SQLAlchemy engines. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
 
 Use standard process environment variables for service resources, exporters, sampling and attribute limits; see `.env.example`. Set `OTEL_SERVICE_NAME=flowform-api` explicitly (otherwise the SDK uses its default service name). The SDK reads the process environment, so use `uv run --env-file .env ...` for values stored in `.env`.
 

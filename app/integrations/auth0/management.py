@@ -113,13 +113,14 @@ class Auth0Management:
 
 def create_auth0_management(settings: Settings, http: httpx.AsyncClient) -> Auth0Management:
     """Construction does no I/O: the first operation fetches the token."""
-    if settings.auth0_management_client_id is None or settings.auth0_management_client_secret is None:
+    auth0 = settings.flowform.auth0
+    if auth0.mgmt_id is None or auth0.mgmt_secret is None:
         return Auth0Management(None)
-    domain = settings.auth0_management_domain or str(settings.auth0_issuer.host)
+    domain = auth0.mgmt_domain or auth0.domain
     tokens = AsyncTokenProvider(
         domain=domain,
-        client_id=settings.auth0_management_client_id,
-        client_secret=settings.auth0_management_client_secret.get_secret_value(),
+        client_id=auth0.mgmt_id,
+        client_secret=auth0.mgmt_secret.get_secret_value(),
     )
     # ``token`` is required but unused: ``async_token`` supplies every request's token.
     api = AsyncAuth0(tenant_domain=domain, token="", async_token=tokens.get_token, httpx_client=http, max_retries=MAX_RETRIES)

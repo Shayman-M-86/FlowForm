@@ -46,7 +46,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.core.app import create_app
-from app.core.settings import Settings
 from app.features.respondent.services.identity import COOKIE_NAME
 from app.integrations.kms import KMS
 from app.models.orm import (
@@ -70,6 +69,7 @@ from app.repositories import responses as snapshot_repository
 from tests.latency_pooling import concurrent_load, install_single_query_ping, pool_settings
 from tests.latency_profiling import Timings
 from tests.latency_sql_templates import UPSERT_VARIANTS
+from tests.settings_values import make_settings
 
 pytestmark = [
     pytest.mark.submission_latency,
@@ -594,9 +594,7 @@ def latency_report() -> Iterator[list[dict]]:
 
 
 @pytest.mark.parametrize("field_count", FIELD_COUNTS, ids=lambda count: f"{count}-fields")
-def test_submission_latency(
-    docker_postgres: Postgres, latency_report: list[dict], field_count: int, monkeypatch, mock_user_auth, health_settings, request
-):
+def test_submission_latency(docker_postgres: Postgres, latency_report: list[dict], field_count: int, monkeypatch, mock_user_auth, request):
     samples = int(os.environ.get("FLOWFORM_LATENCY_SAMPLES", "20"))
     warmup = int(os.environ.get("FLOWFORM_LATENCY_WARMUP", "3"))
     delay_ms = float(os.environ.get("FLOWFORM_LATENCY_KMS_DELAY_MS", "0"))
@@ -629,27 +627,25 @@ def test_submission_latency(
         .private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
         .decode()
     )
-    values: dict = {
-        **health_settings,
-        "_env_file": None,
-        "core_database_url": data.core_url,
-        "response_database_url": data.response_url,
-        "submission_signing_private_key": signing_key,
-        "submission_signing_key_id": "latency",
-        "submission_verification_keys": {},
-        "submission_issuer": "latency:issuer",
-        "submission_audience": "latency:snapshot",
-        "submission_environment": "latency",
-        "submission_store_namespace": "response",
-        "submission_encryption_kms_key": "test-encryption",
-        "submission_linkage_kms_key": "test-linkage",
-        "auth0_management_client_id": None,
-        "auth0_management_client_secret": None,
-        "email_from_address": None,
-        "otel_sdk_disabled": True,
-        "log_level": "WARNING",
-    }
-    app = create_app(Settings(**values))
+    configured = make_settings(
+        data.core_url,
+        data.response_url,
+        submission={
+            "signing_private_key": signing_key,
+            "signing_key_id": "latency",
+            "verification_keys": {},
+            "issuer": "latency:issuer",
+            "audience": "latency:snapshot",
+            "environment": "latency",
+            "store_namespace": "response",
+        },
+        encryption={"kms_key_arn": "test-encryption", "linkage_kms_key_arn": "test-linkage"},
+        auth0={"mgmt_id": None, "mgmt_secret": None},
+        email={"from_address": None},
+        tracing={"enabled": False},
+        logging={"level": "WARNING"},
+    )
+    app = create_app(configured)
     capture = SQLCapture()
     capture.timings = timings
     plugin = app.plugins.get(SQLAlchemyPlugin)

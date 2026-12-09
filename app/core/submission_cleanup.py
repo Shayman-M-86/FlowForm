@@ -5,42 +5,42 @@ import asyncio
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import CLOCK_SKEW
-from app.core.settings import DatabaseUrl
+from app.core.settings import Aws, Databases, EnvironmentSettings, Submission
 from app.integrations.kms import KMS
 from app.workers.submission_cleanup import IN_FLIGHT_GRACE_SECONDS, cleanup_batch
 
 
-class CleanupSettings(BaseSettings):
+class CleanupFlowForm(BaseModel):
+    aws: Aws = Aws()
+    submission: Submission = Submission()
+
+
+class CleanupSettings(EnvironmentSettings):
     """The worker does not load signing secrets or Auth0 credentials."""
 
-    model_config = SettingsConfigDict(env_prefix="FLOWFORM_", env_file=".env", extra="ignore", hide_input_in_errors=True)
-    core_database_url: DatabaseUrl
-    response_database_url: DatabaseUrl
-    aws_region: str = "ap-southeast-2"
-    submission_environment: str = Field(default="development", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
-    submission_store_namespace: str = Field(default="response", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    flowform: CleanupFlowForm = CleanupFlowForm()
+    database: Databases
 
 
 async def run(retention_days: int, batch_size: int) -> int:
     settings = CleanupSettings()
-    kms = KMS(settings.aws_region, enabled=True)
+    kms = KMS(settings.flowform.aws.region, enabled=True)
     recovery = ResponseRecovery(
-        SurveyKeys(kms, settings.submission_environment, None, None),
-        settings.submission_store_namespace,
+        SurveyKeys(kms, settings.flowform.submission.environment, None, None),
+        settings.flowform.submission.store_namespace,
     )
     cutoff = datetime.now(UTC) - timedelta(days=retention_days, seconds=CLOCK_SKEW + IN_FLIGHT_GRACE_SECONDS)
     total = 0
     async with AsyncExitStack() as resources:
-        core_engine = create_async_engine(str(settings.core_database_url.get_secret_value()), hide_parameters=True)
+        core_engine = create_async_engine(str(settings.database.core.url.get_secret_value()), hide_parameters=True)
         resources.push_async_callback(core_engine.dispose)
-        response_engine = create_async_engine(str(settings.response_database_url.get_secret_value()), hide_parameters=True)
+        response_engine = create_async_engine(str(settings.database.response.url.get_secret_value()), hide_parameters=True)
         resources.push_async_callback(response_engine.dispose)
         core_sessions = async_sessionmaker(core_engine, expire_on_commit=False)
         response_sessions = async_sessionmaker(response_engine, expire_on_commit=False)

@@ -1,7 +1,6 @@
 """One error convention: categories in app/core/errors.py, responses in app/api/errors.py."""
 
 import logging
-from typing import Any
 
 import pytest
 from litestar import Router, get
@@ -15,7 +14,7 @@ from app.core.errors import (
     RejectedError,
     UnavailableError,
 )
-from app.core.settings import Settings
+from tests.settings_values import make_settings
 
 
 class SurveyNotFoundError(NotFoundError):
@@ -42,13 +41,8 @@ ERRORS = [
 
 
 @pytest.fixture
-def client(tmp_path, health_settings):
-    values: dict[str, Any] = {
-        **health_settings,
-        "core_database_url": f"sqlite+aiosqlite:///{tmp_path / 'core.db'}",
-        "response_database_url": f"sqlite+aiosqlite:///{tmp_path / 'response.db'}",
-    }
-    app = create_app(Settings(**values))
+def client(tmp_path):
+    app = create_app(make_settings(f"sqlite+aiosqlite:///{tmp_path / 'core.db'}", f"sqlite+aiosqlite:///{tmp_path / 'response.db'}"))
     app.register(Router("/probe", route_handlers=[raising(e) for e in ERRORS]))
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client

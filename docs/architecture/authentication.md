@@ -103,12 +103,12 @@ as audience.
    Action's provisioning client). Authorise it for the **Auth0 Management API**
    with `read:users`, `update:users`, `delete:users`, `create:user_tickets` and
    `delete:guardian_enrollments`.
-2. Set `FLOWFORM_AUTH0_MANAGEMENT_CLIENT_ID` and
-   `FLOWFORM_AUTH0_MANAGEMENT_CLIENT_SECRET`. Unset, account operations
+2. Set `FLOWFORM_AUTH0_MGMT_ID` and `FLOWFORM_AUTH0_MGMT_SECRET` (or the
+   `FLOWFORM_AUTH0_MGMT_SECRET` Docker secret file). Unset, account operations
    answer 503 and the invitation inbox works only for users FlowForm already
    records as verified.
-3. If `FLOWFORM_AUTH0_ISSUER` is a custom domain, set
-   `FLOWFORM_AUTH0_MANAGEMENT_DOMAIN` to the canonical tenant domain
+3. If `FLOWFORM_AUTH0_DOMAIN` is a custom domain, set
+   `FLOWFORM_AUTH0_MGMT_DOMAIN` to the canonical tenant domain
    (`tenant.region.auth0.com`), whose Management API audience is
    `https://{tenant domain}/api/v2/`.
 

@@ -21,23 +21,17 @@ from app.integrations.auth0.errors import (
 )
 from app.integrations.auth0.management import IdentityEmail, create_auth0_management
 from app.models.schema.types import Auth0UserId
+from tests.settings_values import make_settings
 
 USER: Auth0UserId = "auth0|ann"
 
 
-def settings(health_settings, **management) -> Settings:
-    values: dict = {
-        **health_settings,
-        "_env_file": None,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-        **management,
-    }
-    return Settings(**values)
+def settings(**management) -> Settings:
+    return make_settings(auth0=management)
 
 
 @pytest.fixture
-def auth0(monkeypatch, health_settings):
+def auth0(monkeypatch):
     """``(management, requests, respond)``: a configured client whose requests
     are recorded and answered by ``respond(request) -> httpx.Response``."""
     requests: list[httpx.Request] = []
@@ -55,12 +49,7 @@ def auth0(monkeypatch, health_settings):
 
     responder["token"] = token
     monkeypatch.setattr(AsyncTokenProvider, "get_token", get_token)
-    configured = settings(
-        health_settings,
-        auth0_management_client_id="client",
-        auth0_management_client_secret="secret",
-        auth0_management_domain="tenant.au.auth0.com",
-    )
+    configured = settings(mgmt_id="client", mgmt_secret="secret", mgmt_domain="tenant.au.auth0.com")
     management = create_auth0_management(configured, httpx.AsyncClient(transport=httpx.MockTransport(handle)))
 
     def respond(function=None, *, token=None):
@@ -141,8 +130,8 @@ def test_mirroring_a_proof_logs_provider_failures(auth0, caplog, failure):
     assert "FlowForm's record stands" in caplog.text
 
 
-def test_mirroring_a_proof_without_credentials_only_logs(health_settings, caplog):
-    management = create_auth0_management(settings(health_settings), httpx.AsyncClient())
+def test_mirroring_a_proof_without_credentials_only_logs(caplog):
+    management = create_auth0_management(settings(), httpx.AsyncClient())
     asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
     assert "FlowForm's record stands" in caplog.text
 
@@ -204,13 +193,13 @@ def test_deleting_an_identity_already_gone_succeeds(auth0):
     assert len(requests) == 1
 
 
-def test_without_credentials_every_operation_is_unavailable(health_settings):
-    management = create_auth0_management(settings(health_settings), httpx.AsyncClient())
+def test_without_credentials_every_operation_is_unavailable():
+    management = create_auth0_management(settings(), httpx.AsyncClient())
     with pytest.raises(AccountManagementNotConfiguredError):
         asyncio.run(management.get_email(USER))
 
 
-def test_the_issuer_host_is_the_default_management_domain(health_settings, monkeypatch):
+def test_the_login_domain_is_the_default_management_domain(monkeypatch):
     seen: list[str] = []
     real_init = AsyncTokenProvider.__init__
 
@@ -219,16 +208,14 @@ def test_the_issuer_host_is_the_default_management_domain(health_settings, monke
         real_init(self, domain=domain, **kwargs)
 
     monkeypatch.setattr(AsyncTokenProvider, "__init__", init)
-    create_auth0_management(
-        settings(health_settings, auth0_management_client_id="client", auth0_management_client_secret="secret"), httpx.AsyncClient()
-    )
+    create_auth0_management(settings(mgmt_id="client", mgmt_secret="secret"), httpx.AsyncClient())
     assert seen == ["tenant.auth0.com"]
 
 
-@pytest.mark.parametrize("credentials", [{"auth0_management_client_id": "client"}, {"auth0_management_client_secret": "secret"}])
-def test_management_credentials_come_in_pairs(health_settings, credentials):
+@pytest.mark.parametrize("credentials", [{"mgmt_id": "client"}, {"mgmt_secret": "secret"}])
+def test_management_credentials_come_in_pairs(credentials):
     with pytest.raises(ValueError, match="both"):
-        settings(health_settings, **credentials)
+        settings(**credentials)
 
 
 def test_an_unreadable_answer_is_unavailable(auth0):

@@ -35,7 +35,7 @@ PLATFORM_RESPONSE_STORE = {"bind_key": RESPONSE_BIND_KEY}
 def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig]:
     core = DatabaseConfig(
         bind_key=CORE_BIND_KEY,
-        connection_string=str(settings.core_database_url.get_secret_value()),
+        connection_string=str(settings.database.core.url.get_secret_value()),
         engine_dependency_key="core_engine",
         session_dependency_key="core_session",
         metadata=CoreBase.metadata,
@@ -45,7 +45,7 @@ def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig
     )
     response = DatabaseConfig(
         bind_key=RESPONSE_BIND_KEY,
-        connection_string=str(settings.response_database_url.get_secret_value()),
+        connection_string=str(settings.database.response.url.get_secret_value()),
         engine_dependency_key="response_engine",
         session_dependency_key="response_session",
         metadata=ResponseBase.metadata,
@@ -54,7 +54,7 @@ def database_configs(settings: Settings) -> tuple[DatabaseConfig, DatabaseConfig
             hide_parameters=True,
             pool_pre_ping=True,
             connect_args={"server_settings": {"statement_timeout": "30000", "lock_timeout": "10000"}}
-            if settings.response_database_url.get_secret_value().scheme == "postgresql+asyncpg"
+            if settings.database.response.url.get_secret_value().scheme == "postgresql+asyncpg"
             else {},
         ),
         session_config=AsyncSessionConfig(expire_on_commit=False),

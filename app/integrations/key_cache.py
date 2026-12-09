@@ -35,9 +35,9 @@ async def key_cache_lifespan(app: Litestar, *, settings: Settings) -> AsyncGener
     directory) propagate and stop startup rather than silently disabling caching.
     """
     cache = SharedKeyCache(
-        settings.key_cache_name,
-        settings.key_cache_capacity,
-        directory=settings.key_cache_directory,
+        settings.flowform.cache.name,
+        settings.flowform.cache.capacity,
+        directory=settings.flowform.cache.directory,
     )
     app.state.key_cache = cache
     try:

@@ -11,10 +11,10 @@ from app.models.orm import CoreBase, ResponseBase
 settings = Settings()  # pyright: ignore[reportCallIssue]
 bind = context.config.config_ini_section
 if bind == "core":
-    database_url = str(settings.core_database_url.get_secret_value())
+    database_url = str(settings.database.core.url.get_secret_value())
     metadata = CoreBase.metadata
 elif bind == "response":
-    database_url = str(settings.response_database_url.get_secret_value())
+    database_url = str(settings.database.response.url.get_secret_value())
     metadata = ResponseBase.metadata
 else:
     raise ValueError("Choose a database with -n core or -n response.")

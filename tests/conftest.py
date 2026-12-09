@@ -15,10 +15,10 @@ from app.api.guards.permissions.tokens import Grant
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.core.app import create_app
-from app.core.settings import Settings
 from app.models.schema.enums import PermissionName
 from app.models.schema.survey_document.validation.definitions import ValueDefinition
 from app.models.schema.types import ProtocolVersion
+from tests.settings_values import make_settings
 
 
 @pytest.fixture(autouse=True)
@@ -27,22 +27,12 @@ def tracing_disabled_by_default(monkeypatch):
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
 
 
-@pytest.fixture
-def health_settings():
-    return {
-        "auth0_issuer": "https://tenant.auth0.com/",
-        "auth0_audience": "https://api.flowform.test",
-        "permission_signing_secret": "test-only-permission-signing-key-32-bytes",
-        "site_url": "https://app.flowform.test",
-    }
-
-
 @pytest.fixture(autouse=True)
 def private_key_cache_directory(monkeypatch):
     """Each test gets its own tmpfs cache directory instead of the shared default."""
     with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
         os.chmod(directory, 0o700)
-        monkeypatch.setenv("FLOWFORM_KEY_CACHE_DIRECTORY", directory)
+        monkeypatch.setenv("FLOWFORM_CACHE_DIRECTORY", directory)
         yield Path(directory)
 
 
@@ -70,17 +60,10 @@ def mock_user_auth(monkeypatch):
 
 
 @pytest.fixture
-def feature_client(mock_user_auth, health_settings):
+def feature_client(mock_user_auth):
     """A client for feature routes whose services are stubbed: the real
     application, middleware and guards on unused in-memory databases."""
-    # _env_file is a pydantic-settings init option outside the field signature.
-    values: dict = {
-        **health_settings,
-        "_env_file": None,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-    }
-    with TestClient(create_app(Settings(**values))) as client:
+    with TestClient(create_app(make_settings())) as client:
         yield client
 
 

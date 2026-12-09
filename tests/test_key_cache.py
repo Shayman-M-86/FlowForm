@@ -10,7 +10,7 @@ from litestar.params import FromPath, JSONBody, SkipValidation
 from litestar.testing import TestClient
 
 from app.core.app import create_app
-from app.core.settings import Settings
+from tests.settings_values import make_settings
 
 KeyCache = NamedDependency[SkipValidation[SharedKeyCache]]
 
@@ -26,38 +26,30 @@ def write_key(key_cache: KeyCache, identifier: FromPath[str], data: JSONBody[dic
     return key_cache.set(identifier, bytes.fromhex(data["key"]), ttl=60)
 
 
-def build_app(base_settings: dict, **overrides) -> Litestar:
-    # Raw env-style inputs: pydantic coerces them, which type checkers cannot see.
-    values: dict[str, Any] = {
-        **base_settings,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-        **overrides,
-    }
-    settings = Settings(**values)
-    app = create_app(settings)
+def build_app(**cache: Any) -> Litestar:
+    app = create_app(make_settings(cache=cache))
     app.register(read_key)
     app.register(write_key)
     return app
 
 
-def worker(base_settings: dict, number: int, results) -> None:
+def worker(number: int, results) -> None:
     """One API worker process: its own app, lifespan and cache handle."""
-    with TestClient(build_app(base_settings)) as client:
+    with TestClient(build_app()) as client:
         shared = client.get("/test/keys/shared").json()
         stored = client.put(f"/test/keys/worker-{number}", json={"key": f"{number:02x}" * 32}).json()
         results.put((number, shared["pid"], shared["key"], stored))
 
 
-def test_workers_share_keys_through_the_app(health_settings):
+def test_workers_share_keys_through_the_app():
     # Spawn, like uvicorn --workers: each child imports and builds the app anew.
     context = multiprocessing.get_context("spawn")
-    with TestClient(build_app(health_settings)) as client:
+    with TestClient(build_app()) as client:
         assert client.get("/test/keys/shared").json()["key"] is None
         assert client.put("/test/keys/shared", json={"key": "ab" * 32}).json()
 
         results = context.Queue()
-        processes = [context.Process(target=worker, args=(health_settings, number, results)) for number in range(1, 4)]
+        processes = [context.Process(target=worker, args=(number, results)) for number in range(1, 4)]
         for process in processes:
             process.start()
         outcomes = sorted(results.get(timeout=60) for _ in processes)
@@ -77,9 +69,9 @@ def test_workers_share_keys_through_the_app(health_settings):
             assert response["key"] == f"{number:02x}" * 32
 
 
-def test_mismatched_capacity_stops_startup(health_settings):
-    with TestClient(build_app(health_settings, key_cache_capacity=100)):
-        mismatched = build_app(health_settings, key_cache_capacity=200)
+def test_mismatched_capacity_stops_startup():
+    with TestClient(build_app(capacity=100)):
+        mismatched = build_app(capacity=200)
         # Litestar wraps startup failures in an exception group.
         with pytest.raises(BaseExceptionGroup) as failure, TestClient(mismatched):
             pass

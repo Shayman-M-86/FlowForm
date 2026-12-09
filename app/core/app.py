@@ -67,51 +67,57 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # ── 2. Integrations ─────────────────────────────────────────────────────────
     # External systems and infrastructure clients. Uses: settings.
     http = httpx.AsyncClient(timeout=5, follow_redirects=False)
-    openai = AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value(), timeout=30, max_retries=1) if settings.openai_api_key else None
+    openai = (
+        AsyncOpenAI(api_key=settings.flowform.openai.api_key.get_secret_value(), timeout=30, max_retries=1)
+        if settings.flowform.openai.api_key
+        else None
+    )
     openai_lifespans = [openai] if openai is not None else []
     core_db, response_db = database_configs(settings)
     telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
     auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
-    kms = KMS(settings.aws_region, settings.submission_encryption_kms_key is not None)
+    kms = KMS(settings.flowform.aws.region, settings.flowform.encryption.kms_key_arn is not None)
 
     # ── 3. Guards ───────────────────────────────────────────────────────────────
     # Shared instances the route guards delegate to through app state.
-    permission_guard = PermissionGuard(settings.permission_signing_secret, core_db.create_session_maker())
-    machine_client_guard = MachineClientGuard(settings.auth0_provisioning_client_id)
+    permission_guard = PermissionGuard(settings.flowform.permission.signing_secret, core_db.create_session_maker())
+    machine_client_guard = MachineClientGuard(settings.flowform.auth0.provisioning_client_id)
 
     # ── 4. Capabilities ─────────────────────────────────────────────────────────
     # Reusable application functionality. Uses: settings, integrations.
-    email = EmailService(settings.email_from_address, settings.aws_region)  # SES opens in email_lifespan
+    email = EmailService(settings.flowform.email.from_address, settings.flowform.aws.region)  # SES opens in email_lifespan
     submission_issuer = SubmissionIssuer(
-        settings.submission_signing_private_key.get_secret_value() if settings.submission_signing_private_key else None,
-        settings.submission_signing_key_id,
-        settings.submission_issuer,
-        settings.submission_audience,
-        settings.submission_lifetime_seconds,
+        settings.flowform.submission.signing_private_key.get_secret_value() if settings.flowform.submission.signing_private_key else None,
+        settings.flowform.submission.signing_key_id,
+        settings.flowform.submission.issuer,
+        settings.flowform.submission.audience,
+        settings.flowform.submission.lifetime_seconds,
     )
     submission_verifier = SubmissionVerifier(
-        verification_keys(settings.submission_verification_keys, submission_issuer),
-        settings.submission_issuer,
-        settings.submission_audience,
+        verification_keys(settings.flowform.submission.verification_keys, submission_issuer),
+        settings.flowform.submission.issuer,
+        settings.flowform.submission.audience,
         MAX_CREDENTIAL_LIFETIME,
-        frozenset({settings.submission_store_namespace}),
+        frozenset({settings.flowform.submission.store_namespace}),
     )
-    survey_invitations = SurveyInvitations(settings.permission_signing_secret)
-    survey_access = SurveyAccess(settings.permission_signing_secret)
-    survey_keys = SurveyKeys(kms, settings.submission_environment, settings.submission_encryption_kms_key, settings.submission_linkage_kms_key)
-    response_recovery = ResponseRecovery(survey_keys, settings.submission_store_namespace)
+    survey_invitations = SurveyInvitations(settings.flowform.permission.signing_secret)
+    survey_access = SurveyAccess(settings.flowform.permission.signing_secret)
+    survey_keys = SurveyKeys(
+        kms, settings.flowform.submission.environment, settings.flowform.encryption.kms_key_arn, settings.flowform.encryption.linkage_kms_key_arn
+    )
+    response_recovery = ResponseRecovery(survey_keys, settings.flowform.submission.store_namespace)
 
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
-    invitation_service = InvitationService(email, str(settings.site_url))
+    invitation_service = InvitationService(email, str(settings.flowform.server.site_url))
     respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
-    survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.site_url))
+    survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.flowform.server.site_url))
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
     submission_session_service = SessionService(survey_access, survey_keys, submission_issuer, response_recovery)
     snapshot_service = SnapshotService(submission_verifier)
     submission_result_service = ResultService(response_recovery)
-    ai_import_service = AIImportService(openai, settings.openai_model)
+    ai_import_service = AIImportService(openai, settings.flowform.openai.model)
 
     # ── Application ─────────────────────────────────────────────────────────────
     return Litestar(

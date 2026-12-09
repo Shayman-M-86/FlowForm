@@ -17,7 +17,6 @@ from openai import APIConnectionError, AsyncOpenAI
 from sqlalchemy.dialects import postgresql
 
 from app.core.app import create_app
-from app.core.settings import Settings
 from app.features.respondent.repositories import resolution as public_repository
 from app.features.submissions import repository as result_repository
 from app.features.submissions.errors import ResponseNotFoundError
@@ -30,6 +29,7 @@ from app.models.schema.survey_document import SurveyContent
 from app.models.schema.survey_document.validation.submissions import MAX_REVISION, SubmissionSnapshot
 from app.models.schema.types import ProjectId, ProtocolVersion, ResponseLocator, SubmissionSessionId, SurveyId
 from app.repositories import responses
+from tests.settings_values import make_settings
 
 ACTOR = str(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -265,18 +265,11 @@ def test_empty_survey_still_exports_session():
     assert rows[0]["field_uuid"] is None
 
 
-def test_configured_openai_client_lifecycle(health_settings, mock_user_auth, monkeypatch):
+def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
 
     provider = AsyncOpenAI(api_key="test-key")
     monkeypatch.setattr("app.core.app.AsyncOpenAI", lambda **kwargs: provider)
-    values: dict = {
-        **health_settings,
-        "_env_file": None,
-        "core_database_url": "sqlite+aiosqlite:///:memory:",
-        "response_database_url": "sqlite+aiosqlite:///:memory:",
-        "openai_api_key": "test-key",
-    }
-    with TestClient(create_app(Settings(**values))) as client:
+    with TestClient(create_app(make_settings(openai={"api_key": "test-key"}))) as client:
         assert client.get("/health/live").status_code == 200
         assert not provider.is_closed()
     assert provider.is_closed()

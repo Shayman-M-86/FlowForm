@@ -44,7 +44,7 @@ class Auth0AuthenticationMiddleware(AbstractAuthenticationMiddleware):
         exclude: str = r"^/schema(?:/|$)",
     ) -> None:
         super().__init__(app, exclude=exclude)
-        self.user_id_claim = settings.auth0_user_id_claim
+        self.user_id_claim = settings.flowform.auth0.user_id_claim
         self.auth0 = create_auth0_client(settings, async_client)
 
     async def authenticate_request(self, connection: ASGIConnection) -> AuthenticationResult:

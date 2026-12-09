@@ -6,7 +6,7 @@ the worker's own entry point constructs one ``EmailService`` at startup, as
 ``create_app`` does for the API, and keeps it connected for its whole run,
 never per job:
 
-    email = EmailService(settings.email_from_address, settings.aws_region)
+    email = EmailService(settings.flowform.email.from_address, settings.flowform.aws.region)
     async with worker_email(email):
         await consume_jobs(email)
 """

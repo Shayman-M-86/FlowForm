@@ -4,7 +4,7 @@ A "machine client" is an Auth0 machine-to-machine (M2M) application. It
 authenticates with the client-credentials grant and gets an access token that
 names the application (``azp``) instead of a person. FlowForm trusts exactly
 one: the client the Auth0 Post-Login Action uses to call user provisioning
-(``settings.auth0_provisioning_client_id``).
+(``settings.flowform.auth0.provisioning_client_id``).
 
 Routes declare the scope they need through ``opt``::
 
