@@ -4,12 +4,15 @@ whole, each save over the revision the editor read.
 
 Publishing a draft archives the version published before it; archiving the
 published version leaves the survey unpublished. An archived version stays
-archived. Survey encryption keys are not provisioned here yet: they belong with
-the submission-session work (encryption-architecture-idea/11-key-lifecycle.md)."""
+archived. A survey's first publication also creates its first encryption key,
+so every published survey can start submission sessions; without configured
+KMS keys that publication is refused."""
 
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.services import FeatureService
+from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.features.surveys.errors import (
     RevisionConflictError,
     VersionAlreadyArchivedError,
@@ -18,6 +21,7 @@ from app.features.surveys.errors import (
     VersionNotFoundError,
     VersionNotPublishableError,
 )
+from app.features.surveys.repositories import publishing
 from app.features.surveys.repositories import versions as repository
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
 from app.models.orm import SurveyVersion
@@ -83,34 +87,41 @@ async def save_content(session: AsyncSession, survey_id: SurveyId, version_numbe
         return from_row(VersionResponse, await repository.save_content(session, version.id, data.content))
 
 
-def check_publishable(locked: Row | None) -> SurveyVersion:
+def check_publishable(locked: Row | None) -> Row:
     if locked is None:
         raise VersionNotFoundError
     if locked.SurveyVersion.status != "draft":
         raise VersionNotPublishableError
     if not locked.has_content:
         raise VersionHasNoContentError
-    return locked.SurveyVersion
+    return locked
 
 
-def check_archivable(locked: Row | None) -> SurveyVersion:
-    if locked is None:
-        raise VersionNotFoundError
-    if locked.SurveyVersion.status == "archived":
+def check_archivable(version: SurveyVersion | None) -> SurveyVersion:
+    version = found(version)
+    if version.status == "archived":
         raise VersionAlreadyArchivedError
-    return locked.SurveyVersion
-
-
-async def publish_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
-    async with session.begin():
-        version = check_publishable(await repository.lock_for_publishing(session, survey_id, version_number))
-        await repository.archive_published(session, survey_id)
-        await repository.set_published_version(session, survey_id, version.id)
-        return from_row(VersionResponse, await repository.set_status(session, version.id, "published"))
+    return version
 
 
 async def archive_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
     async with session.begin():
-        version = check_archivable(await repository.lock_for_publishing(session, survey_id, version_number))
-        await repository.unpublish(session, survey_id, version.id)
-        return from_row(VersionResponse, await repository.set_status(session, version.id, "archived"))
+        version = check_archivable(await publishing.lock_for_archiving(session, survey_id, version_number))
+        await publishing.unpublish(session, survey_id, version.id)
+        return from_row(VersionResponse, await publishing.set_status(session, version.id, "archived"))
+
+
+class SurveyPublishService(FeatureService):
+    dependency_key = "survey_publish_service"
+
+    def __init__(self, keys: SurveyKeys) -> None:
+        self.keys = keys
+
+    async def publish_version(self, session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
+        async with session.begin():
+            locked = check_publishable(await publishing.lock_for_publishing(session, survey_id, version_number))
+            if not locked.has_key:
+                await publishing.insert_key(session, await self.keys.create(survey_id, locked.next_key_version))
+            await publishing.archive_published(session, survey_id)
+            await publishing.set_published_version(session, survey_id, locked.SurveyVersion.id)
+            return from_row(VersionResponse, await publishing.set_status(session, locked.SurveyVersion.id, "published"))

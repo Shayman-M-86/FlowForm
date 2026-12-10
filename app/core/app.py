@@ -55,6 +55,7 @@ from app.features.respondent.services.snapshots import SnapshotService
 from app.features.submissions.service import ResultService
 from app.features.surveys.services.ai_import import AIImportService
 from app.features.surveys.services.links import SurveyLinkService
+from app.features.surveys.services.versions import SurveyPublishService
 from app.integrations.auth0.management import create_auth0_management
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.kms import KMS
@@ -113,6 +114,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # One instance per FeatureService subclass.
     invitation_service = InvitationService(email, str(settings.flowform.server.site_url))
     respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
+    survey_publish_service = SurveyPublishService(survey_keys)
     survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.flowform.server.site_url))
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
@@ -131,6 +133,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
             **provide_services(
                 invitation_service,
+                survey_publish_service,
                 survey_link_service,
                 respondent_link_service,
                 account_service,

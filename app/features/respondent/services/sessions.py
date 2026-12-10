@@ -44,7 +44,7 @@ from app.features.respondent.services.identity import token_hash
 from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, SurveyKeyVersion, SurveyVersion
 from app.models.schema.survey_document import AnswerDefinition, SurveyContent
 from app.models.schema.survey_document.validation.compile import compile_definitions
-from app.models.schema.types import SubmissionSessionId, SurveyId, Timestamp, UserId
+from app.models.schema.types import SubmissionSessionId, Timestamp, UserId
 from app.repositories import responses
 
 
@@ -57,31 +57,20 @@ def definitions_of(content: SurveyContent) -> tuple[AnswerDefinition, ...]:
         raise UnsupportedDefinitionError from error
 
 
-def check_context(context: StartContext) -> tuple[SurveyVersion, str, ResponseStore, ProjectSubject]:
-    """The version, its document's stored JSON text, the store and the subject
-    a session needs. Access was checked when the token was issued; this checks
-    only what may have changed since."""
-    version, content_json, store, subject = context.version, context.content_json, context.store, context.subject
+def check_context(context: StartContext) -> tuple[SurveyVersion, str, ResponseStore, SurveyKeyVersion, ProjectSubject]:
+    """The version, its document's stored JSON text, the store, the key and the
+    subject a session needs. Access was checked when the token was issued; this
+    checks only what may have changed since. Publishing created the survey's key."""
+    version, content_json, store, key, subject = context.version, context.content_json, context.store, context.key, context.subject
     if version is None or content_json is None or subject is None:
         raise SurveyUnavailableError
     if store is None:
         raise SurveyNoResponseStoreError
     if store.connection_reference != {"bind_key": "response"}:
         raise SubmissionUnavailable("The response destination is not configured on this deployment")
-    return version, content_json, store, subject
-
-
-async def create_first_key(session: AsyncSession, survey_id: SurveyId, keys: SurveyKeys) -> SurveyKeyVersion:
-    """Create the survey's first key. A session starting at the same moment
-    may insert it first; then use that one."""
-    created = await keys.create(survey_id, await repository.next_key_version(session, survey_id))
-
-    key = await repository.insert_key(session, created) or await repository.active_key(session, survey_id)
-
     if key is None:
-        raise SubmissionUnavailable("The survey's keys could not be created")
-
-    return key
+        raise SubmissionUnavailable("The survey has no active encryption key")
+    return version, content_json, store, key, subject
 
 
 def already_completed(record: SubmissionSession, revision: int) -> bool:
@@ -117,7 +106,7 @@ class SessionService(FeatureService):
         self.recovery = recovery
         self.namespace = recovery.namespace
 
-    # flowcheck: ignore[FF-C-004] key provisioning, protected material, issued credentials, session insertion and single-use consumption share one transaction
+    # flowcheck: ignore[FF-C-004] protected material, issued credentials, session insertion and single-use consumption share one transaction
     async def start(self, session: AsyncSession, user_id: UserId | None, data: StartSessionRequest) -> StartSessionResponse:
         access = self.access.verify(data.access_token, user_id)
         self.issuer.require_enabled()
@@ -126,12 +115,11 @@ class SessionService(FeatureService):
             context = await repository.get_start_context(session, access)
             if context is None:
                 raise SurveyUnavailableError
-            version, content_json, store, subject = check_context(context)
+            version, content_json, store, key, subject = check_context(context)
             survey = context.survey
 
             # The answer definitions come from the validated document.
             definitions = definitions_of(SurveyContent.model_validate_json(content_json))
-            key = context.key or await create_first_key(session, survey.id, self.keys)
 
             session_id = SubmissionSessionId(uuid4())
             issued_at = int(time.time())

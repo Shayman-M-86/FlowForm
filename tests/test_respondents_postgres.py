@@ -29,6 +29,7 @@ from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.repositories import sessions
 from app.features.respondent.schemas import identity_of
 from app.features.respondent.services import resolution as links
+from app.features.surveys.repositories import publishing
 from app.models.orm import CoreBase, ProjectSubject, ProjectSubjectToken, ResponseStore, Survey, SurveyKeyVersion, SurveyLink
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId, UserId
 
@@ -189,7 +190,7 @@ def test_an_assigned_link_is_claimed_once(database):
     assert waited and second is None
 
 
-def test_only_one_first_key_is_inserted_and_the_other_start_reads_it(database):
+def test_racing_first_publications_create_one_key(database):
     def key(version: int) -> SurveyKeyVersion:
         return SurveyKeyVersion(
             survey_id=SURVEY,
@@ -202,17 +203,28 @@ def test_only_one_first_key_is_inserted_and_the_other_start_reads_it(database):
             linkage_kms_key_arn="arn",
         )
 
+    async def first(session):
+        locked = await publishing.lock_for_publishing(session, SURVEY, 1)
+        assert locked is not None and not locked.has_key and locked.next_key_version == 1
+        await publishing.insert_key(session, key(locked.next_key_version))
+
     async def second(session):
-        inserted, active = await sessions.insert_key(session, key(2)), await sessions.active_key(session, SURVEY)
-        return inserted, active.version if active is not None else None
+        # Waits for the first publication's survey lock; its key columns were
+        # read before that wait, so it tries to insert a key too.
+        locked = await publishing.lock_for_publishing(session, SURVEY, 1)
+        assert locked is not None
+        await publishing.insert_key(session, key(locked.next_key_version))
+        return (locked.has_key, locked.next_key_version), await session.scalar(select(func.count()).select_from(SurveyKeyVersion))
 
     async def scenario():
-        return await race(database, lambda s: sessions.insert_key(s, key(1)), second)
+        async with database() as session, session.begin():
+            await session.execute(
+                text("insert into survey_versions (survey_id, version_number, status, revision, content) values (2, 1, 'draft', 0, '{}')")
+            )
+        return await race(database, first, second)
 
     waited, outcome = asyncio.run(scenario())
-    assert not isinstance(outcome, Exception)
-    inserted, active = outcome
-    assert waited and inserted is None and active == 1
+    assert waited and outcome == ((False, 1), 1)
 
 
 async def invitation(session, assigned_id=None):

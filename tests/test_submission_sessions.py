@@ -19,6 +19,7 @@ from pydantic import SecretStr, ValidationError
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import SurveyKeys
+from app.capabilities.encryption.tokens import SubmissionUnavailable
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.features.respondent.errors import LinkAlreadyUsedError, SnapshotRevisionError
 from app.features.respondent.repositories import sessions as repository
@@ -74,17 +75,12 @@ def issued(monkeypatch, transaction, credential):
     async def create_session(session, record):
         rows["record"] = record
 
-    async def insert_key(session, key):
-        rows["key"] = key
-        return key
-
+    # Publishing created the survey's key.
+    rows["key"] = asyncio.run(keys.create(SurveyId(survey.id), SurveyKeyVersionId(1)))
     store = SimpleNamespace(id=3, connection_reference={"bind_key": "response"})
-    entry = repository.StartContext(survey=survey, version=version, content_json=STORED_DOCUMENT, store=store, key=None, subject=subject)  # type: ignore[arg-type]
+    entry = repository.StartContext(survey=survey, version=version, content_json=STORED_DOCUMENT, store=store, key=rows["key"], subject=subject)  # type: ignore[arg-type]
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=entry))
     monkeypatch.setattr(repository, "consume_link", AsyncMock(return_value=link.id))
-    monkeypatch.setattr(repository, "active_key", AsyncMock(return_value=None))
-    monkeypatch.setattr(repository, "next_key_version", AsyncMock(return_value=SurveyKeyVersionId(1)))
-    monkeypatch.setattr(repository, "insert_key", insert_key)
     monkeypatch.setattr(repository, "create_session", create_session)
 
     async def mark_completed(session, session_id, revision, completed_at):
@@ -133,16 +129,15 @@ def test_start_validates_the_document_but_does_not_send_it_again(issued, monkeyp
     assert transaction.outcome == "rolled back"
 
 
-def test_start_uses_the_key_a_concurrent_start_inserted_first(issued, monkeypatch, transaction):
-    active_key = AsyncMock(return_value=issued.key)
+def test_start_refuses_a_survey_without_an_active_key(issued, monkeypatch, transaction):
+    # Publishing creates the key; start never does.
+    keyless = dataclasses.replace(issued.context, key=None)
     create_session = AsyncMock()
-    monkeypatch.setattr(repository, "active_key", active_key)
-    monkeypatch.setattr(repository, "insert_key", AsyncMock(return_value=None))
+    monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=keyless))
     monkeypatch.setattr(repository, "create_session", create_session)
-    asyncio.run(issued.service.start(transaction, None, issued.request))
-    assert active_key.await_count == 1 and transaction.outcome == "committed"
-    record = create_session.await_args_list[0].args[1]
-    assert record.key_version == issued.key.version and record.session_public_key != issued.record.session_public_key
+    with pytest.raises(SubmissionUnavailable):
+        asyncio.run(issued.service.start(transaction, None, issued.request))
+    assert create_session.await_count == 0 and transaction.outcome == "rolled back"
 
 
 @pytest.mark.parametrize("assigned,claimed,error", [(True, True, None), (True, False, LinkAlreadyUsedError), (False, None, None)])

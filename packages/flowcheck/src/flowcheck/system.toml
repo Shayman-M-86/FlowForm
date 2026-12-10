@@ -114,7 +114,7 @@ produces = ["SurveyId", "SurveyVersionId"]
 # Survey access token authority: resolution checked access and established the
 # subject. Start consumes a single-use link after creating the session.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "write:survey_links", "read:response_stores", "read:survey_key_versions", "write:survey_key_versions", "read:project_subjects", "write:submission_sessions"]
+effects = ["read:surveys", "read:survey_versions", "write:survey_links", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:submission_sessions"]
 produces = ["SubjectCode"]
 
 [operations."PUT /respondent/submission-sessions/current/snapshot"]
@@ -361,8 +361,9 @@ produces = ["SurveyVersionId"]
 
 [operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish"]
 # Only a draft with content; the previously published version is archived.
+# The survey's first publication creates its first encryption key.
 requires = ["authenticated", "authorized"]
-effects = ["read:survey_versions", "read:surveys", "write:survey_versions", "write:surveys"]
+effects = ["read:survey_versions", "read:surveys", "read:survey_key_versions", "write:survey_key_versions", "write:survey_versions", "write:surveys"]
 produces = ["SurveyVersionId"]
 
 [operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive"]

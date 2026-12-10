@@ -3,14 +3,13 @@
 from dataclasses import dataclass
 
 from sqlalchemy import Row, func, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.capabilities.survey_access.tokens import SurveyAccessClaims
 from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion, document_json
 from app.models.orm.survey_link import SurveyLink
-from app.models.schema.types import SubmissionSessionId, SurveyId, SurveyKeyVersionId, SurveyLinkId, Timestamp
+from app.models.schema.types import SubmissionSessionId, SurveyLinkId, Timestamp
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,32 +62,6 @@ async def get_start_context(session: AsyncSession, access: SurveyAccessClaims) -
         key=row.SurveyKeyVersion,
         subject=row.ProjectSubject,
     )
-
-
-async def active_key(session: AsyncSession, survey_id: SurveyId) -> SurveyKeyVersion | None:
-    return await session.scalar(
-        select(SurveyKeyVersion)
-        .where(SurveyKeyVersion.survey_id == survey_id, SurveyKeyVersion.retired_at.is_(None))
-        .order_by(SurveyKeyVersion.version.desc())
-        .limit(1)
-    )
-
-
-async def next_key_version(session: AsyncSession, survey_id: SurveyId) -> SurveyKeyVersionId:
-    return SurveyKeyVersionId(
-        (
-            await session.execute(select(func.coalesce(func.max(SurveyKeyVersion.version), 0)).where(SurveyKeyVersion.survey_id == survey_id))
-        ).scalar_one()
-        + 1
-    )
-
-
-async def insert_key(session: AsyncSession, key: SurveyKeyVersion) -> SurveyKeyVersion | None:
-    """The key as inserted. None when the survey got an active key concurrently:
-    the insert waits for that transaction, and the active-key index refuses the
-    second key."""
-    values = {column.key: getattr(key, column.key) for column in SurveyKeyVersion.__table__.columns if column.key != "created_at"}
-    return await session.scalar(insert(SurveyKeyVersion).values(values).on_conflict_do_nothing().returning(SurveyKeyVersion))
 
 
 async def create_session(session: AsyncSession, record: SubmissionSession) -> None:

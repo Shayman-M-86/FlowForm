@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.email.errors import EmailNotConfiguredError
 from app.capabilities.email.service import EmailService
+from app.capabilities.encryption.tokens import SubmissionUnavailable
 from app.capabilities.survey_invitations.tokens import AUDIENCE, MEDIA_TYPE, SurveyInvitations
 from app.database.integrity import blocked_by, violated_foreign_key
 from app.features.projects import errors as role_errors
@@ -45,7 +46,6 @@ from app.features.surveys.errors import (
 )
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
 from app.features.surveys.services import links, surveys, versions
-from app.features.surveys.services import versions as publishing
 from app.features.surveys.services.surveys import check_visibility_slug
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyRoleId, UserId
@@ -63,9 +63,31 @@ def version(status="draft", content=None, revision=0):
     )
 
 
-def locked(stored):
-    """A version as lock_for_publishing reads it: with whether it has a document."""
-    return None if stored is None else SimpleNamespace(SurveyVersion=stored, has_content=stored.content is not None)
+def locked(stored, has_key=True):
+    """A version as lock_for_publishing reads it: with whether it has a document
+    and whether its survey has an active key."""
+    if stored is None:
+        return None
+    return SimpleNamespace(SurveyVersion=stored, has_content=stored.content is not None, has_key=has_key, next_key_version=1)
+
+
+class Keys:
+    """Stands in for SurveyKeys: the keys it creates, or SubmissionUnavailable
+    when KMS keys are not configured."""
+
+    def __init__(self, configured=True):
+        self.configured = configured
+        self.created: list[tuple] = []
+
+    async def create(self, survey_id, version):
+        if not self.configured:
+            raise SubmissionUnavailable
+        self.created.append((survey_id, version))
+        return SimpleNamespace(survey_id=survey_id, version=version)
+
+
+def publish(transaction, keys=None):
+    return run(versions.SurveyPublishService(keys or Keys()).publish_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
 
 
 class Recorder:
@@ -157,32 +179,53 @@ def test_content_saves_only_over_the_read_revision_of_a_draft(monkeypatch, trans
 )
 def test_only_a_draft_with_content_is_published(monkeypatch, transaction, stored, error):
     repo = Recorder(lock_for_publishing=locked(stored))
-    monkeypatch.setattr(publishing, "repository", repo)
+    monkeypatch.setattr(versions, "publishing", repo)
     with pytest.raises(error):
-        run(publishing.publish_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
+        publish(transaction)
     assert [call[0] for call in repo.calls] == ["lock_for_publishing"]
 
 
 def test_publishing_archives_the_previous_version_first(monkeypatch, transaction):
     repo = Recorder(lock_for_publishing=locked(version(content={})), set_status=version(status="published", content={}))
-    monkeypatch.setattr(publishing, "repository", repo)
-    assert run(publishing.publish_version(transaction, SURVEY, 2)).status == "published"  # type: ignore[arg-type]
+    monkeypatch.setattr(versions, "publishing", repo)
+    keys = Keys()
+    assert publish(transaction, keys).status == "published"
     assert repo.calls == [
         ("lock_for_publishing", 5, 2),
         ("archive_published", 5),
         ("set_published_version", 5, 40),
         ("set_status", 40, "published"),
     ]
+    assert keys.created == []
+
+
+def test_first_publication_creates_the_surveys_first_key(monkeypatch, transaction):
+    repo = Recorder(lock_for_publishing=locked(version(content={}), has_key=False), set_status=version(status="published", content={}))
+    monkeypatch.setattr(versions, "publishing", repo)
+    keys = Keys()
+    publish(transaction, keys)
+    assert keys.created == [(5, 1)]
+    assert [call[0] for call in repo.calls] == ["lock_for_publishing", "insert_key", "archive_published", "set_published_version", "set_status"]
+    assert transaction.outcome == "committed"
+
+
+def test_first_publication_is_refused_without_kms_keys(monkeypatch, transaction):
+    repo = Recorder(lock_for_publishing=locked(version(content={}), has_key=False))
+    monkeypatch.setattr(versions, "publishing", repo)
+    with pytest.raises(SubmissionUnavailable):
+        publish(transaction, Keys(configured=False))
+    assert [call[0] for call in repo.calls] == ["lock_for_publishing"]
+    assert transaction.outcome == "rolled back"
 
 
 def test_archiving_unpublishes_and_refuses_an_archived_version(monkeypatch, transaction):
-    repo = Recorder(lock_for_publishing=locked(version(status="published", content={})), set_status=version(status="archived"))
-    monkeypatch.setattr(publishing, "repository", repo)
-    run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
+    repo = Recorder(lock_for_archiving=version(status="published", content={}), set_status=version(status="archived"))
+    monkeypatch.setattr(versions, "publishing", repo)
+    run(versions.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
     assert repo.calls[1:] == [("unpublish", 5, 40), ("set_status", 40, "archived")]
-    monkeypatch.setattr(publishing, "repository", Recorder(lock_for_publishing=locked(version(status="archived"))))
+    monkeypatch.setattr(versions, "publishing", Recorder(lock_for_archiving=version(status="archived")))
     with pytest.raises(VersionAlreadyArchivedError):
-        run(publishing.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
+        run(versions.archive_version(transaction, SURVEY, 2))  # type: ignore[arg-type]
 
 
 # Links -----------------------------------------------------------------------

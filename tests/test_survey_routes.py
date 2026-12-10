@@ -31,7 +31,7 @@ ROUTES = [
         "survey:edit",
         5,
     ),
-    ("POST", "/projects/1/surveys/5/versions/2/publish", None, "surveys.services.versions.publish_version", "survey:publish", 5),
+    ("POST", "/projects/1/surveys/5/versions/2/publish", None, "surveys.services.versions.SurveyPublishService.publish_version", "survey:publish", 5),
     ("POST", "/projects/1/surveys/5/versions/2/archive", None, "surveys.services.versions.archive_version", "survey:archive", 5),
     ("GET", "/projects/1/survey-roles", None, "projects.services.roles.list_survey_roles", "project:manage_roles", None),
     ("POST", "/projects/1/survey-roles", {"name": "Reviewer"}, "projects.services.roles.create_survey_role", "project:manage_roles", None),

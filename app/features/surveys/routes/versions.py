@@ -6,9 +6,11 @@ from litestar.datastructures import State
 from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
+from app.api.services import Service
 from app.database.sessions import DbSession
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
 from app.features.surveys.services import versions as service
+from app.features.surveys.services.versions import SurveyPublishService
 from app.models.schema.survey_versions import VersionResponse
 from app.models.schema.types import PathProjectId, PathSurveyId, PathVersionNumber, UserId
 
@@ -56,9 +58,13 @@ async def save_content(
     opt={"permission": PERMISSIONS.survey.publish},
 )
 async def publish_version(
-    project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    version_number: PathVersionNumber,
+    core_session: DbSession,
+    survey_publish_service: Service[SurveyPublishService],
 ) -> VersionResponse:
-    return await service.publish_version(core_session, survey_id, version_number)
+    return await survey_publish_service.publish_version(core_session, survey_id, version_number)
 
 
 @post(

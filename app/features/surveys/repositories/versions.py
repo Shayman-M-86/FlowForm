@@ -1,17 +1,15 @@
-"""Survey version queries: drafting, version status and the survey's published
-version. Routes reach them only through a survey the permission guard found in
+"""Survey version queries for drafting; publishing and archiving are in
+publishing.py. Routes reach them only through a survey the permission guard found in
 the request's project, so they are scoped to the survey. Deleted versions are
 never read."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 from sqlalchemy import Row, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, undefer
 
 from app.models.orm import Survey, SurveyVersion, document_json
-from app.models.schema.enums import SurveyVersionStatus
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SurveyId, SurveyVersionId, UserId
 
@@ -92,54 +90,3 @@ async def save_content(session: AsyncSession, version_id: SurveyVersionId, conte
             .execution_options(populate_existing=True)
         )
     ).one()
-
-
-async def lock_for_publishing(session: AsyncSession, survey_id: SurveyId, version_number: int) -> Row | None:
-    """The version and whether it has a document (``has_content``), with it and
-    its survey locked until the transaction ends, so the survey's published
-    version changes one at a time. No-key locks, so submission sessions
-    referencing them are not blocked."""
-    return (
-        await session.execute(
-            select(SurveyVersion, SurveyVersion.content.is_not(None).label("has_content"))
-            .join(Survey, Survey.id == SurveyVersion.survey_id)
-            .where(SurveyVersion.survey_id == survey_id, SurveyVersion.version_number == version_number, SurveyVersion.deleted_at.is_(None))
-            .with_for_update(key_share=True)
-            .execution_options(populate_existing=True)
-        )
-    ).one_or_none()
-
-
-async def set_status(session: AsyncSession, version_id: SurveyVersionId, status: SurveyVersionStatus) -> SurveyVersion:
-    published_at = {"published_at": datetime.now(UTC)} if status == "published" else {}
-    return (
-        await session.scalars(
-            update(SurveyVersion)
-            .where(SurveyVersion.id == version_id)
-            .values(status=status, updated_at=func.now(), **published_at)
-            .returning(SurveyVersion)
-            .execution_options(populate_existing=True)
-        )
-    ).one()
-
-
-async def archive_published(session: AsyncSession, survey_id: SurveyId) -> None:
-    """Archive the survey's published version, if it has one."""
-    await session.execute(
-        update(SurveyVersion)
-        .where(SurveyVersion.id == select(Survey.published_version_id).where(Survey.id == survey_id).scalar_subquery())
-        .values(status="archived", updated_at=func.now())
-    )
-
-
-async def set_published_version(session: AsyncSession, survey_id: SurveyId, version_id: SurveyVersionId) -> None:
-    await session.execute(update(Survey).where(Survey.id == survey_id).values(published_version_id=version_id, updated_at=func.now()))
-
-
-async def unpublish(session: AsyncSession, survey_id: SurveyId, version_id: SurveyVersionId) -> None:
-    """Leave the survey unpublished, if this version is its published one."""
-    await session.execute(
-        update(Survey)
-        .where(Survey.id == survey_id, Survey.published_version_id == version_id)
-        .values(published_version_id=None, updated_at=func.now())
-    )
