@@ -5,12 +5,12 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, StringConstraints, model_validator
 
 from app.models.schema.enums import NoticeTone
-from app.models.schema.survey_document.base import DataModel
+from app.models.schema.limits import MAX_FIELDS
+from app.models.schema.survey_document.definition.base import DataModel
 from app.models.schema.survey_document.definition.conditions import SurveyWorkflow
 from app.models.schema.survey_document.definition.fields import SurveyField
 from app.models.schema.survey_document.types import (
     LIMITED_LIST,
-    MAX_FIELDS,
     SURVEY_BLOCKS,
     ContentText,
     HeadingLevel,
@@ -99,14 +99,15 @@ class SurveySection(DataModel):
 
 class SurveyContent(DataModel):
     """Portable authored survey content: at most MAX_FIELDS answerable fields,
-    each with its own UUID."""
+    each with its own key and its own readable id. Its title is the versioned
+    respondent heading, independent of the survey's current catalogue label."""
 
     title: SurveyTitle
     description: Annotated[str, StringConstraints(max_length=1000)] | None = None
     sections: Annotated[list[SurveySection], LIMITED_LIST]
     workflow: SurveyWorkflow | None = None
 
-    # flowcheck: ignore[FF-R1-002] also how validation/compile.py walks the fields
+    # flowcheck: ignore[FF-R1-002] also how the surveys publishing compiler walks the fields
     def input_fields(self) -> list[SurveyField]:
         """The answerable fields, in document order."""
         return [block.field for section in self.sections for block in section.blocks if isinstance(block, InputBlock)]
@@ -116,6 +117,8 @@ class SurveyContent(DataModel):
         fields = self.input_fields()
         if len(fields) > MAX_FIELDS:
             raise ValueError(f"a survey has at most {MAX_FIELDS} answerable fields")
-        if len({field.uuid for field in fields}) != len(fields):
-            raise ValueError("duplicate field identities")
+        if len({field.key for field in fields}) != len(fields):
+            raise ValueError("duplicate field keys")
+        if len({field.id for field in fields}) != len(fields):
+            raise ValueError("duplicate field ids")
         return self

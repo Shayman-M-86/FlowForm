@@ -20,11 +20,7 @@ type SurveyLinkType = Literal["general", "private", "authenticated"]
 type SurveyLinkAssignmentSource = Literal["manual", "automated"]
 type SurveyVersionStatus = Literal["draft", "published", "archived"]
 type CanonicalSubjectFilter = Literal["canonical", "alias", "all"]
-type SubmissionChannel = Literal["link", "slug", "system"]
-type SubmissionStatus = Literal["pending", "stored", "failed"]
 type SubmissionSessionStatus = Literal["in_progress", "completed", "abandoned"]
-type SubmissionAnswerState = Literal["answered", "cleared"]
-type ExportFormat = Literal["csv", "json"]
 
 # Survey presentation vocabularies.
 type NoticeTone = Literal["info", "success", "warning", "error"]
@@ -35,24 +31,6 @@ type MultipleChoicePresentation = Literal["checkboxes", "buttons", "cards"]
 type MatchingPresentation = Literal["dropdown", "drag_and_drop"]
 type BooleanPresentation = Literal["yes_no", "toggle"]
 type DatePresentation = Literal["calendar", "input"]
-
-# Submission workflow decisions shared by internal result models.
-type SubjectResolutionSource = Literal[
-    "assigned_link",
-    "authenticated_user",
-    "recognition_token",
-    "anonymous_created",
-    "none",
-]
-
-type SubmissionAccessMethod = Literal[
-    "public_slug",
-    "general_link",
-    "private_link",
-    "authenticated_assigned_link",
-]
-
-type TokenAction = Literal["issue", "rotate", "keep", "mark_used", "none"]
 
 # Permission names. Routes reference them through PERMISSIONS in
 # app/models/schema/permissions.py (also re-exported by the permission guard package).

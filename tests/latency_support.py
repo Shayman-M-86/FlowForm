@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from secrets import token_bytes, token_hex
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import uvicorn
@@ -134,21 +134,20 @@ def http_server(app) -> Generator[str]:
 def survey_data(field_count: int) -> tuple[dict, list[dict]]:
     blocks, answers = [], []
     for index in range(field_count):
-        identity = str(UUID(int=index + 100))
+        key = index + 1
         if index % 3 == 0:
             interaction, spec, value = {"kind": "short_text"}, {"type": "string", "required": True}, "A" * 64
         elif index % 3 == 1:
-            interaction, spec, value = {"kind": "number"}, {"type": "integer", "required": True, "constraints": {"min": 0, "max": 100}}, 42
+            interaction, spec, value = {"kind": "number"}, {"type": "integer", "required": True, "min": 0, "max": 100}, 42
         else:
-            option = str(UUID(int=index + 10_000))
-            interaction = {"kind": "multiple_choice", "options": [{"id": "a", "uuid": option, "label": "Option A"}]}
-            spec, value = {"type": "choice_set", "required": True}, [option]
+            interaction = {"kind": "multiple_choice", "options": [{"id": "a", "key": 0, "label": "Option A"}]}
+            spec, value = {"type": "choice_set", "required": True}, [0]
         blocks.append(
             {
                 "id": f"block-{index}",
                 "type": "input",
-                "field": {"id": f"field-{index}", "uuid": identity, "prompt": "Question", "interaction": interaction, "answerSpec": spec},
+                "field": {"id": f"field-{index}", "key": key, "prompt": "Question", "interaction": interaction, "answerSpec": spec},
             }
         )
-        answers.append({"field_uuid": identity, "state": "answered", "answer_value": value})
+        answers.append({"type": spec["type"], "field_key": key, "state": "answered", "answer_value": value})
     return {"title": "Latency survey", "sections": [{"id": "main", "title": "Questions", "blocks": blocks}]}, answers

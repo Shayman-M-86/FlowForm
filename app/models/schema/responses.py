@@ -10,8 +10,9 @@ Fields reuse the shared vocabulary (``app/models/schema/types.py``) so OpenAPI
 documents them as before; their Pydantic constraints are not enforced on output.
 A survey document a response only passes on is sent as the JSON text it is
 stored as (``stored_document``), not parsed, validated and serialised again;
-one the application works with (a snapshot it decrypted, a document an AI
-generated) stays the Pydantic model it was validated as.
+a generated survey stays its validated Pydantic model. Recovery decodes
+snapshots into the canonical SubmissionSnapshot and answer models, which
+also supply their response schema directly.
 """
 
 from collections.abc import Mapping

@@ -28,7 +28,7 @@ from app.features.respondent.services.identity import COOKIE_MAX_AGE, COOKIE_NAM
 from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
 from app.features.respondent.services.snapshots import SnapshotService
-from app.models.schema.survey_document.validation.submissions import MAX_REQUEST_BYTES
+from app.models.schema.limits import MAX_REQUEST_BYTES
 from app.models.schema.types import UserId
 
 RESOLUTION = {
@@ -89,7 +89,7 @@ async def list_surveys(core_session: DbSession, page: PageNumber = 1, page_size:
 catalogue_router = Router(path="", route_handlers=[list_surveys], opt={"exclude_from_auth": True}, tags=["Public surveys"])
 
 
-# flowcheck: ignore[FF-C-004, FF-C-007] access verification, session key material and credential issuance are required parts of the same atomic session start
+# flowcheck: ignore[FF-C-007] access verification, session key material and credential issuance are required parts of the same atomic session start
 @post(
     ROUTE + "/submission-sessions",
     opt={"optional_auth": True},

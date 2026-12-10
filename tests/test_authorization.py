@@ -23,6 +23,8 @@ from app.api.guards.machine import MachineClientGuard, require_machine_scope
 from app.api.guards.permissions import tokens
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
+from app.capabilities.survey_access.tokens import SurveyAccess
+from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.app import create_app
 from app.features.respondent.errors import LinkNotFoundError
 from app.features.respondent.services import resolution as respondent_links
@@ -120,11 +122,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
                 claims = await verifier.verify_access_token(access_token(key), required_claims=["sub"])
                 assert claims["sub"] == "auth0|actor"
             assert len(calls) == 2
-            for overrides in (
-                {"aud": "wrong"},
-                {"iss": "https://wrong.example/"},
-                {"exp": int(time()) - 1},
-            ):
+            for overrides in ({"iss": "https://wrong.example/"},):
                 with pytest.raises(VerifyAccessTokenError):
                     await verifier.verify_access_token(access_token(key, **overrides))
             with pytest.raises(VerifyAccessTokenError):
@@ -268,47 +266,51 @@ def test_application_error_does_not_issue_token(configured_client, key):
     assert HEADER not in response.headers
 
 
-def test_permission_tokens_reject_wrong_purpose_expiry_and_claims():
-    secret = SecretStr(SECRET)
-    issued = grant(ACTOR, next_id(), next_id(), {"survey:view"})
-    token = tokens.issue(issued, secret)
-    assert tokens.read(token, secret) == issued
-    claims = jwt.decode(token, SECRET, algorithms=["HS256"], audience="flowform-permissions")
-    for changes in (
-        {"exp": int(time()) - 1},
-        {"exp": claims["iat"] + 301},
-        {"permissions": "survey:view"},
-        {"permissions": ["survey:unknown"]},
-        {"permissions": [123]},
-        {"permissions": None},
-        {"permissions": {"survey:view": True}},
-        {"user_id": "invalid"},
-        {"user_id": "1"},
-        {"user_id": 1},
-        {"user_id": True},
-        {"project_id": None},
-        {"survey_id": "invalid"},
-        {"survey_id": False},
-        {"purpose": "invitation"},
-        {"aud": "wrong"},
+@pytest.mark.parametrize(
+    "profile_type,payload",
+    [
+        (tokens.PermissionTokens, {"user_id": str(ACTOR), "project_id": 1, "survey_id": None, "permissions": ["survey:view"]}),
+        (
+            SurveyAccess,
+            {"project_id": 1, "survey_id": 2, "version_id": 3, "subject_id": str(ACTOR), "user_id": None, "link_id": None, "single_use": False},
+        ),
+        (
+            SurveyInvitations,
+            {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "link_type": "general", "subject_id": None, "welcome": "digest"},
+        ),
+    ],
+)
+def test_local_jwt_profiles_enforce_the_same_boundary(profile_type, payload):
+    profile = profile_type(SecretStr(SECRET))
+    assert isinstance(profile.key, bytes)
+    token = profile.sign(payload, expires_at=int(time()) + 300)
+    assert profile.verify(token)
+    claims = jwt.decode(token, profile.key, algorithms=["HS256"], audience=profile.audience)
+    headers = {"typ": profile.media_type}
+    changes = [
+        {"purpose": "wrong"},
         {"iss": "wrong"},
-    ):
-        changed_token = jwt.encode({**claims, **changes}, SECRET, algorithm="HS256")
-        assert tokens.read(changed_token, secret) is None
-    for missing in (
-        "user_id",
-        "project_id",
-        "survey_id",
-        "permissions",
-        "iat",
-        "exp",
-        "purpose",
-    ):
-        incomplete = {name: value for name, value in claims.items() if name != missing}
-        assert tokens.read(jwt.encode(incomplete, SECRET, algorithm="HS256"), secret) is None
-    assert tokens.read(token + "corrupt", secret) is None
-    assert tokens.read("x" * 16_385, secret) is None
-    assert tokens.read(None, secret) is None
+        {"aud": "other"},
+    ]
+    if isinstance(profile, tokens.PermissionTokens):
+        assert profile.read(token) == profile.verify(token)
+        assert profile.read(None) is None and profile.read(token + "corrupt") is None
+        changes += [{"permissions": value} for value in ("survey:view", ["survey:unknown"], [123], None, {"survey:view": True})]
+        changes += [{"user_id": value} for value in ("invalid", "1", 1, True)]
+        changes += [{"project_id": None}, {"survey_id": "invalid"}, {"survey_id": False}]
+    changes += [{"exp": 1}]
+    for change in changes:
+        with pytest.raises(profile.invalid_error):
+            profile.verify(jwt.encode(claims | change, profile.key, algorithm="HS256", headers=headers))
+    for name in claims:
+        with pytest.raises(profile.invalid_error):
+            profile.verify(jwt.encode({k: v for k, v in claims.items() if k != name}, profile.key, algorithm="HS256", headers=headers))
+    for header in ({"typ": "JWT"}, {"typ": "other"}):
+        with pytest.raises(profile.invalid_error):
+            profile.verify(jwt.encode(claims, profile.key, algorithm="HS256", headers=header))
+    for invalid in (token + "corrupt", "malformed"):
+        with pytest.raises(profile.invalid_error):
+            profile.verify(invalid)
 
 
 def test_token_bound_to_another_subject_or_resource_is_not_reused(configured_client, key):

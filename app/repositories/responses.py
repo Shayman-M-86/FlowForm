@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.orm import EncryptedResponse
-from app.models.schema.survey_document.validation.submissions import MAX_REVISION
+from app.models.schema.limits import MAX_REVISION
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
 

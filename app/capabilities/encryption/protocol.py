@@ -42,44 +42,22 @@ XWING_HKDF_SHA256_AES_256_GCM: Final = HpkeSuite(
 
 @dataclass(frozen=True, slots=True)
 class ProtocolProfile:
-    """Everything needed to produce or read data stored under one protocol_version.
+    """The suite selected by one immutable protocol version.
 
-    Each format field names an immutable byte layout documented in the profile.
+    Its complete byte layouts and validation semantics are fixed by the
+    profile document and recovery fixtures, not independently configurable.
     """
 
     version: ProtocolVersion
     # Hybrid HPKE for both asymmetric layers: snapshots sealed to PK_session and
     # SK_session sealed to PK_survey (03-key-hierarchy.md, 04-encryption-protocol.md).
     hpke_suite: HpkeSuite
-    # Encodings of complete hybrid public keys (core rows and the JWT) and of
-    # complete hybrid private material, for both survey and session keys (03, 04).
-    key_representation: int
-    # Snapshot plaintext, the authenticated context in HPKE info, and the
-    # enc || ciphertext framing stored as encrypted_responses.encrypted_payload (04).
-    snapshot_format: int
-    # JWT answer-definition and constraint vocabulary, answer states and
-    # omission rules (06-submission-authorisation.md, 07-answer-validation.md).
-    validation_profile: int
-    # SK_session hybrid-HPKE-sealed to PK_survey, enc packed with the ciphertext,
-    # and its context (04).
-    session_key_protection: int
-    # The response locator AES-256-GCM-sealed under K_link, 96-bit nonce packed
-    # with the ciphertext, and its context (04, 05-cryptographic-linkage.md).
-    locator_protection: int
-    # KMS wrapping of SK_survey and K_link and their encryption contexts (03, 04).
-    survey_key_wrapping: int
 
 
 # Frozen format numbers; see submission-profile-v1.md.
 PROFILE_1: Final = ProtocolProfile(
     version=ProtocolVersion(1),
     hpke_suite=XWING_HKDF_SHA256_AES_256_GCM,
-    key_representation=1,
-    snapshot_format=1,
-    validation_profile=1,
-    session_key_protection=1,
-    locator_protection=1,
-    survey_key_wrapping=1,
 )
 
 PROFILES: Final = MappingProxyType({PROFILE_1.version: PROFILE_1})

@@ -40,7 +40,7 @@ from app.capabilities.email.api import email_lifespan
 from app.capabilities.email.service import EmailService
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.encryption.tokens import MAX_CREDENTIAL_LIFETIME, SubmissionIssuer, SubmissionVerifier, verification_keys
+from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
@@ -100,7 +100,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
         verification_keys(settings.flowform.submission.verification_keys, submission_issuer),
         settings.flowform.submission.issuer,
         settings.flowform.submission.audience,
-        MAX_CREDENTIAL_LIFETIME,
         frozenset({settings.flowform.submission.store_namespace}),
     )
     survey_invitations = SurveyInvitations(settings.flowform.permission.signing_secret)

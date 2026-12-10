@@ -2,9 +2,9 @@
 
 from secrets import token_bytes
 
+from app.capabilities.encryption.errors import SubmissionUnavailable
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.protocol import CURRENT_PROFILE
-from app.capabilities.encryption.tokens import SubmissionUnavailable
 from app.integrations.kms import KMS
 from app.models.orm.survey_key import SurveyKeyVersion
 from app.models.schema.types import SurveyId, SurveyKeyVersionId
@@ -15,10 +15,10 @@ class SurveyKeys:
         self.kms, self.environment = kms, environment
         self.encryption_key, self.linkage_key = encryption_key, linkage_key
 
-    def context(self, survey_id: int, version: int, protocol: int, purpose: str) -> dict[str, str]:
+    def context(self, survey_id: int, version: int, protocol: int, purpose: str = "flowform:survey-private-key") -> dict[str, str]:
         return {
             "environment": self.environment,
-            "purpose": f"flowform:{purpose}",
+            "purpose": purpose,
             "survey": str(survey_id),
             "key_version": str(version),
             "protocol": str(protocol),
@@ -29,10 +29,11 @@ class SurveyKeys:
             raise SubmissionUnavailable
         private = HybridPrivateKey.generate()
         protocol = CURRENT_PROFILE.version
-        encryption_context = self.context(survey_id, version, protocol, "survey-private-key")
-        linkage_context = encryption_context | {"purpose": "flowform:survey-linkage-key"}
+        encryption_context = self.context(survey_id, version, protocol)
         protected_private, encryption_arn = await self.kms.encrypt(self.encryption_key, private.private_bytes(), encryption_context)
-        protected_linkage, linkage_arn = await self.kms.encrypt(self.linkage_key, token_bytes(32), linkage_context)
+        protected_linkage, linkage_arn = await self.kms.encrypt(
+            self.linkage_key, token_bytes(32), encryption_context | {"purpose": "flowform:survey-linkage-key"}
+        )
         return SurveyKeyVersion(
             survey_id=survey_id,
             version=version,
@@ -46,11 +47,11 @@ class SurveyKeys:
 
     async def linkage(self, key: SurveyKeyVersion) -> bytes:
         return await self.kms.decrypt(
-            key.linkage_kms_key_arn, key.wrapped_linkage_key, self.context(key.survey_id, key.version, key.protocol_version, "survey-linkage-key")
+            key.linkage_kms_key_arn, key.wrapped_linkage_key, self.context(key.survey_id, key.version, key.protocol_version, "flowform:survey-linkage-key")
         )
 
     async def private(self, key: SurveyKeyVersion) -> HybridPrivateKey:
         plaintext = await self.kms.decrypt(
-            key.encryption_kms_key_arn, key.wrapped_private_key, self.context(key.survey_id, key.version, key.protocol_version, "survey-private-key")
+            key.encryption_kms_key_arn, key.wrapped_private_key, self.context(key.survey_id, key.version, key.protocol_version)
         )
         return HybridPrivateKey.from_private_bytes(plaintext)

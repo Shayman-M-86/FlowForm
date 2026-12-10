@@ -52,7 +52,7 @@ async def require_permission(connection: ASGIConnection, handler: BaseRouteHandl
 
 class PermissionGuard:
     def __init__(self, secret: SecretStr, sessions: Callable[[], AsyncSession]) -> None:
-        self.secret = secret
+        self.tokens = tokens.PermissionTokens(secret)
         self.sessions = sessions
 
     def __deepcopy__(self, memo: dict[int, object]) -> PermissionGuard:
@@ -87,7 +87,7 @@ class PermissionGuard:
         span.set_attribute(f"{AUTHZ}.permission", permission)
 
         # 1. Reuse the token if it is valid for this user and resource.
-        grant: tokens.Grant | None = None if handler.opt.get("fresh", False) else tokens.read(connection.headers.get(tokens.HEADER), self.secret)
+        grant: tokens.Grant | None = None if handler.opt.get("fresh", False) else self.tokens.read(connection.headers.get(tokens.HEADER))
         cached = grant is not None and grant.applies_to(user_id, project_id, survey_id)
         span.set_attribute(f"{AUTHZ}.cache", "hit" if cached else "miss")
 
@@ -102,4 +102,4 @@ class PermissionGuard:
             raise PermissionDeniedException()
         span.set_attribute(f"{AUTHZ}.outcome", "granted")
         connection.state.permission = grant
-        connection.state.permission_token = None if cached else tokens.issue(grant, self.secret)
+        connection.state.permission_token = None if cached else self.tokens.issue(grant)

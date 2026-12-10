@@ -361,8 +361,19 @@ def test_start_query_preserves_missing_version_and_filters_store_and_key_state(d
                     )
                 )
             access = SurveyAccess(SecretStr("s" * 32))
-            issued = access.issue(SurveyAccessGrant(PROJECT, SURVEY, SurveyVersionId(1), SubjectId(uuid4()), None, None, False), None)
-            entry = await sessions.get_start_context(session, access.verify(issued.token, None))
+            issued = access.issue(
+                SurveyAccessGrant(
+                    project_id=PROJECT,
+                    survey_id=SURVEY,
+                    version_id=SurveyVersionId(1),
+                    subject_id=SubjectId(uuid4()),
+                    user_id=None,
+                    link_id=None,
+                    single_use=False,
+                ),
+                None,
+            )
+            entry = await sessions.get_start_context(session, access.verify(issued.token))
             assert entry is not None
             assert entry.version is None and entry.key is not None and entry.key.version == 2
             assert (entry.store is not None) is active_store

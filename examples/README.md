@@ -12,7 +12,9 @@ Resolve a public slug or invitation first, retaining the returned document and
 access token. Session start takes that access token and returns independent
 submission and completion credentials. Save a full `snapshot` with the submission
 token and a strictly increasing decimal-string revision. An omitted answer is
-unanswered, not an unchanged prior value; an explicit clear uses state `cleared`.
+unanswered, not an unchanged prior value; an explicit clear uses type and state
+`cleared`. Each answer names its field by the field's `key` (1-65535, unique
+within the survey version) and carries its answer spec's `type`.
 Completion takes the completion token and the acknowledged revision. Token
 fields are deliberately absent from these fixtures: acquire real credentials
 through the API. Session resume is not provided by this contract.

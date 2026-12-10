@@ -201,6 +201,7 @@ CREATE TABLE survey_versions (
 	status TEXT NOT NULL, 
 	revision INTEGER NOT NULL, 
 	content JSONB, 
+	answer_definitions TEXT, 
 	published_at TIMESTAMP WITH TIME ZONE, 
 	created_by_user_id UUID, 
 	deleted_at TIMESTAMP WITH TIME ZONE, 
@@ -209,6 +210,7 @@ CREATE TABLE survey_versions (
 	PRIMARY KEY (id), 
 	CONSTRAINT uq_survey_versions_survey_id_id UNIQUE (survey_id, id), 
 	CONSTRAINT uq_survey_versions_survey_id_version_number UNIQUE (survey_id, version_number), 
+	CONSTRAINT ck_survey_versions_published_has_definitions CHECK (status <> 'published' OR answer_definitions IS NOT NULL), 
 	FOREIGN KEY(survey_id) REFERENCES surveys (id) ON DELETE CASCADE, 
 	FOREIGN KEY(created_by_user_id) REFERENCES users (id) ON DELETE SET NULL
 );

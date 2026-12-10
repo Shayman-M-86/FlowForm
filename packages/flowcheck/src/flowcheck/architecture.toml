@@ -34,6 +34,8 @@
 "app/features/*/dependencies.py" = "dependencies"
 "app/api/**" = "api"
 "app/core/**" = "core"
+# Small dependency-free helpers any layer may use (base64url).
+"app/helpers.py" = "core"
 "app/capabilities/**" = "capabilities"
 "app/integrations/**" = "integrations"
 "app/models/**" = "models"

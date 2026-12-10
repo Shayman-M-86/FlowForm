@@ -76,15 +76,19 @@ Snapshot example:
   "submission_token": "the-write-jwt",
   "revision": "12",
   "answers": [
-    {"field_uuid": "00000000-0000-0000-0000-000000000015", "state": "answered", "answer_value": 5},
-    {"field_uuid": "00000000-0000-0000-0000-000000000016", "state": "cleared"}
+    {"type": "integer", "field_key": 15, "state": "answered", "answer_value": 5},
+    {"type": "cleared", "field_key": 16, "state": "cleared"}
   ]
 }
 ```
 
-Omission means unanswered and removes any earlier value. `cleared` carries no
-value. Unknown/duplicate fields, unknown/duplicate options, extra members and
-values outside signed constraints are rejected. Draft snapshots can be partial.
+Each answer names its field by `field_key` and declares its answer type in
+`type`, matching the field's answer spec; a cleared answer has type `cleared`.
+Keys are the integers in the published document (profile 1 lists the types and
+values). Omission means unanswered and removes any earlier value. `cleared`
+carries no value. Unknown/duplicate fields, a type that differs from the field's,
+unknown/duplicate options, extra members and values outside signed constraints
+are rejected. Requiredness is never checked on save. Snapshots can be partial.
 An answer cannot submit its own `answer_spec`.
 
 Revisions are canonical positive decimal **strings**, from 1 through
@@ -111,6 +115,9 @@ Write JWTs use Ed25519 (`alg=EdDSA`), `typ=flowform-submission+jwt`, a configure
 claims are `iss`, `aud`, `iat`, `nbf`, `exp`, `jti`, `purpose`, `protocol_version`,
 `session_public_key`, `response_locator`, `store_namespace`, `answer_definitions`.
 `jti` is independent random credential identity, not a core session ID.
+`answer_definitions` is the version's compiled definitions string, stored when
+the version was published and copied unchanged; see profile 1 for its encoding.
+Publishing refuses a version whose compiled definitions exceed the claim limit.
 Binary claims use canonical unpadded base64url. Unsupported headers, keys,
 namespaces/profiles and malformed/lifetime-invalid claims are rejected locally.
 

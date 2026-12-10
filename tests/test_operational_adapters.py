@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
+import msgspec
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 from litestar.testing import TestClient
@@ -19,8 +20,8 @@ from app.core.settings import Database, DatabaseCommandSettings
 from app.database.config import database_config
 from app.features.surveys.schemas import SaveContentRequest
 from app.integrations.structured_logging import ContextFilter, JsonFormatter, request_context
+from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_document.validation.submissions import SubmissionSnapshot
 from scripts.export_openapi import build_schema
 from scripts.runtime_config import translate
 from tests.settings_values import make_settings
@@ -156,7 +157,7 @@ def test_frontend_fixtures_follow_the_current_contracts():
     SurveyContent.model_validate(fixtures["survey_document"])
     SaveContentRequest.model_validate(fixtures["save_content"])
     for name in ("snapshot", "cleared_snapshot", "unanswered_snapshot"):
-        SubmissionSnapshot.model_validate(fixtures[name])
+        msgspec.convert(fixtures[name], SubmissionSnapshot)
     schemas = build_schema()["components"]
     Draft202012Validator({"$ref": "#/components/schemas/ProfileResponse", "components": schemas}, format_checker=FormatChecker()).validate(
         fixtures["profile"]

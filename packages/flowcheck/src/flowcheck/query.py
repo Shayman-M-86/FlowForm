@@ -88,10 +88,16 @@ class Relation:
 
 class Index:
     def __init__(self, root: Path):
-        self.project = Project(root)
+        self.root = root
+
+    @cached_property
+    def project(self) -> Project:
+        # Built on first use: questions answered from source alone stay fast.
+        return Project(self.root)
 
     def close(self) -> None:
-        self.project.close()
+        if "project" in self.__dict__:
+            self.project.close()
 
     @cached_property
     def graphs(self) -> Graphs:
@@ -816,6 +822,41 @@ def schema(index: Index, args) -> tuple[dict, list[str]]:
     return system_model(index, args)
 
 
+def token_counts(index: Index, args) -> tuple[dict, list[str]]:
+    """Semantic tokens (layout, comments and docstrings excluded) in the app,
+    a directory, a file or one definition, broken down one level."""
+    from flowcheck import tokens  # noqa: PLC0415 - only this question needs it
+
+    root = index.root
+    target = (args.target or "app").rstrip("/") or "."
+    path, _, line = target.partition(":")
+    try:
+        if not line and (root / path).is_dir():
+            total, rows = tokens.directory(root, Path(path).as_posix(), every_file=args.by_file)
+        elif path.endswith(".py"):
+            if not (root / path).is_file():
+                raise QueryError(f"{path} is not a file under {root}")
+            if line and not line.isdigit():
+                raise QueryError(f"{target!r}: expected FILE:LINE")
+            found = tokens.definition(root, path, int(line)) if line else None
+            total, rows = found or tokens.file(root, path)
+        else:
+            entity = index.resolve(target)
+            found = tokens.definition(root, entity.file, entity.line) if entity.kind != "module" else None
+            total, rows = found or tokens.file(root, entity.file)
+    except ValueError as error:
+        raise QueryError(str(error)) from error
+    where = f"  {total.files} files" if total.kind == "directory" else f"  lines {total.line}-{total.end_line}" if total.line else ""
+    text = [f"{total.kind} {total.name}: {total.tokens} semantic tokens{where}"]
+    width = max((len(row.name) for row in rows[: args.limit]), default=0)
+    for row in rows[: args.limit]:
+        share = f"{row.tokens / total.tokens:6.1%}" if total.tokens else ""
+        detail = f"{row.files} files" if row.kind == "directory" else f"lines {row.line}-{row.end_line}" if row.line else ""
+        text.append(f"  {row.name:<{width}}  {row.tokens:>7}  {share}  {row.kind:<9} {detail}".rstrip())
+    data = {"target": total.to_dict(), "tokens": total.tokens, "breakdown": [row.to_dict() for row in rows]}
+    return data, text + more(len(rows), args.limit, "  ")
+
+
 def more(total: int, limit: int, indent: str = "") -> list[str]:
     return [f"{indent}... {total - limit} more (raise --limit)"] if total > limit else []
 
@@ -933,6 +974,17 @@ QUESTIONS: dict[str, dict[str, Any]] = {
         "help": "FlowCheck findings inside a function, class or file (runs the full analysis)",
         "examples": ["findings app/api/errors.py", "findings log_exception --rule FF-R8"],
     },
+    "tokens": {
+        "run": token_counts,
+        "help": "semantic-token totals (no layout, comments or docstrings) for the app, a directory, file or definition, broken down one level",
+        "examples": [
+            "tokens",
+            "tokens app/features --by-file",
+            "tokens app/features/surveys/service.py",
+            "tokens create_project",
+            "tokens app/api/errors.py:104",
+        ],
+    },
     "constraints": {
         "run": constraints_for,
         "help": "a file's architectural role and domain, and the declared import rules that apply to it",
@@ -972,6 +1024,9 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("name", nargs="?", metavar="NAME", help="part of a behaviour's name (omit to list them)")
         elif name == "schema":
             sub.add_argument("name", metavar="TABLE", help="a table name (projects) or ORM model (ProjectMembership)")
+        elif name == "tokens":
+            sub.add_argument("target", nargs="?", metavar="TARGET", help="a TARGET or any directory (default: app)")
+            sub.add_argument("--by-file", action="store_true", help="for a directory, list every file instead of its immediate entries")
         elif name == "system":
             sub.add_argument(
                 "name",

@@ -20,7 +20,9 @@ rationale; earlier "not implemented"/"still needed" notes are historical.
 | Hybrid key representation | FlowForm-specific, not standard X-Wing: private = ML-KEM-768 seed (64) ‖ X25519 scalar (32), 96 bytes; public = ML-KEM-768 key (1,184) ‖ X25519 key (32), 1,216 bytes; both survey and session keys | [Protocol](04-encryption-protocol.md) |
 | Survey hierarchy | Independent hybrid survey pair protects complete independent hybrid session private material; KMS protects survey secrets | [Keys](03-key-hierarchy.md) |
 | Linkage | One independently random 32-byte response locator per session, protected under symmetric K_link in core | [Linkage](05-cryptographic-linkage.md) |
-| JWT | One asymmetrically signed readable JWT containing key, locator, namespace, protocol, expiry and all answer definitions | [Authorisation](06-submission-authorisation.md) |
+| JWT | One asymmetrically signed JWT containing key, locator, namespace, protocol, expiry and all answer definitions; the definitions are one compressed claim compiled at publish (10 December 2026) | [Authorisation](06-submission-authorisation.md) |
+| Answer identities | Integer keys scoped to one survey version: fields 1..65535, options/prompts/matches 0..255 within their field; readable field ids compare across versions | [Authorisation](06-submission-authorisation.md) |
+| Requiredness | Respondent client only; not in definitions, not checked on save or completion | [Validation](07-answer-validation.md) |
 | Validation | Full-snapshot validation using authenticated JWT definitions; changing values remain outside JWT | [Validation](07-answer-validation.md) |
 | Response row | response_locator, protocol_version, clear revision, opaque encrypted_payload; one current row per submission | [Data](08-data-architecture.md) |
 | Revision order | Accept any positive revision strictly greater than stored; gaps allowed; equal/lower is an error | [Authorisation](06-submission-authorisation.md) |

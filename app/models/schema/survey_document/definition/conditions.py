@@ -4,23 +4,23 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool
 
-from app.models.schema.survey_document.base import DataModel
+from app.models.schema.survey_document.definition.base import DataModel
 from app.models.schema.survey_document.types import (
     CONDITION_LIST,
     LIMITED_LIST,
     ConditionScalar,
-    ConditionText,
+    ContainsValue,
+    FieldKey,
     OrderedConditionValue,
     OutcomeId,
     ReadableId,
-    SurveyFieldUuid,
 )
 
 
 class ValueComparison(DataModel):
     """Equality against a scalar answer value."""
 
-    fieldUuid: SurveyFieldUuid
+    fieldKey: FieldKey
     operator: Literal["equals", "not_equals"]
     value: ConditionScalar
 
@@ -28,7 +28,7 @@ class ValueComparison(DataModel):
 class OrderedComparison(DataModel):
     """Ordered comparison against a numeric or calendar-date answer value."""
 
-    fieldUuid: SurveyFieldUuid
+    fieldKey: FieldKey
     operator: Literal["greater_than", "less_than"]
     value: OrderedConditionValue
 
@@ -36,15 +36,15 @@ class OrderedComparison(DataModel):
 class ContainsComparison(DataModel):
     """Text or choice-set membership comparison."""
 
-    fieldUuid: SurveyFieldUuid
+    fieldKey: FieldKey
     operator: Literal["contains"]
-    value: ConditionText
+    value: ContainsValue
 
 
 class AnsweredCondition(DataModel):
     """Test whether the field is answered; no comparison value is supplied."""
 
-    fieldUuid: SurveyFieldUuid
+    fieldKey: FieldKey
     operator: Literal["is_answered"]
 
 

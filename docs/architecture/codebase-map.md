@@ -43,6 +43,9 @@ app/
 
 ## Components
 
+### `app/helpers.py`: small shared helpers
+**Owns:** `encode_base64url` and `decode_base64url` (unpadded base64url), used by the submission credential, the compiled answer-definitions claim and invitation welcome pages.
+
 ### `app/core/app.py`: application declaration
 **Responsibility:** Declares the Litestar application.
 **Responsibility:** The composition root: constructs every shared resource once, in five labelled stages (settings, integrations, guards, capabilities, feature services), and declares the app from them.
@@ -94,7 +97,7 @@ app/
 **Responsibility:** Decides whether the authenticated user may perform a permission on a project or survey, and caches the decision as a signed token.
 **Owns:**
 - `guard.py`: `PermissionGuard(secret, sessions)`, the whole decision. Reads `opt["permission"]` (whose `project:`/`survey:` prefix sets the scope) and optional `opt["fresh"]`, the path IDs, the user, and the token header. Reuses a token that applies, otherwise opens a session and calls the repository. Raises `PermissionDeniedException` (403). Stores `request.state.permission` and `request.state.permission_token`.
-- `tokens.py`: `Grant` (the single permission model, with `applies_to`), `issue(grant, secret)` and `read(token, secret)` (HS256; issuer, audience, purpose, 300 s lifetime, maximum length), and the header name `HEADER`.
+- `tokens.py`: `Grant` (the single permission model, with `applies_to`), `PermissionTokens(secret).issue(grant)` and `.read(token)` (the local JWT profile; invalid tokens trigger a database lookup), and the header name `HEADER`.
 - `repository.py`: `get_grant(session, user_id, project_id, survey_id)`. One query on `project_memberships` (no `users` join) selecting only permission names, built straight into a `Grant`. Project: the active membership's role permissions. Survey: those plus the survey role's permissions on that survey, which must belong to the project. Covered against real tables in `tests/test_permission_repository.py`.
 - `repository.py`: `get_project_permissions(session, user_id, project_id)` reads sorted names for current permission inspection. It uses active membership and the project role directly, without constructing a grant or using cached tokens.
 - `permission_set.py`: `PERMISSIONS`, every permission name grouped for routes. The `PermissionName` `Literal` itself lives in `app/models/schema/enums.py`, grouped by project, survey and submission. Routes use `PERMISSIONS.survey.view` and the like, never raw strings.
@@ -149,24 +152,24 @@ Features group related areas rather than one folder per resource. A feature with
 **Structure:** `routes.py` → `service.py` → `repository.py`.
 
 ### `app/features/surveys/`: surveys, versions and links
-**Responsibility:** Survey operations within a project, their document versions, the links respondents open, and AI import.
+**Responsibility:** Survey operations within a project, their document versions, the links respondents open, and AI import. `Survey.title` is the current catalogue/Studio label; `SurveyContent.title` is the respondent heading pinned to a document version. They may differ, and renaming a survey does not edit historical documents.
 **Structure:**
 - `routes/surveys.py`: `router` (`/projects/{project_id}/surveys`, survey reads, updates, deletion and `/my-permissions`) and `ai_import_router` (`POST /surveys/ai-import`).
 - `routes/versions.py`: one `router` for `/projects/{project_id}/surveys/{survey_id}/versions`, including draft content, `publish` and `archive`.
 - `routes/links.py`: `router` for `.../surveys/{survey_id}/links`, including the link URL and `send-email`.
-- `services/`: `surveys`, `versions` (drafting and publishing; publishing locks the version with `lock_for_publishing`), `links` (`SurveyLinkService`) and `ai_import` (`AIImportService`). `repositories/`: `surveys`, `versions` and `links`.
+- `services/`: `surveys`, `compilation` (builds the published version's trusted answer definitions and encoded claim), `versions` (drafting and publishing; publishing locks the version with `lock_for_publishing`), `links` (`SurveyLinkService`) and `ai_import` (`AIImportService`). `repositories/`: `surveys`, `versions` and `links`.
 
 ### `app/features/respondent/`: the respondent's side
 **Responsibility:** Resolves a link or a public survey to its published document, lists public surveys, binds an authenticated link to its account, and runs submission sessions and snapshot saves.
 **Owns:** `routes.py` with `resolution_router` (`POST /respondent/links/resolve`, `POST /respondent/public-surveys/resolve`), `catalogue_router` (`GET /respondent/surveys`), `session_router` (`POST /respondent/submission-sessions`, `.../current/complete`) and `snapshot_router` (`PUT /respondent/submission-sessions/current/snapshot`).
-**Structure:** `services/identity.py` (recognition cookie, `token_hash`), `services/resolution.py` (`RespondentLinkService`, `list_public_surveys`), `services/sessions.py` (`SessionService`), `services/snapshots.py` (`SnapshotService`, which stores through `app/repositories/responses.py`'s `save_snapshot`); `repositories/resolution.py` and `repositories/sessions.py`.
+**Structure:** `services/identity.py` (recognition cookie, `token_hash`), `services/resolution.py` (`RespondentLinkService`, `list_public_surveys`), `services/sessions.py` (`SessionService`), `services/snapshots.py` (answer validation and `SnapshotService`, which stores through `app/repositories/responses.py`'s `save_snapshot`); `repositories/resolution.py` and `repositories/sessions.py`.
 **Rules:** Resolution is one joined read. It refuses inactive, expired and used assigned links, general links to private surveys, unpublished/deleted/empty versions, missing response stores and unmatched authenticated accounts. It never consumes a link or starts a submission session. Link and public resolution return the same shape: the survey `{id, title}`, `{version_id, content}` and the survey access token; submission start does not repeat the document; link metadata, credentials and subject email addresses are not echoed.
 **Verification:** Reads the link and resolves the assigned and canonical subjects together, without locks, checks account/email ownership, consolidates an existing subject for the same account, then binds the account. Recognition keeps a valid matching cookie; otherwise it rotates it, merging anonymous continuity only when it does not belong to another account. All database writes share one transaction. A concurrent change to the same subjects is refused by `project_subjects`' constraints, or by the account bind's check that the subject has no account yet. That refusal is a 409 `SubjectChangedError`. Session start claims an assigned link with a conditional update (`used_at IS NULL`). Recognition credentials are stored as SHA-256 hashes; the raw credential is issued only in the Secure, HttpOnly, SameSite=Lax cookie scoped to `/respondent` for one year.
 
 ### `app/features/submissions/`: reading submitted responses
 **Responsibility:** Lists, reads, exports and deletes a survey's submissions.
 **Owns:** `router` under `/projects/{project_id}/surveys/{survey_id}/submissions`: list, `/{session_id:uuid}/response`, `POST /export` and `DELETE /{session_id:uuid}`, all `no-store`.
-**Structure:** `routes.py` → `service.py` → `repository.py`, with `services/export.py` for the export.
+**Structure:** `routes.py` → `service.py` → `repository.py`, with `services/export.py` for answer rows, formatting and batch snapshot recovery. Export extracts only field keys/readable IDs from stored document JSON, once per version, without rebuilding authored models. Linkage/private survey keys are opened once per key version per batch, with no cross-batch secret cache. Plaintext remains opt-in.
 
 ### `app/features/account/`: the acting user's account, invitations and provisioning
 **Responsibility:** Profile, email, username, password, MFA, email verification and deletion of the user's own account, in FlowForm and in Auth0; the invitations addressed to the user; user provisioning.
@@ -208,19 +211,25 @@ Features group related areas rather than one folder per resource. A feature with
 - `survey_link.py`: `SurveyLink` (assigned to a subject).
 - `project_subject.py`: `ProjectSubject` (one person in a project; a participant while `enrolled_at` is set), `ProjectSubjectToken`.
 
-**Contract:** New ORM modules must be imported in `app/models/orm/__init__.py` so Alembic autogeneration sees them. Only constraints SQLAlchemy needs live here; the SQL schema file is the source of truth. Some server defaults (`gen_random_uuid`) are PostgreSQL-only.
+**Contract:** ORM mappings stay concerned with persistence; the respondent service assembles new session rows, including their protected material. New ORM modules must be imported in `app/models/orm/__init__.py` so Alembic autogeneration sees them. Only constraints SQLAlchemy needs live here; the SQL schema file is the source of truth. Some server defaults (`gen_random_uuid`) are PostgreSQL-only.
 **Gaps:** `ResponseBase` has no tables.
 
+
+### `app/capabilities/jwt.py`: local JWT mechanics
+`JWTProfile` signs and verifies the four local token profiles: submission, survey access, survey invitation and permission cache. PyJWT verifies signatures, fixed algorithms, issuer, audience and temporal validity; the shared boundary checks token type and purpose, requires expiry, then validates one canonical application payload. Registered metadata stays inside this boundary. Profiles declare their claims, keys and authority; Auth0 retains its SDK verifier.
+Survey access and invitation keys retain their existing HMAC derivation contexts. Invitations expire at the link expiry, or thirty days after issuance when the link has no expiry; respondent resolution also checks current link state. `survey_invitations/welcome.py` owns URL-fragment welcome compression; the survey link service extracts invitation data from ORM rows. Session start checks access-account binding. Submission verification uses configured public keys and returns a typed tuple of protocol, namespace, public key, locator and definitions after validating `SubmissionClaims`; new credentials do not include `nbf`. Permission tokens now have a specific `typ`; older cached tokens miss and refresh through the normal database path.
 
 ### `app/models/schema/`: shared field types and vocabularies
 **Responsibility:** Field types shared by the ORM and API layers, so neither imports from the other.
 **Owns:**
 - `types.py`: PEP 695 `type` aliases built with `Annotated` and Pydantic constraints (`DatabaseId`, `Email`, `Slug`, `ProjectName`, `SurveyTitle`, `Timestamp`, and so on). Fields that mean the same thing share one type.
-- `limits.py`: `SHORT_TEXT` (100), `MEDIUM_TEXT` (255), `LONG_TEXT` (2,000). String types take their lengths from here.
+- `limits.py`: shared text lengths `SHORT_TEXT` (100), `MEDIUM_TEXT` (255) and `LONG_TEXT` (2,000), survey document limits (`MAX_FIELDS`, key ranges, text lengths), request size, snapshot revision range and compiled-definition decoding limits. Snapshots have no separate encoded or encrypted byte cap.
+- `shared_models.py` holds `RevisionText`, the decimal-text snapshot revision shared by requests and responses. Its Pydantic and msgspec constraints share one pattern. Respondent request schemas own the signed-64-bit check (`revision_value`); services trust the validated request.
 - `permissions.py`: The shared `PERMISSIONS` catalogue used by API guards, permission seeding, and project ownership setup. The existing API `permission_set.py` re-exports it.
 - `enums.py`: `Literal` value sets: those mirroring database CHECK constraints (statuses, visibilities, link types, presentation styles) and the permission names (`PermissionName`, `ProjectPermission`, `SurveyPermission`).
 - `responses.py`: the response convention. Every API response is a `msgspec.Struct` named `...Response`; `from_row(Response, source)` builds one by copying fields by name from an ORM object, a row or a row mapping, without validation. Response fields reuse the shared types, so OpenAPI documents them as before. `stored_document(text)` sends a survey document a response only passes on (link and public resolution, session start, version detail) as the JSON text it is stored as, read with `document_json` (`app/models/orm/survey.py`) while the parsed `content` stays deferred with `raiseload`.
-- `survey_versions.py`: `VersionResponse`, a survey version as drafting and publishing both return it.
+- `survey_document/`: authored `definition/` models, shared constrained `types.py`, `answers.py` (typed answer data) and `definitions.py` (trusted compiled answer rules). Compilation belongs to survey publishing; JWT claim compression/encoding belongs to `capabilities/encryption/claims.py`; answer validation belongs to respondent snapshot saves.
+- `shared_models.py`: models more than one feature or capability uses: `VersionResponse` (a survey version as drafting and publishing both return it), `SubmissionSnapshot` (a complete answer set at one revision) and `SubmissionModel` (the strict Pydantic base of submission requests and credential claims). Recovery authenticates/decrypts CBOR, then converts it once into the canonical `SubmissionSnapshot` and answer variants; results and exports use those models directly without a separate stored projection or OpenAPI mapping.
 
 **Contract:** Pydantic enforces the constraints when request models validate; responses are not validated on the way out. SQLAlchemy ignores them: every ORM column declares its SQL type explicitly, and there is no `type_annotation_map`. Limits that must hold for every writer also need a database CHECK constraint.
 **Consumers:** Every ORM column. `api/guards/permissions/permission_set.py` re-exports the permission `Literal`s.

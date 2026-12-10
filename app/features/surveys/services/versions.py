@@ -20,14 +20,15 @@ from app.features.surveys.errors import (
     VersionNotDraftError,
     VersionNotFoundError,
     VersionNotPublishableError,
+    VersionTooLargeToSubmitError,
 )
 from app.features.surveys.repositories import publishing
 from app.features.surveys.repositories import versions as repository
-from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
+from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse, VersionResponse
+from app.features.surveys.services.compilation import DefinitionsTooLargeError, compile_claim
 from app.models.orm import SurveyVersion
 from app.models.schema.responses import from_row, stored_document
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_versions import VersionResponse
 from app.models.schema.types import SurveyId, UserId
 
 
@@ -87,14 +88,19 @@ async def save_content(session: AsyncSession, survey_id: SurveyId, version_numbe
         return from_row(VersionResponse, await repository.save_content(session, version.id, data.content))
 
 
-def check_publishable(locked: Row | None) -> Row:
+def check_publishable(locked: Row | None) -> tuple[Row, str]:
+    """The locked row and its compiled answer definitions. Compiling here, not
+    at each session start, refuses a survey too large to submit to its author."""
     if locked is None:
         raise VersionNotFoundError
     if locked.SurveyVersion.status != "draft":
         raise VersionNotPublishableError
-    if not locked.has_content:
+    if locked.content_json is None:
         raise VersionHasNoContentError
-    return locked
+    try:
+        return locked, compile_claim(SurveyContent.model_validate_json(locked.content_json))
+    except DefinitionsTooLargeError as error:
+        raise VersionTooLargeToSubmitError from error
 
 
 def check_archivable(version: SurveyVersion | None) -> SurveyVersion:
@@ -119,9 +125,9 @@ class SurveyPublishService(FeatureService):
 
     async def publish_version(self, session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
         async with session.begin():
-            locked = check_publishable(await publishing.lock_for_publishing(session, survey_id, version_number))
+            locked, definitions = check_publishable(await publishing.lock_for_publishing(session, survey_id, version_number))
             if not locked.has_key:
                 await publishing.insert_key(session, await self.keys.create(survey_id, locked.next_key_version))
             await publishing.archive_published(session, survey_id)
             await publishing.set_published_version(session, survey_id, locked.SurveyVersion.id)
-            return from_row(VersionResponse, await publishing.set_status(session, locked.SurveyVersion.id, "published"))
+            return from_row(VersionResponse, await publishing.set_published(session, locked.SurveyVersion.id, definitions))

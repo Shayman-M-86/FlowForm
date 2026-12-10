@@ -14,14 +14,14 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.services import FeatureService
-from app.capabilities.encryption.errors import UnsupportedDefinitionError
+from app.capabilities.encryption.errors import SubmissionUnavailable, UnsupportedDefinitionError
 from app.capabilities.encryption.material import generate_material
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import (
     SubmissionIssuer,
-    SubmissionUnavailable,
 )
+from app.capabilities.survey_access.errors import SurveyAccessAccountError
 from app.capabilities.survey_access.tokens import SurveyAccess
 from app.features.respondent.errors import (
     LinkAlreadyUsedError,
@@ -42,35 +42,27 @@ from app.features.respondent.schemas import (
 )
 from app.features.respondent.services.identity import token_hash
 from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, SurveyKeyVersion, SurveyVersion
-from app.models.schema.survey_document import AnswerDefinition, SurveyContent
-from app.models.schema.survey_document.validation.compile import compile_definitions
 from app.models.schema.types import SubmissionSessionId, Timestamp, UserId
 from app.repositories import responses
 
 
-def definitions_of(content: SurveyContent) -> tuple[AnswerDefinition, ...]:
-    """The content's answer definitions, or UnsupportedDefinitionError when a
-    stored document cannot be compiled."""
-    try:
-        return compile_definitions(content)
-    except ValueError as error:
-        raise UnsupportedDefinitionError from error
-
-
 def check_context(context: StartContext) -> tuple[SurveyVersion, str, ResponseStore, SurveyKeyVersion, ProjectSubject]:
-    """The version, its document's stored JSON text, the store, the key and the
+    """The version, its compiled answer definitions, the store, the key and the
     subject a session needs. Access was checked when the token was issued; this
-    checks only what may have changed since. Publishing created the survey's key."""
-    version, content_json, store, key, subject = context.version, context.content_json, context.store, context.key, context.subject
-    if version is None or content_json is None or subject is None:
+    checks only what may have changed since. Publishing created the survey's key
+    and compiled the definitions; a version without them cannot be submitted."""
+    version, store, key, subject = context.version, context.store, context.key, context.subject
+    if version is None or subject is None:
         raise SurveyUnavailableError
+    if version.answer_definitions is None:
+        raise UnsupportedDefinitionError
     if store is None:
         raise SurveyNoResponseStoreError
     if store.connection_reference != {"bind_key": "response"}:
         raise SubmissionUnavailable("The response destination is not configured on this deployment")
     if key is None:
         raise SubmissionUnavailable("The survey has no active encryption key")
-    return version, content_json, store, key, subject
+    return version, version.answer_definitions, store, key, subject
 
 
 def already_completed(record: SubmissionSession, revision: int) -> bool:
@@ -108,18 +100,17 @@ class SessionService(FeatureService):
 
     # flowcheck: ignore[FF-C-004] protected material, issued credentials, session insertion and single-use consumption share one transaction
     async def start(self, session: AsyncSession, user_id: UserId | None, data: StartSessionRequest) -> StartSessionResponse:
-        access = self.access.verify(data.access_token, user_id)
+        access = self.access.verify(data.access_token)
+        if access.user_id is not None and access.user_id != user_id:
+            raise SurveyAccessAccountError
         self.issuer.require_enabled()
 
         async with session.begin():
             context = await repository.get_start_context(session, access)
             if context is None:
                 raise SurveyUnavailableError
-            version, content_json, store, key, subject = check_context(context)
+            version, definitions, store, key, subject = check_context(context)
             survey = context.survey
-
-            # The answer definitions come from the validated document.
-            definitions = definitions_of(SurveyContent.model_validate_json(content_json))
 
             session_id = SubmissionSessionId(uuid4())
             issued_at = int(time.time())
@@ -130,20 +121,23 @@ class SessionService(FeatureService):
             token = self.issuer.issue(material.public_key, material.locator, self.namespace, key.protocol_version, definitions, issued_at)
 
             completion_token = token_urlsafe(32)
-            record = SubmissionSession.create(
-                session_id,
-                survey=survey,
-                version=version,
-                store=store,
-                key=key,
-                material=material,
-                subject=subject,
+            record = SubmissionSession(
+                project_id=survey.project_id,
+                survey_id=survey.id,
+                survey_version_id=version.id,
+                response_store_id=store.id,
+                key_version=key.version,
+                protocol_version=key.protocol_version,
+                session_public_key=material.public_key,
+                protected_private_key=material.protected_private_key,
+                protected_response_locator=material.protected_locator,
+                project_subject_id=subject.id,
                 link_id=access.link_id,
                 store_namespace=self.namespace,
                 completion_token_hash=token_hash(completion_token),
-                started_at=started_at,
                 expires_at=expires_at,
             )
+            record.id, record.started_at = session_id, started_at
             await repository.create_session(session, record)
 
             if access.single_use and access.link_id is not None and await repository.consume_link(session, access.link_id) is None:

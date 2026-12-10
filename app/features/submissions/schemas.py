@@ -7,8 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.pagination import PageResponse
 from app.models.orm import SubmissionSession
 from app.models.schema.enums import SubmissionSessionStatus
-from app.models.schema.survey_document.validation.submissions import RevisionText, SubmissionSnapshot
+from app.models.schema.shared_models import RevisionText, SubmissionSnapshot
+from app.models.schema.survey_document.types import ReadableId, SurveyFieldKey
 from app.models.schema.types import SubjectId, SubmissionSessionId, SurveyLinkId, SurveyVersionNumber, Timestamp
+
+type ExportFields = tuple[tuple[SurveyFieldKey, ReadableId], ...]
 
 
 class SubmissionSessionSummary(msgspec.Struct):

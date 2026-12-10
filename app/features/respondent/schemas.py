@@ -3,7 +3,8 @@ access token resolution issues; the public survey catalogue; and
 submission sessions and their snapshots.
 
 Link credentials and subject contact details are never echoed in responses.
-Requests are Pydantic models; responses are msgspec structs
+Requests are Pydantic models, except the snapshot save, which extends the
+msgspec SubmissionSnapshot; responses are msgspec structs
 (``app/models/schema/responses.py``).
 """
 
@@ -15,18 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Row
 
 from app.api.pagination import PageResponse
-from app.capabilities.survey_access.tokens import AccessToken
-from app.capabilities.survey_invitations.tokens import InvitationToken
 from app.models.orm import ProjectSubject, Survey
+from app.models.schema.limits import MAX_REVISION
 from app.models.schema.responses import from_row
+from app.models.schema.shared_models import RevisionText, SubmissionModel, SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_document.validation.submissions import (
-    MAX_TOKEN_BYTES,
-    RevisionText,
-    SubmissionModel,
-    SubmissionSnapshot,
-    revision_value,
-)
 from app.models.schema.types import (
     Slug,
     SurveyId,
@@ -41,7 +35,7 @@ class ResolveLinkRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    invitation: InvitationToken
+    invitation: str
 
 
 class RespondentSurvey(msgspec.Struct):
@@ -90,7 +84,7 @@ class PublicSurveyPageResponse(PageResponse):
 class StartSessionRequest(SubmissionModel):
     """The survey access token a respondent resolution issued."""
 
-    access_token: AccessToken
+    access_token: str
 
 
 class StartSessionResponse(msgspec.Struct, kw_only=True):
@@ -104,6 +98,14 @@ class StartSessionResponse(msgspec.Struct, kw_only=True):
     subject_code: str
     submission_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
     completion_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
+
+
+def revision_value(value: str) -> int:
+    """Enforce the submission request's positive signed-64-bit revision bound."""
+    revision = int(value)
+    if not 0 < revision <= MAX_REVISION:
+        raise ValueError("revision is outside the positive signed-64-bit range")
+    return revision
 
 
 class CompleteSessionRequest(SubmissionModel):
@@ -123,15 +125,15 @@ class CompleteSessionResponse(msgspec.Struct, kw_only=True):
     revision: RevisionText
 
 
-class SaveSnapshotRequest(SubmissionSnapshot):
-    submission_token: Annotated[str, Field(min_length=1, max_length=MAX_TOKEN_BYTES)]
+class SaveSnapshotRequest(SubmissionSnapshot, frozen=True, kw_only=True):
+    """A complete snapshot with its credential and revision. msgspec, like the
+    snapshot it extends: Meta replaces Field, __post_init__ the field validator."""
+
+    submission_token: str
     revision: RevisionText
 
-    @field_validator("revision")
-    @classmethod
-    def bounded_revision(cls, value: str) -> str:
-        revision_value(value)
-        return value
+    def __post_init__(self) -> None:
+        revision_value(self.revision)
 
 
 class SavedSnapshotResponse(msgspec.Struct):

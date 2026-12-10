@@ -14,7 +14,8 @@ import pytest
 from pydantic import SecretStr
 
 from app.capabilities.survey_access.tokens import SurveyAccess
-from app.capabilities.survey_invitations.tokens import SurveyIntro, SurveyInvitations, welcome_page
+from app.capabilities.survey_invitations.tokens import SurveyInvitations
+from app.capabilities.survey_invitations.welcome import SurveyIntro
 from app.features.respondent import errors
 from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.schemas import (
@@ -25,6 +26,7 @@ from app.features.respondent.schemas import (
 )
 from app.features.respondent.services import resolution as service
 from app.features.respondent.services.identity import COOKIE_NAME
+from app.features.surveys.services.links import link_url
 from app.models.schema.responses import from_row, stored_document
 from app.models.schema.types import SubjectId, UserId
 
@@ -243,7 +245,8 @@ def run(coroutine):
 
 
 def resolve(stored, transaction, user_id=None, recognition_token=None):
-    invitation = stored["service"].invitations.issue(stored["data"].SurveyLink, welcome_page(SurveyIntro("Study", None)))
+    url = link_url(stored["data"].SurveyLink, "https://example.test/respond", SurveyIntro("Study", None), stored["service"].invitations)
+    invitation = url.split("#invitation=", 1)[1].split("&", 1)[0]
     return run(stored["service"].resolve_link(transaction, user_id, invitation, recognition_token))
 
 
@@ -258,7 +261,7 @@ def test_allowed_links_return_the_published_document_and_access(stored, data, tr
     data.assigned_user_id = USER if link_type == "authenticated" else None
     result, recognition = resolve(stored, transaction, user_id)
     assert result.published_version.version_id == 4 and result.survey.title == "Study"
-    claims = stored["service"].access.verify(result.access.token, user_id)
+    claims = stored["service"].access.verify(result.access.token)
     assert claims.subject_id == SUBJECT and claims.single_use == (link_type != "general")
     assert recognition is not None and transaction.outcome == "committed"
     assert data.SurveyLink.used_at is None

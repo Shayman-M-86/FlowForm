@@ -17,8 +17,8 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Strin
 
 from app.models.schema.enums import PermissionName, SurveyLinkAssignmentSource, SurveyLinkType, SurveyVisibility
 from app.models.schema.patch import PatchRequest
+from app.models.schema.shared_models import VersionResponse
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_versions import VersionResponse
 from app.models.schema.types import (
     DocumentRevision,
     Email,

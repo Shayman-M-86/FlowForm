@@ -11,7 +11,8 @@ from app.models.schema.survey_document import SurveyContent
 
 INSTRUCTIONS = (
     "Generate a concise, neutral FlowForm survey as a JSON object using this schema. "
-    "Include at least one input block, unique readable IDs and distinct UUIDs for fields and options. "
+    "Include at least one input block and unique readable IDs. Number field keys 1, 2, 3... in document order, "
+    "and number each field's option, prompt and match keys 0, 1, 2... within that field. "
     "Match each interaction with its answerSpec. Avoid sensitive personal data unless requested.\n"
     + json.dumps(SurveyContent.model_json_schema(), separators=(",", ":"))
 )

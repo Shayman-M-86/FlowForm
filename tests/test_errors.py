@@ -125,10 +125,11 @@ USER = {"Authorization": "Bearer 00000000-0000-0000-0000-000000000001"}
             "PUT",
             SNAPSHOT,
             b'{"submission_token": "t", "revision": "1", "answers": [{"state": "answered", "field_uuid": "x", "value": 1}]}',
-            [("answers.0.field_uuid", "body"), ("answers.0.answer_value", "body"), ("answers.0.value", "body")],
+            # msgspec stops at the first error, which Litestar reports without a path.
+            [(None, "body")],
         ),
     ],
-    ids=["query", "path", "body field", "body not an object", "no body", "malformed body", "union member"],
+    ids=["query", "path", "body field", "body not an object", "no body", "malformed body", "msgspec body"],
 )
 def test_invalid_input_is_one_shape_wherever_it_fails(feature_client, granted, method, path, body, failures):
     # Granted, so the permission guard passes and validation decides.

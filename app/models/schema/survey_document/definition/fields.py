@@ -13,46 +13,52 @@ from app.models.schema.enums import (
     RatingPresentation,
     SingleChoicePresentation,
 )
-from app.models.schema.survey_document.base import DataModel
 from app.models.schema.survey_document.definition.answer_spec import AnswerSpec
+from app.models.schema.survey_document.definition.base import DataModel
 from app.models.schema.survey_document.definition.conditions import FieldBehaviour
 from app.models.schema.survey_document.types import (
     LIMITED_LIST,
     ChoiceOptionLabel,
-    ChoiceOptionUuid,
+    FieldKey,
     FieldPrompt,
     InputAffix,
     InputPlaceholder,
     LongString,
     MatchingLabel,
-    MatchingMatchUuid,
-    MatchingPromptUuid,
+    MatchKey,
+    OptionKey,
+    PromptKey,
     ReadableId,
-    SurveyFieldUuid,
 )
 
 
+def distinct(keys: list[int], message: str) -> None:
+    """Refuse repeated keys within a field: compiled definitions trust them to be distinct."""
+    if len(set(keys)) != len(keys):
+        raise ValueError(message)
+
+
 class ChoiceOption(DataModel):
-    """A readable option identifier and its stable machine identity."""
+    """A readable option identifier and its key, unique in its field."""
 
     id: ReadableId
-    uuid: ChoiceOptionUuid
+    key: OptionKey
     label: ChoiceOptionLabel
 
 
 class MatchingPrompt(DataModel):
-    """An item to be matched, with its readable and stable identities."""
+    """An item to be matched, with its readable identifier and key, unique in its field."""
 
     id: ReadableId
-    uuid: MatchingPromptUuid
+    key: PromptKey
     label: MatchingLabel
 
 
 class MatchingMatch(DataModel):
-    """A candidate a prompt can be matched to, with its readable and stable identities."""
+    """A candidate a prompt can be matched to, with its readable identifier and key, unique in its field."""
 
     id: ReadableId
-    uuid: MatchingMatchUuid
+    key: MatchKey
     label: MatchingLabel
 
 
@@ -88,6 +94,11 @@ class SingleChoiceInteraction(DataModel):
     presentation: SingleChoicePresentation | None = None
     options: Annotated[list[ChoiceOption], LIMITED_LIST]
 
+    @model_validator(mode="after")
+    def distinct_options(self) -> Self:
+        distinct([option.key for option in self.options], "duplicate option keys")
+        return self
+
 
 class MultipleChoiceInteraction(DataModel):
     """Presentation and options for multiple selections."""
@@ -95,6 +106,11 @@ class MultipleChoiceInteraction(DataModel):
     kind: Literal["multiple_choice"]
     presentation: MultipleChoicePresentation | None = None
     options: Annotated[list[ChoiceOption], LIMITED_LIST]
+
+    @model_validator(mode="after")
+    def distinct_options(self) -> Self:
+        distinct([option.key for option in self.options], "duplicate option keys")
+        return self
 
 
 class MatchingInteraction(DataModel):
@@ -104,6 +120,12 @@ class MatchingInteraction(DataModel):
     presentation: MatchingPresentation | None = None
     prompts: Annotated[list[MatchingPrompt], LIMITED_LIST]
     matches: Annotated[list[MatchingMatch], LIMITED_LIST]
+
+    @model_validator(mode="after")
+    def distinct_items(self) -> Self:
+        distinct([prompt.key for prompt in self.prompts], "duplicate matching keys")
+        distinct([match.key for match in self.matches], "duplicate matching keys")
+        return self
 
 
 class BooleanInteraction(DataModel):
@@ -152,7 +174,7 @@ class SurveyField(DataModel):
     Its interaction must be able to collect what its answer spec accepts."""
 
     id: ReadableId
-    uuid: SurveyFieldUuid
+    key: FieldKey
     prompt: FieldPrompt
     description: LongString | None = None
     interaction: Interaction

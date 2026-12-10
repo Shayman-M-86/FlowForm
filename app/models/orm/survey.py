@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     DateTime,
     Dialect,
     ForeignKey,
@@ -65,7 +66,11 @@ def document_json(column: QueryableAttribute[SurveyContent | None]) -> ColumnEle
 
 
 class Survey(TimestampMixin, CoreBase, kw_only=True):
-    """A survey definition belonging to a project."""
+    """A survey's identity and settings within a project.
+
+    title is its current catalogue/Studio label. Published document headings
+    belong to SurveyContent and stay pinned to their version.
+    """
 
     __tablename__ = "surveys"
 
@@ -142,6 +147,9 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     # validates its whole document, so only queries that use it load it
     # (``undefer``) and those that send it on read ``document_json`` instead.
     content: Mapped[SurveyContent | None] = mapped_column(SurveyDocument(), nullable=True, default=None, deferred=True, deferred_raiseload=True)
+    # The compiled answer-definitions claim (app/capabilities/encryption/claims.py),
+    # written when the version is published; session start copies it into the JWT.
+    answer_definitions: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     published_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
         Uuid,
@@ -155,6 +163,7 @@ class SurveyVersion(TimestampMixin, CoreBase, kw_only=True):
     __table_args__ = (
         UniqueConstraint("survey_id", "id", name="uq_survey_versions_survey_id_id"),
         UniqueConstraint("survey_id", "version_number", name="uq_survey_versions_survey_id_version_number"),
+        CheckConstraint("status <> 'published' OR answer_definitions IS NOT NULL", name="ck_survey_versions_published_has_definitions"),
     )
 
     survey: Mapped[Survey] = relationship(

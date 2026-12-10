@@ -22,9 +22,11 @@ flowchart LR
 ```
 
 Use typed, versioned constraints and ordinary boundary models. Do not generate
-executable models or evaluate expressions from claims. The issuer compiles
-answer definitions from the pinned immutable survey document; the save endpoint
-does not fetch that document from core.
+executable models or evaluate expressions from claims. Answer definitions are
+compiled from the immutable survey document when its version is published and
+stored with it; the issuer copies them into the JWT, and the save endpoint does
+not fetch the document from core. See
+[compiled answer definitions](06-submission-authorisation.md#compiled-answer-definitions).
 
 ## Answer definitions
 
@@ -85,10 +87,9 @@ branch consistency where their complete rules are authenticated in the JWT.
 It does not prove which UI path a person actually visited or permit checking
 live quotas, remote facts or current core lifecycle status.
 
-Requiredness at completion remains separate from draft autosave validity.
-Required questions can temporarily be unanswered or cleared. Define completion
-validation and its relationship to the final stored revision in
-[execution lifecycle](10-execution-lifecycle.md).
+Requiredness is checked by the respondent's client only. Answer definitions do
+not carry it, and neither saves nor completion enforce it, so a required
+question can be unanswered or cleared in any stored snapshot.
 
 JWT definitions authorise the answer slots they describe. Browser hiding alone
 does not remove write authority. Reject unsupported rule forms rather than

@@ -3,7 +3,9 @@
 [Overview](README.md) · [Previous: linkage](05-cryptographic-linkage.md) · [Next: validation](07-answer-validation.md)
 
 **Status: one signed JWT with complete answer definitions and a strictly
-increasing snapshot revision are agreed. Exact JOSE profile and limits remain open.**
+increasing snapshot revision are agreed. The definitions travel as one compiled,
+compressed claim, compiled when a version is published (amended 10 December
+2026). Exact JOSE profile remains open.**
 
 ## One submission credential
 
@@ -21,29 +23,87 @@ Proposed claims:
 | Claim | Meaning |
 | --- | --- |
 | `iss`, `aud` | Trusted issuer and dedicated snapshot-save audience |
-| `iat`, `nbf`, `exp` | Issuance and bounded validity window |
+| `exp` | Required credential expiry |
 | `jti` | Independent credential identifier, not the core session UUID |
 | `purpose`, `protocol_version` | Submission-write purpose and supported immutable protocol |
 | `session_public_key` | Complete hybrid recipient public key, in the frozen transport representation |
 | `response_locator` | The authorised random 32-byte address |
 | `store_namespace` | Locally configured response destination |
-| `answer_definitions` | Complete pinned survey answer identities, typed constraints and validation facts |
+| `answer_definitions` | Complete pinned survey answer identities, typed constraints and validation facts, as one compiled string (below) |
 
 The protocol fixes the hybrid encryption suite and validation profile. Avoid
 contradictory independently selectable algorithms in claims. The signing
 header has an allowlisted algorithm, configured key ID and dedicated token type.
 
 The token contains no participant identity, core session ID, private keys or
-symmetric encryption secrets. It is signed and readable. Its size grows with
-survey complexity and the hybrid public key; set bounds accordingly.
+symmetric encryption secrets. It is signed, and readable except for the compiled
+`answer_definitions` claim, which needs decompressing. Its size is dominated by
+the hybrid public key; the compiled definitions grow slowly with survey size.
+
+## Compiled answer definitions
+
+A survey version's answer definitions are compiled once, when the version is
+published, and stored beside its content. Session start copies the stored
+string into the JWT unchanged; it neither reads nor validates the document.
+
+```mermaid
+flowchart LR
+    Publish["Publish: validated document"] --> Compile["Compile definitions"]
+    Compile --> Encode["Positional JSON, zstd, base64url"]
+    Encode --> Store["survey_versions.answer_definitions"]
+    Store --> Start["Session start copies it into the JWT"]
+    Start --> Save["Save: verify JWT, then decode the claim"]
+```
+
+**Content.** One definition per answerable field. A definition carries the
+field's key, its answer type, its authored bounds and, for a choice or matching
+field, the keys it offers. Requiredness is not included: it is checked by the
+respondent's client only, so any field may be omitted or cleared on save.
+
+**Keys.** Field keys are integers from 1 to 65,535, unique within the survey
+version. Option, prompt and match keys are integers from 0 to 255, unique within
+their field. Keys mean nothing outside their version: every session is pinned to
+one version, and the same key in another version is unrelated. A field's readable
+`id`, unique within its version, is the handle for comparing fields across
+versions.
+
+**Encoding.** The claim is canonical unpadded base64url of one zstd frame. The
+frame holds a JSON array with one positional array per definition: its type
+first, then its fields in the order the protocol profile fixes. Every position
+is written; an unset bound is `null`.
+
+```text
+[["integer",1,0,10],["choice",2,[0,1,2,3,4]],["boolean",3],["string",4,null,500]]
+```
+
+The exact field order of every type is part of the protocol profile (see
+[profile 1](../submission-profile-v1.md)). Changing it requires a new protocol
+version and recompiling stored definitions, never a silent reinterpretation.
+
+JWS defines no payload compression (the JOSE `zip` header applies to JWE only),
+so this is a FlowForm claim format rather than a JOSE feature. The issuer signs
+the compiled string; the verifier decodes it only after verifying the signature.
+
+**Limits.** Publication refuses a version whose compiled claim exceeds 180 KiB
+of base64url text, which leaves 16 KiB of the 256 KiB token for everything else
+once the JWT encodes its payload. The decompressed JSON is bounded at 1 MiB.
+Measured sizes: about 0.2 KB for 40 typical fields and 2 KB for 1,000.
+
+**Why.** Compiling at publish moves the cost and the size check to the author's
+action: a survey too large to submit is refused when published, not when a
+respondent starts. Session start no longer parses the whole document. The claim
+travels on every save, so a compact claim keeps every autosave small.
 
 ## Verification contract
 
 1. Bound the request, JWT, definitions, answer collections and revision.
 2. Verify JWT signature with a configured trusted key, then its type, purpose,
    issuer, audience, time claims and supported protocol.
-3. Validate the hybrid public key and authenticated definitions under that
-   protocol. Treat duplicated outer fields as invalid or require exact equality.
+3. Validate the hybrid public key, then decode the authenticated definitions
+   under that protocol: check the claim's length, base64url-decode it,
+   decompress with a bounded output and decode the positional definitions.
+   Publication made the field keys unique. Treat duplicated outer fields as
+   invalid or require exact equality.
 4. Resolve the signed namespace through preconfigured routing.
 5. Validate the entire current snapshot against the JWT definitions.
 6. Encrypt with the authenticated public key and context including the revision.

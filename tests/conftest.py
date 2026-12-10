@@ -3,7 +3,6 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import UUID
 
 import pytest
 from auth0_api_python.errors import MissingAuthorizationError
@@ -12,11 +11,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from litestar.testing import TestClient
 
 from app.api.guards.permissions.tokens import Grant
+from app.capabilities.encryption.claims import encode_definitions
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.core.app import create_app
 from app.models.schema.enums import PermissionName
-from app.models.schema.survey_document.validation.definitions import ValueDefinition
+from app.models.schema.survey_document.definitions import IntegerDefinition
+from app.models.schema.survey_document.types import SurveyFieldKey
 from app.models.schema.types import ProtocolVersion
 from tests.settings_values import make_settings
 
@@ -107,12 +108,9 @@ def credential():
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
     issuer = SubmissionIssuer(pem, "test", "test:issuer", "test:snapshot", 3600)
-    verifier = SubmissionVerifier(verification_keys({}, issuer), "test:issuer", "test:snapshot", 3600, frozenset({"response"}))
+    verifier = SubmissionVerifier(verification_keys({}, issuer), "test:issuer", "test:snapshot", frozenset({"response"}))
     recipient = HybridPrivateKey.generate()
-    definitions = (
-        ValueDefinition.model_validate(
-            {"field_uuid": UUID(int=21), "answer_spec": {"type": "integer", "required": True, "constraints": {"min": 1, "max": 10}}}
-        ),
-    )
-    token = issuer.issue(recipient.public_bytes(), b"L" * 32, "response", ProtocolVersion(1), definitions, int(time.time()))
-    return SimpleNamespace(issuer=issuer, verifier=verifier, recipient=recipient, definitions=definitions, token=token)
+    definitions = (IntegerDefinition(field_key=SurveyFieldKey(21), min=1, max=10),)
+    claim = encode_definitions(definitions)
+    token = issuer.issue(recipient.public_bytes(), b"L" * 32, "response", ProtocolVersion(1), claim, int(time.time()))
+    return SimpleNamespace(issuer=issuer, verifier=verifier, recipient=recipient, definitions=definitions, claim=claim, token=token)

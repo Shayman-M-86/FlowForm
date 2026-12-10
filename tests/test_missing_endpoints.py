@@ -11,12 +11,12 @@ from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
+import msgspec
 import pytest
 from litestar.testing import TestClient
 from openai import APIConnectionError, AsyncOpenAI
 from sqlalchemy.dialects import postgresql
 
-from app.capabilities.encryption.snapshots import StoredSnapshot
 from app.core.app import create_app
 from app.features.respondent.repositories import resolution as public_repository
 from app.features.submissions import repository as result_repository
@@ -26,8 +26,10 @@ from app.features.submissions.service import ResultService
 from app.features.submissions.services.export import answer_rows, format_export
 from app.features.surveys.errors import SurveyGenerationFailedError, SurveyGenerationUnavailableError
 from app.features.surveys.services.ai_import import AIImportService
+from app.models.schema.limits import MAX_REVISION
+from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_document.validation.submissions import MAX_REVISION, SubmissionSnapshot
+from app.models.schema.survey_document.types import SurveyFieldKey
 from app.models.schema.types import (
     ProjectId,
     ProtocolVersion,
@@ -43,7 +45,7 @@ from tests.settings_values import make_settings
 ACTOR = str(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
 BASE = "/projects/1/surveys/5/submissions"
-FIELD = str(UUID(int=21))
+FIELD = SurveyFieldKey(21)
 CONTENT = {
     "title": "Feedback",
     "sections": [
@@ -56,7 +58,7 @@ CONTENT = {
                     "type": "input",
                     "field": {
                         "id": "name",
-                        "uuid": FIELD,
+                        "key": FIELD,
                         "prompt": "Your feedback?",
                         "interaction": {"kind": "short_text"},
                         "answerSpec": {"type": "string", "required": False},
@@ -201,10 +203,10 @@ def test_ai_provider_error_is_sanitized():
 
 def test_export_plaintext_is_explicit_and_csv_is_safe():
     session = session_read()
-    content = SurveyContent.model_validate(CONTENT)
-    snapshot: StoredSnapshot = {"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "=1+1"}]}
-    assert answer_rows(session, content, None)[0]["answer_value"] is None
-    rows = answer_rows(session, content, snapshot)
+    fields = ((FIELD, "name"),)
+    snapshot = msgspec.convert({"answers": [{"type": "string", "field_key": FIELD, "state": "answered", "answer_value": "=1+1"}]}, SubmissionSnapshot)
+    assert answer_rows(session, fields, None)[0]["answer_value"] is None
+    rows = answer_rows(session, fields, snapshot)
     assert json.loads(format_export(rows, "json", 5).body)[0]["answer_value"] == "=1+1"
     csv_row = next(csv.DictReader(io.StringIO(format_export(rows, "csv", 5).body)))
     assert csv_row["answer_value"] == "'=1+1"
@@ -212,10 +214,13 @@ def test_export_plaintext_is_explicit_and_csv_is_safe():
 
 def export_reads(monkeypatch, sessions: int = 1) -> AsyncMock:
     """One batch of sessions on version 2, then none; returns the document read."""
-    batch = [SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=object(), version_number=2) for _ in range(sessions)]
+    batch = [
+        SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=SimpleNamespace(survey_id=5, version=1), version_number=2)
+        for _ in range(sessions)
+    ]
     monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[batch, []]))
-    documents = AsyncMock(return_value={SurveyVersionId(2): SurveyContent.model_validate(CONTENT)})
-    monkeypatch.setattr("app.features.submissions.repository.get_documents", documents)
+    documents = AsyncMock(return_value={SurveyVersionId(2): ((FIELD, "name"),)})
+    monkeypatch.setattr("app.features.submissions.repository.get_export_fields", documents)
     return documents
 
 
@@ -287,10 +292,10 @@ def test_delete_response_failure_preserves_core(monkeypatch, transaction):
 
 
 def test_empty_survey_still_exports_session():
-    rows = answer_rows(session_read(), SurveyContent(title="Empty", sections=[]), None)
+    rows = answer_rows(session_read(), (), None)
     assert len(rows) == 1
     assert rows[0]["session_id"] == str(UUID(int=7))
-    assert rows[0]["field_uuid"] is None
+    assert rows[0]["field_key"] is None
 
 
 def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
@@ -305,12 +310,14 @@ def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
 
 def test_export_explicitly_includes_decrypted_answers(monkeypatch):
     documents = export_reads(monkeypatch, sessions=3)
-    snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]}).model_dump(
-        mode="json"
-    )
+    snapshot = msgspec.convert({"answers": [{"type": "string", "field_key": FIELD, "state": "answered", "answer_value": "Good"}]}, SubmissionSnapshot)
     stored = AsyncMock(return_value={b"L" * 32: object()})
     monkeypatch.setattr(responses, "get_responses", stored)
-    recovery: Any = SimpleNamespace(locator=AsyncMock(return_value=b"L" * 32), decrypt=AsyncMock(return_value=snapshot))
+    recovery: Any = SimpleNamespace(
+        locator=AsyncMock(return_value=b"L" * 32),
+        decrypt=AsyncMock(return_value=snapshot),
+        keys=SimpleNamespace(linkage=AsyncMock(return_value=b"K" * 32), private=AsyncMock(return_value=object())),
+    )
     exported = asyncio.run(
         ResultService(recovery).export(
             AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), ExportResultsRequest(format="json", include_decrypted_answer_values=True)
@@ -321,6 +328,8 @@ def test_export_explicitly_includes_decrypted_answers(monkeypatch):
     documents.assert_awaited_once()
     stored.assert_awaited_once()
     assert recovery.decrypt.await_count == 3
+    recovery.keys.linkage.assert_awaited_once()
+    recovery.keys.private.assert_awaited_once()
 
 
 def test_public_directory_queries_only_public_surveys():
@@ -341,3 +350,35 @@ def test_export_selection_is_scoped_and_empty_means_empty():
     assert statement.params["project_id_1"] == 1
     assert statement.params["survey_id_2"] == 5
     assert statement.params["id_1"] == []
+
+
+def test_result_returns_the_recovered_canonical_snapshot(monkeypatch):
+    snapshot = msgspec.convert({"answers": [{"type": "string", "field_key": FIELD, "state": "answered", "answer_value": "Good"}]}, SubmissionSnapshot)
+    material = SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=object(), SurveyVersion=SimpleNamespace(version_number=2))
+    monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
+    monkeypatch.setattr(responses, "get_response", AsyncMock(return_value=SimpleNamespace(revision=3)))
+    recovery: Any = SimpleNamespace(locator=AsyncMock(return_value=b"L" * 32), decrypt=AsyncMock(return_value=snapshot))
+    result = asyncio.run(ResultService(recovery).get(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), material.SubmissionSession.id))
+    assert result.snapshot is snapshot
+    assert json.loads(msgspec.json.encode(result))["snapshot"] == json.loads(msgspec.json.encode(snapshot))
+
+
+@pytest.mark.parametrize(
+    "answer_type,value,expected_cell",
+    [
+        ("date", "2026-12-11", "2026-12-11"),
+        ("choice_set", [0, 1], "[0, 1]"),
+        ("matching", {"pairs": [{"prompt_key": 0, "match_key": 1}]}, '{"pairs": [{"prompt_key": 0, "match_key": 1}]}'),
+        ("cleared", None, ""),
+    ],
+)
+def test_typed_answers_keep_their_json_and_csv_export_values(answer_type, value, expected_cell):
+    answer = {"type": answer_type, "field_key": FIELD, "state": "cleared" if answer_type == "cleared" else "answered"}
+    if answer_type != "cleared":
+        answer["answer_value"] = value
+    snapshot = msgspec.convert({"answers": [answer]}, SubmissionSnapshot)
+    rows = answer_rows(session_read(), ((FIELD, "name"),), snapshot)
+    assert json.loads(format_export(rows, "json", 5).body)[0]["answer_value"] == value
+    csv_row = next(csv.DictReader(io.StringIO(format_export(rows, "csv", 5).body)))
+    assert csv_row["answer_value"] == expected_cell
+    assert csv_row["state"] == ("cleared" if answer_type == "cleared" else "answered")

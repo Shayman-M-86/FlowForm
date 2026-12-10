@@ -16,13 +16,15 @@ parts are described in app/capabilities/survey_invitations. Respondent
 resolution reads the link by the id the invitation names."""
 
 from secrets import token_urlsafe
+from time import time
 
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.services import FeatureService
 from app.capabilities.email.service import EmailService
-from app.capabilities.survey_invitations.tokens import SurveyIntro, SurveyInvitations, welcome_page
+from app.capabilities.survey_invitations.tokens import SurveyInvitations
+from app.capabilities.survey_invitations.welcome import SurveyIntro, welcome_page
 from app.features.surveys.errors import (
     LinkAssignmentError,
     LinkNoRecipientError,
@@ -39,7 +41,18 @@ from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
 def link_url(link: SurveyLink, respond_url: str, intro: SurveyIntro, invitations: SurveyInvitations) -> str:
     welcome = welcome_page(intro)
-    return f"{respond_url}#invitation={invitations.issue(link, welcome)}&welcome={welcome.encoded}"
+    invitation = invitations.sign(
+        {
+            "link_id": str(link.id),
+            "project_id": link.project_id,
+            "survey_id": link.survey_id,
+            "link_type": link.link_type,
+            "subject_id": str(link.assigned_subject_id) if link.assigned_subject_id is not None else None,
+            "welcome": welcome.digest,
+        },
+        expires_at=int(link.expires_at.timestamp()) if link.expires_at is not None else int(time()) + invitations.lifetime_seconds,
+    )
+    return f"{respond_url}#invitation={invitation}&welcome={welcome.encoded}"
 
 
 def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkResponse:

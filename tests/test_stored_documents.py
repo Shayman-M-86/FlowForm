@@ -1,22 +1,25 @@
 """A survey document a response only passes on is sent as the JSON text it is
 stored as: read with ``document_json``, wrapped by ``stored_document``, never
-parsed or validated again. Session start still validates the same text for
-the answer definitions it compiles."""
+parsed or validated again. Publishing parses the same text once, to compile
+the answer definitions the version stores."""
 
 import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import msgspec
 import pytest
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine, insert, select
 
+from app.features.submissions import repository as submissions
 from app.features.surveys.services import versions
 from app.models.orm import document_json
 from app.models.orm.survey import SurveyDocument
 from app.models.schema.responses import stored_document
 from app.models.schema.survey_document import SurveyContent
+from app.models.schema.types import SurveyId, SurveyVersionId
 from tests.latency_support import survey_data
 
 DOCUMENT = SurveyContent.model_validate(survey_data(5)[0])
@@ -59,3 +62,22 @@ def test_version_detail_sends_the_stored_text_or_null(monkeypatch, content_json)
     sent = json.loads(msgspec.json.encode(detail))
     assert sent["content"] == (None if content_json is None else json.loads(content_json))
     assert sent["id"] == 40 and sent["revision"] == 1
+
+
+def test_export_extracts_ordered_field_identities_from_stored_text():
+    text = DOCUMENT.model_dump_json()
+    session = AsyncMock()
+    session.execute.return_value = [
+        SimpleNamespace(id=SurveyVersionId(1), content_json=text),
+        SimpleNamespace(id=SurveyVersionId(2), content_json=None),
+        SimpleNamespace(id=SurveyVersionId(3), content_json='{"title":"Empty","sections":[]}'),
+    ]
+    result = asyncio.run(submissions.get_export_fields(session, SurveyId(5), {SurveyVersionId(1), SurveyVersionId(2), SurveyVersionId(3)}))
+    assert result == {
+        1: tuple((field.key, field.id) for field in DOCUMENT.input_fields()),
+        2: (),
+        3: (),
+    }
+    # Selecting the text expression avoids the ORM type's full document validation.
+    columns = session.execute.call_args.args[0].selected_columns
+    assert not isinstance(columns.content_json.type, SurveyDocument)

@@ -37,6 +37,10 @@ class VersionHasNoContentError(RejectedError):
     detail = "A version without content cannot be published."
 
 
+class VersionTooLargeToSubmitError(RejectedError):
+    detail = "The version's answer definitions exceed the submission limit; reduce its fields or options before publishing."
+
+
 class VersionAlreadyArchivedError(ConflictError):
     detail = "The survey version is already archived."
 

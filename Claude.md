@@ -272,4 +272,5 @@ flowcheck query source PermissionGuard.__call__   # one symbol's source, with li
 flowcheck query tests get_grant                   # the tests that exercise it
 flowcheck query effects app/features/projects/services/projects.py  # reads, writes, transactions, resources
 flowcheck query schema projects                   # a table's columns, identities and users
+flowcheck query tokens app/features --by-file     # semantic-token totals (no docstrings/comments); app, dir, file, symbol or FILE:LINE
 ```

@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.surveys.repositories.versions import live
-from app.models.orm import Survey, SurveyKeyVersion, SurveyVersion
+from app.models.orm import Survey, SurveyKeyVersion, SurveyVersion, document_json
 from app.models.schema.enums import SurveyVersionStatus
 from app.models.schema.types import SurveyId, SurveyVersionId
 
@@ -27,9 +27,10 @@ async def lock_for_archiving(session: AsyncSession, survey_id: SurveyId, version
 
 
 async def lock_for_publishing(session: AsyncSession, survey_id: SurveyId, version_number: int) -> Row | None:
-    """The version, whether it has a document (``has_content``), whether its
-    survey has an active key (``has_key``) and the survey's next key version
-    (``next_key_version``), locked as in lock_for_archiving. The key columns
+    """The version, its document as stored JSON text or None (``content_json``),
+    to compile its answer definitions from, whether its survey has an active
+    key (``has_key``) and the survey's next key version (``next_key_version``),
+    locked as in lock_for_archiving. The key columns
     are read as the statement began: a publication that waited for this lock
     may not see a key committed meanwhile, and its insert_key then does nothing."""
     keys = select(SurveyKeyVersion).where(SurveyKeyVersion.survey_id == survey_id)
@@ -37,7 +38,7 @@ async def lock_for_publishing(session: AsyncSession, survey_id: SurveyId, versio
         await session.execute(
             select(
                 SurveyVersion,
-                SurveyVersion.content.is_not(None).label("has_content"),
+                document_json(SurveyVersion.content).label("content_json"),
                 keys.where(SurveyKeyVersion.retired_at.is_(None)).exists().label("has_key"),
                 keys.with_only_columns(func.coalesce(func.max(SurveyKeyVersion.version), 0) + 1).scalar_subquery().label("next_key_version"),
             )
@@ -58,12 +59,25 @@ async def insert_key(session: AsyncSession, key: SurveyKeyVersion) -> None:
 
 
 async def set_status(session: AsyncSession, version_id: SurveyVersionId, status: SurveyVersionStatus) -> SurveyVersion:
-    published_at = {"published_at": datetime.now(UTC)} if status == "published" else {}
     return (
         await session.scalars(
             update(SurveyVersion)
             .where(SurveyVersion.id == version_id)
-            .values(status=status, updated_at=func.now(), **published_at)
+            .values(status=status, updated_at=func.now())
+            .returning(SurveyVersion)
+            .execution_options(populate_existing=True)
+        )
+    ).one()
+
+
+async def set_published(session: AsyncSession, version_id: SurveyVersionId, answer_definitions: str) -> SurveyVersion:
+    """Publish the version with its compiled answer definitions, which session
+    starts copy into submission credentials."""
+    return (
+        await session.scalars(
+            update(SurveyVersion)
+            .where(SurveyVersion.id == version_id)
+            .values(status="published", published_at=datetime.now(UTC), answer_definitions=answer_definitions, updated_at=func.now())
             .returning(SurveyVersion)
             .execution_options(populate_existing=True)
         )

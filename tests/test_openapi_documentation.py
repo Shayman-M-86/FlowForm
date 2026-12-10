@@ -113,3 +113,8 @@ def test_a_route_keeps_a_response_it_documents_itself():
     responses = Litestar([thing], plugins=[RouteDocumentation()]).openapi_schema.to_schema()["paths"]["/thing"]["get"]["responses"]
     assert responses["404"]["description"] == responses["401"]["description"] == "The thing is missing."
     assert "default" in responses
+
+
+def test_result_documents_the_canonical_snapshot_schema():
+    snapshot = SCHEMA["components"]["schemas"]["SubmissionResponse"]["properties"]["snapshot"]
+    assert snapshot == {"oneOf": [{"$ref": "#/components/schemas/SubmissionSnapshot"}, {"type": "null"}]}

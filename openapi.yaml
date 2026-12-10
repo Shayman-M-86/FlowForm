@@ -47,39 +47,17 @@ components:
       - mode
       title: AlwaysVisible
       type: object
-    AnsweredAnswer:
-      properties:
-        answer_value:
-          oneOf:
-          - $ref: '#/components/schemas/ResponseString'
-          - $ref: '#/components/schemas/ResponseNumber'
-          - type: boolean
-          - $ref: '#/components/schemas/ResponseDate'
-          - $ref: '#/components/schemas/ResponseChoiceSet'
-          - $ref: '#/components/schemas/MatchingValue'
-          title: AnswerValue
-        field_uuid:
-          format: uuid
-          type: string
-        state:
-          const: answered
-          type: string
-      required:
-      - answer_value
-      - field_uuid
-      - state
-      title: AnsweredAnswer
-      type: object
     AnsweredCondition:
       properties:
-        fieldUuid:
-          format: uuid
-          type: string
+        fieldKey:
+          maximum: 65535
+          minimum: 1
+          type: integer
         operator:
           const: is_answered
           type: string
       required:
-      - fieldUuid
+      - fieldKey
       - operator
       title: AnsweredCondition
       type: object
@@ -102,6 +80,27 @@ components:
       required:
       - any
       title: AnyCondition
+      type: object
+    BooleanAnswer:
+      properties:
+        answer_value:
+          type: boolean
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: boolean
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: BooleanAnswer
       type: object
     BooleanAnswerSpec:
       properties:
@@ -151,6 +150,28 @@ components:
       - username
       title: ChangeUsernameRequest
       type: object
+    ChoiceAnswer:
+      properties:
+        answer_value:
+          maximum: 255
+          type: integer
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: choice
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: ChoiceAnswer
+      type: object
     ChoiceAnswerSpec:
       properties:
         required:
@@ -169,24 +190,55 @@ components:
           maxLength: 128
           minLength: 1
           type: string
+        key:
+          maximum: 255
+          type: integer
         label:
           maxLength: 1000
           minLength: 1
           type: string
-        uuid:
-          format: uuid
-          type: string
       required:
       - id
+      - key
       - label
-      - uuid
       title: ChoiceOption
+      type: object
+    ChoiceSetAnswer:
+      properties:
+        answer_value:
+          items:
+            oneOf:
+            - maximum: 255
+              type: integer
+            - {}
+          maxItems: 100
+          type: array
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: choice_set
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: ChoiceSetAnswer
       type: object
     ChoiceSetAnswerSpec:
       properties:
-        constraints:
+        max:
           oneOf:
-          - $ref: '#/components/schemas/SelectionAnswerBounds'
+          - type: integer
+          - type: 'null'
+        min:
+          oneOf:
+          - type: integer
           - type: 'null'
         required:
           type: boolean
@@ -200,15 +252,20 @@ components:
       type: object
     ClearedAnswer:
       properties:
-        field_uuid:
-          format: uuid
-          type: string
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
         state:
           const: cleared
           type: string
+        type:
+          const: cleared
+          type: string
       required:
-      - field_uuid
+      - field_key
       - state
+      - type
       title: ClearedAnswer
       type: object
     CompleteSessionRequest:
@@ -231,6 +288,7 @@ components:
           format: date-time
           type: string
         revision:
+          pattern: ^[1-9][0-9]{0,18}$
           type: string
         status:
           const: completed
@@ -263,17 +321,21 @@ components:
       type: object
     ContainsComparison:
       properties:
-        fieldUuid:
-          format: uuid
-          type: string
+        fieldKey:
+          maximum: 65535
+          minimum: 1
+          type: integer
         operator:
           const: contains
           type: string
         value:
-          maxLength: 10000
-          type: string
+          oneOf:
+          - maxLength: 10000
+            type: string
+          - maximum: 255
+            type: integer
       required:
-      - fieldUuid
+      - fieldKey
       - operator
       - value
       title: ContainsComparison
@@ -441,7 +503,29 @@ components:
       required: []
       title: CreateVersionRequest
       type: object
-    DateAnswerBounds:
+    DateAnswer:
+      properties:
+        answer_value:
+          format: date
+          type: string
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: date
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: DateAnswer
+      type: object
+    DateAnswerSpec:
       properties:
         max:
           oneOf:
@@ -452,15 +536,6 @@ components:
           oneOf:
           - format: date
             type: string
-          - type: 'null'
-      required: []
-      title: DateAnswerBounds
-      type: object
-    DateAnswerSpec:
-      properties:
-        constraints:
-          oneOf:
-          - $ref: '#/components/schemas/DateAnswerBounds'
           - type: 'null'
         required:
           type: boolean
@@ -599,6 +674,29 @@ components:
       - id
       - type
       title: InputBlock
+      type: object
+    IntegerAnswer:
+      properties:
+        answer_value:
+          maximum: 9007199254740991.0
+          minimum: -9007199254740991.0
+          type: integer
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: integer
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: IntegerAnswer
       type: object
     InvalidField:
       properties:
@@ -779,28 +877,40 @@ components:
       - url
       title: LinkUrlResponse
       type: object
-    MatchingAnswerBounds:
+    MatchingAnswer:
+      properties:
+        answer_value:
+          $ref: '#/components/schemas/MatchingValue'
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: matching
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: MatchingAnswer
+      type: object
+    MatchingAnswerSpec:
       properties:
         distinctMatches:
           oneOf:
           - type: boolean
           - type: 'null'
-        maxPairs:
+        max:
           oneOf:
           - type: integer
           - type: 'null'
-        minPairs:
+        min:
           oneOf:
           - type: integer
-          - type: 'null'
-      required: []
-      title: MatchingAnswerBounds
-      type: object
-    MatchingAnswerSpec:
-      properties:
-        constraints:
-          oneOf:
-          - $ref: '#/components/schemas/MatchingAnswerBounds'
           - type: 'null'
         required:
           type: boolean
@@ -846,30 +956,30 @@ components:
           maxLength: 128
           minLength: 1
           type: string
+        key:
+          maximum: 255
+          type: integer
         label:
           maxLength: 1000
           minLength: 1
           type: string
-        uuid:
-          format: uuid
-          type: string
       required:
       - id
+      - key
       - label
-      - uuid
       title: MatchingMatch
       type: object
     MatchingPair:
       properties:
-        match_uuid:
-          format: uuid
-          type: string
-        prompt_uuid:
-          format: uuid
-          type: string
+        match_key:
+          maximum: 255
+          type: integer
+        prompt_key:
+          maximum: 255
+          type: integer
       required:
-      - match_uuid
-      - prompt_uuid
+      - match_key
+      - prompt_key
       title: MatchingPair
       type: object
     MatchingPrompt:
@@ -878,24 +988,26 @@ components:
           maxLength: 128
           minLength: 1
           type: string
+        key:
+          maximum: 255
+          type: integer
         label:
           maxLength: 1000
           minLength: 1
           type: string
-        uuid:
-          format: uuid
-          type: string
       required:
       - id
+      - key
       - label
-      - uuid
       title: MatchingPrompt
       type: object
     MatchingValue:
       properties:
         pairs:
           items:
-            $ref: '#/components/schemas/MatchingPair'
+            oneOf:
+            - $ref: '#/components/schemas/MatchingPair'
+            - {}
           maxItems: 100
           type: array
       required:
@@ -1103,6 +1215,29 @@ components:
       - tone
       title: NoticeContent
       type: object
+    NumberAnswer:
+      properties:
+        answer_value:
+          oneOf:
+          - type: integer
+          - type: number
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: number
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: NumberAnswer
+      type: object
     NumberInteraction:
       properties:
         kind:
@@ -1129,7 +1264,7 @@ components:
       - kind
       title: NumberInteraction
       type: object
-    NumericAnswerBounds:
+    NumericAnswerSpec:
       properties:
         max:
           oneOf:
@@ -1140,15 +1275,6 @@ components:
           oneOf:
           - type: integer
           - type: number
-          - type: 'null'
-      required: []
-      title: NumericAnswerBounds
-      type: object
-    NumericAnswerSpec:
-      properties:
-        constraints:
-          oneOf:
-          - $ref: '#/components/schemas/NumericAnswerBounds'
           - type: 'null'
         required:
           type: boolean
@@ -1164,9 +1290,10 @@ components:
       type: object
     OrderedComparison:
       properties:
-        fieldUuid:
-          format: uuid
-          type: string
+        fieldKey:
+          maximum: 65535
+          minimum: 1
+          type: integer
         operator:
           enum:
           - greater_than
@@ -1179,7 +1306,7 @@ components:
           - format: date
             type: string
       required:
-      - fieldUuid
+      - fieldKey
       - operator
       - value
       title: OrderedComparison
@@ -1485,45 +1612,6 @@ components:
       - title
       title: RespondentSurvey
       type: object
-    ResponseChoiceSet:
-      properties:
-        root:
-          items:
-            format: uuid
-            type: string
-          type: array
-      required:
-      - root
-      title: ResponseChoiceSet
-      type: object
-    ResponseDate:
-      properties:
-        root:
-          format: date
-          type: string
-      required:
-      - root
-      title: ResponseDate
-      type: object
-    ResponseNumber:
-      properties:
-        root:
-          oneOf:
-          - type: integer
-          - type: number
-      required:
-      - root
-      title: ResponseNumber
-      type: object
-    ResponseString:
-      properties:
-        root:
-          maxLength: 10000
-          type: string
-      required:
-      - root
-      title: ResponseString
-      type: object
     RoleResponse:
       properties:
         created_at:
@@ -1588,16 +1676,22 @@ components:
           items:
             oneOf:
             - oneOf:
-              - $ref: '#/components/schemas/AnsweredAnswer'
+              - $ref: '#/components/schemas/StringAnswer'
+              - $ref: '#/components/schemas/IntegerAnswer'
+              - $ref: '#/components/schemas/NumberAnswer'
+              - $ref: '#/components/schemas/BooleanAnswer'
+              - $ref: '#/components/schemas/DateAnswer'
+              - $ref: '#/components/schemas/ChoiceAnswer'
+              - $ref: '#/components/schemas/ChoiceSetAnswer'
+              - $ref: '#/components/schemas/MatchingAnswer'
               - $ref: '#/components/schemas/ClearedAnswer'
             - {}
           maxItems: 1000
           type: array
         revision:
+          pattern: ^[1-9][0-9]{0,18}$
           type: string
         submission_token:
-          maxLength: 262144
-          minLength: 1
           type: string
       required:
       - answers
@@ -1608,23 +1702,11 @@ components:
     SavedSnapshotResponse:
       properties:
         revision:
+          pattern: ^[1-9][0-9]{0,18}$
           type: string
       required:
       - revision
       title: SavedSnapshotResponse
-      type: object
-    SelectionAnswerBounds:
-      properties:
-        maxSelections:
-          oneOf:
-          - type: integer
-          - type: 'null'
-        minSelections:
-          oneOf:
-          - type: integer
-          - type: 'null'
-      required: []
-      title: SelectionAnswerBounds
       type: object
     SendInvitationRequest:
       properties:
@@ -1713,11 +1795,37 @@ components:
       - submission_token
       title: StartSessionResponse
       type: object
+    StringAnswer:
+      properties:
+        answer_value:
+          maxLength: 10000
+          type: string
+        field_key:
+          maximum: 65535
+          minimum: 1
+          type: integer
+        state:
+          const: answered
+          type: string
+        type:
+          const: string
+          type: string
+      required:
+      - answer_value
+      - field_key
+      - state
+      - type
+      title: StringAnswer
+      type: object
     StringAnswerSpec:
       properties:
-        constraints:
+        max:
           oneOf:
-          - $ref: '#/components/schemas/TextAnswerBounds'
+          - type: integer
+          - type: 'null'
+        min:
+          oneOf:
+          - type: integer
           - type: 'null'
         required:
           type: boolean
@@ -1806,6 +1914,7 @@ components:
           oneOf:
           - type: string
           - type: 'null'
+          pattern: ^[1-9][0-9]{0,18}$
         session:
           $ref: '#/components/schemas/SubmissionSessionSummary'
         snapshot:
@@ -1849,6 +1958,7 @@ components:
           oneOf:
           - type: string
           - type: 'null'
+          pattern: ^[1-9][0-9]{0,18}$
         expires_at:
           description: datetime with the constraint that the value must have timezone info
           format: date-time
@@ -1896,7 +2006,14 @@ components:
           items:
             oneOf:
             - oneOf:
-              - $ref: '#/components/schemas/AnsweredAnswer'
+              - $ref: '#/components/schemas/StringAnswer'
+              - $ref: '#/components/schemas/IntegerAnswer'
+              - $ref: '#/components/schemas/NumberAnswer'
+              - $ref: '#/components/schemas/BooleanAnswer'
+              - $ref: '#/components/schemas/DateAnswer'
+              - $ref: '#/components/schemas/ChoiceAnswer'
+              - $ref: '#/components/schemas/ChoiceSetAnswer'
+              - $ref: '#/components/schemas/MatchingAnswer'
               - $ref: '#/components/schemas/ClearedAnswer'
             - {}
           maxItems: 1000
@@ -1979,19 +2096,20 @@ components:
           - $ref: '#/components/schemas/BooleanInteraction'
           - $ref: '#/components/schemas/DateInteraction'
           title: FieldInteraction
+        key:
+          maximum: 65535
+          minimum: 1
+          type: integer
         prompt:
           maxLength: 1000
           minLength: 1
-          type: string
-        uuid:
-          format: uuid
           type: string
       required:
       - answerSpec
       - id
       - interaction
+      - key
       - prompt
-      - uuid
       title: SurveyField
       type: object
     SurveyMemberResponse:
@@ -2195,19 +2313,6 @@ components:
       required:
       - rules
       title: SurveyWorkflow
-      type: object
-    TextAnswerBounds:
-      properties:
-        maxLength:
-          oneOf:
-          - type: integer
-          - type: 'null'
-        minLength:
-          oneOf:
-          - type: integer
-          - type: 'null'
-      required: []
-      title: TextAnswerBounds
       type: object
     TextContent:
       properties:
@@ -2488,9 +2593,10 @@ components:
       type: object
     ValueComparison:
       properties:
-        fieldUuid:
-          format: uuid
-          type: string
+        fieldKey:
+          maximum: 65535
+          minimum: 1
+          type: integer
         operator:
           enum:
           - equals
@@ -2506,7 +2612,7 @@ components:
           - format: date
             type: string
       required:
-      - fieldUuid
+      - fieldKey
       - operator
       - value
       title: ValueComparison

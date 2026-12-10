@@ -11,7 +11,7 @@ from app.database.sessions import DbSession
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
 from app.features.surveys.services import versions as service
 from app.features.surveys.services.versions import SurveyPublishService
-from app.models.schema.survey_versions import VersionResponse
+from app.models.schema.shared_models import VersionResponse
 from app.models.schema.types import PathProjectId, PathSurveyId, PathVersionNumber, UserId
 
 ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
@@ -52,6 +52,7 @@ async def save_content(
     return await service.save_content(core_session, survey_id, version_number, data)
 
 
+# flowcheck: ignore[FF-C-007] publishing compiles the version's answer definitions once (one case per answer type) so that session starts copy them instead
 @post(
     ROUTE + "/versions/{version_number:int}/publish",
     status_code=200,

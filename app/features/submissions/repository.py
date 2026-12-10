@@ -1,10 +1,12 @@
 from collections.abc import Collection
 
+import msgspec
 from sqlalchemy import Row, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.orm import SubmissionSession, SurveyKeyVersion, SurveyVersion
-from app.models.schema.survey_document import SurveyContent
+from app.features.submissions.schemas import ExportFields
+from app.models.orm import SubmissionSession, SurveyKeyVersion, SurveyVersion, document_json
+from app.models.schema.survey_document.types import SurveyFieldKey
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
 
 
@@ -62,7 +64,7 @@ async def export_batch(
     after: SubmissionSessionId | None,
 ) -> list[Row]:
     """Up to 100 sessions after ``after``, each with its key and its version's
-    number. Documents are read once per version (``get_documents``), not per session."""
+    number. Documents are read once per version (``get_export_fields``), not per session."""
     conditions = [SubmissionSession.project_id == project_id, SubmissionSession.survey_id == survey_id]
     if session_ids is not None:
         conditions.append(SubmissionSession.id.in_(session_ids))
@@ -82,14 +84,30 @@ async def export_batch(
     return list((await session.execute(statement)).all())
 
 
-async def get_documents(
+async def get_export_fields(
     session: AsyncSession, survey_id: SurveyId, version_ids: Collection[SurveyVersionId]
-) -> dict[SurveyVersionId, SurveyContent | None]:
-    """The survey's documents for these versions, by version."""
+) -> dict[SurveyVersionId, ExportFields]:
+    """Field keys and readable IDs in document order, read once per version.
+
+    Documents were validated on write. Reading their stored JSON avoids the
+    ORM type's reconstruction and validation of the complete authored document.
+    """
     rows = await session.execute(
-        select(SurveyVersion.id, SurveyVersion.content).where(SurveyVersion.survey_id == survey_id, SurveyVersion.id.in_(version_ids))
+        select(SurveyVersion.id, document_json(SurveyVersion.content).label("content_json")).where(
+            SurveyVersion.survey_id == survey_id, SurveyVersion.id.in_(version_ids)
+        )
     )
-    return {row.id: row.content for row in rows}
+    return {
+        row.id: tuple(
+            (SurveyFieldKey(block["field"]["key"]), block["field"]["id"])
+            for section in msgspec.json.decode(row.content_json)["sections"]
+            for block in section["blocks"]
+            if block["type"] == "input"
+        )
+        if row.content_json is not None
+        else ()
+        for row in rows
+    }
 
 
 async def delete_session(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId) -> None:

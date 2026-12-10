@@ -6,8 +6,8 @@ from sqlalchemy import Row, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.capabilities.survey_access.tokens import SurveyAccessClaims
-from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion, document_json
+from app.capabilities.survey_access.tokens import SurveyAccessGrant
+from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion
 from app.models.orm.survey_link import SurveyLink
 from app.models.schema.types import SubmissionSessionId, SurveyLinkId, Timestamp
 
@@ -18,10 +18,9 @@ class StartContext:
     outer-joined, so missing parts reach the service's own checks."""
 
     survey: Survey
-    # The version access was granted for, unless deleted, read without its document:
+    # The version access was granted for, unless deleted, read without its
+    # document: a start needs only its compiled answer_definitions.
     version: SurveyVersion | None
-    # that document as its stored JSON text, which a start both validates and sends.
-    content_json: str | None
     # The survey's default store, only while active.
     store: ResponseStore | None
     # The survey's one unretired key.
@@ -30,12 +29,12 @@ class StartContext:
 
 
 # flowcheck: ignore[FF-C-004] one plain read of everything a start needs, each part joined on the token's ids
-async def get_start_context(session: AsyncSession, access: SurveyAccessClaims) -> StartContext | None:
+async def get_start_context(session: AsyncSession, access: SurveyAccessGrant) -> StartContext | None:
     """The survey, version, active store, active key and subject the access
     token names, in one statement. The active-key unique index makes the key
     join at most one row."""
     statement = (
-        select(Survey, SurveyVersion, document_json(SurveyVersion.content).label("content_json"), ResponseStore, SurveyKeyVersion, ProjectSubject)
+        select(Survey, SurveyVersion, ResponseStore, SurveyKeyVersion, ProjectSubject)
         .options(defer(SurveyVersion.content, raiseload=True))
         .outerjoin(
             SurveyVersion,
@@ -57,7 +56,6 @@ async def get_start_context(session: AsyncSession, access: SurveyAccessClaims) -
     return StartContext(
         survey=row.Survey,
         version=row.SurveyVersion,
-        content_json=row.content_json,
         store=row.ResponseStore,
         key=row.SurveyKeyVersion,
         subject=row.ProjectSubject,

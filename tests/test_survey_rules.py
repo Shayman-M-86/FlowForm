@@ -18,8 +18,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.email.errors import EmailNotConfiguredError
 from app.capabilities.email.service import EmailService
-from app.capabilities.encryption.tokens import SubmissionUnavailable
-from app.capabilities.survey_invitations.tokens import AUDIENCE, MEDIA_TYPE, SurveyInvitations
+from app.capabilities.encryption.claims import DefinitionsTooLargeError
+from app.capabilities.encryption.errors import SubmissionUnavailable
+from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.database.integrity import blocked_by, violated_foreign_key
 from app.features.projects import errors as role_errors
 from app.features.projects.errors import MemberNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
@@ -43,9 +44,11 @@ from app.features.surveys.errors import (
     VersionHasNoContentError,
     VersionNotFoundError,
     VersionNotPublishableError,
+    VersionTooLargeToSubmitError,
 )
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
 from app.features.surveys.services import links, surveys, versions
+from app.features.surveys.services.compilation import compile_claim
 from app.features.surveys.services.surveys import check_visibility_slug
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyRoleId, UserId
@@ -63,12 +66,18 @@ def version(status="draft", content=None, revision=0):
     )
 
 
+# A draft's document as Postgres returns jsonb text, and what publishing compiles from it.
+STORED_DOCUMENT = '{"title": "Study", "sections": []}'
+COMPILED = compile_claim(SurveyContent.model_validate_json(STORED_DOCUMENT))
+
+
 def locked(stored, has_key=True):
-    """A version as lock_for_publishing reads it: with whether it has a document
+    """A version as lock_for_publishing reads it: with its document as text
     and whether its survey has an active key."""
     if stored is None:
         return None
-    return SimpleNamespace(SurveyVersion=stored, has_content=stored.content is not None, has_key=has_key, next_key_version=1)
+    content_json = None if stored.content is None else STORED_DOCUMENT
+    return SimpleNamespace(SurveyVersion=stored, content_json=content_json, has_key=has_key, next_key_version=1)
 
 
 class Keys:
@@ -186,7 +195,7 @@ def test_only_a_draft_with_content_is_published(monkeypatch, transaction, stored
 
 
 def test_publishing_archives_the_previous_version_first(monkeypatch, transaction):
-    repo = Recorder(lock_for_publishing=locked(version(content={})), set_status=version(status="published", content={}))
+    repo = Recorder(lock_for_publishing=locked(version(content={})), set_published=version(status="published", content={}))
     monkeypatch.setattr(versions, "publishing", repo)
     keys = Keys()
     assert publish(transaction, keys).status == "published"
@@ -194,18 +203,31 @@ def test_publishing_archives_the_previous_version_first(monkeypatch, transaction
         ("lock_for_publishing", 5, 2),
         ("archive_published", 5),
         ("set_published_version", 5, 40),
-        ("set_status", 40, "published"),
+        ("set_published", 40, COMPILED),
     ]
     assert keys.created == []
 
 
+def test_a_version_too_large_to_submit_is_not_published(monkeypatch, transaction):
+    # Compiling at publish tells the author, rather than every respondent at start.
+    def too_large(content):
+        raise DefinitionsTooLargeError
+
+    repo = Recorder(lock_for_publishing=locked(version(content={})))
+    monkeypatch.setattr(versions, "publishing", repo)
+    monkeypatch.setattr(versions, "compile_claim", too_large)
+    with pytest.raises(VersionTooLargeToSubmitError):
+        publish(transaction)
+    assert [call[0] for call in repo.calls] == ["lock_for_publishing"]
+
+
 def test_first_publication_creates_the_surveys_first_key(monkeypatch, transaction):
-    repo = Recorder(lock_for_publishing=locked(version(content={}), has_key=False), set_status=version(status="published", content={}))
+    repo = Recorder(lock_for_publishing=locked(version(content={}), has_key=False), set_published=version(status="published", content={}))
     monkeypatch.setattr(versions, "publishing", repo)
     keys = Keys()
     publish(transaction, keys)
     assert keys.created == [(5, 1)]
-    assert [call[0] for call in repo.calls] == ["lock_for_publishing", "insert_key", "archive_published", "set_published_version", "set_status"]
+    assert [call[0] for call in repo.calls] == ["lock_for_publishing", "insert_key", "archive_published", "set_published_version", "set_published"]
     assert transaction.outcome == "committed"
 
 
@@ -314,14 +336,15 @@ def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(m
     assert [call[0] for call in repo.calls] == ["get_link", "get_intro"]
     assert path == "https://app.test/respond"
     assert unpack(welcome) == {"title": "Sleep study", "description": "How do you sleep?"}
-    claims = jwt.decode(invitation, SurveyInvitations(SECRET).key, algorithms=["HS256"], audience=AUDIENCE, issuer="flowform")
-    assert jwt.get_unverified_header(invitation)["typ"] == MEDIA_TYPE
+    claims = SurveyInvitations(SECRET).verify(invitation).model_dump(mode="json")
+    assert jwt.get_unverified_header(invitation)["typ"] == SurveyInvitations.media_type
     assert claims["link_id"] == str(UUID(int=1)) and claims["survey_id"] == 5 and claims["project_id"] == 1
-    assert claims["link_type"] == "private" and claims["subject_id"] == str(SUBJECT) and "exp" not in claims
+    assert claims["link_type"] == "private" and claims["subject_id"] == str(SUBJECT)
     assert claims["welcome"] == base64.urlsafe_b64encode(hashlib.sha256(welcome.encode()).digest()).rstrip(b"=").decode()
 
 
-def test_a_link_gives_the_same_url_every_time(monkeypatch):
+def test_a_link_gives_the_same_url_within_the_same_second(monkeypatch):
+    monkeypatch.setattr(links, "time", lambda: 1_798_000_000)
     repo = Recorder(get_link=link_row().SurveyLink, get_intro=intro_row())
     first, again = get_url(repo, monkeypatch), get_url(repo, monkeypatch)
     assert first == again

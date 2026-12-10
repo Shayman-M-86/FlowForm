@@ -1,4 +1,4 @@
-from app.core.errors import ApplicationError, RejectedError
+from app.core.errors import ApplicationError, AuthenticationRequiredError, RejectedError, UnavailableError
 
 
 class UnsupportedDefinitionError(RejectedError):
@@ -23,3 +23,11 @@ class MalformedKeyMaterialError(ApplicationError):
     Reported as a server error: key bytes come from core rows, recovered
     protected material or verified tokens, so a bad one is a data problem.
     """
+
+
+class InvalidSubmissionCredential(AuthenticationRequiredError):
+    detail = "The submission credential is invalid or expired."
+
+
+class SubmissionUnavailable(UnavailableError):
+    detail = "Submission encryption is not configured or is unavailable."
