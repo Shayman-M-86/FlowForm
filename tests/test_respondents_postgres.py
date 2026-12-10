@@ -30,7 +30,7 @@ from app.features.respondent.repositories import sessions
 from app.features.respondent.schemas import identity_of
 from app.features.respondent.services import resolution as links
 from app.features.surveys.repositories import publishing
-from app.models.orm import CoreBase, ProjectSubject, ProjectSubjectToken, ResponseStore, Survey, SurveyKeyVersion, SurveyLink
+from app.models.orm import CoreBase, ProjectSubject, ProjectSubjectToken, ResponseStore, Survey, SurveyKeyVersion, SurveyLink, SurveyVersion
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyKeyVersionId, SurveyLinkId, SurveyVersionId, UserId
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
@@ -260,7 +260,7 @@ def test_joined_identity_only_recognizes_live_tokens_in_the_entry_project(databa
                 values = {"expires_at": datetime.now(UTC) - timedelta(days=1)} if state == "expired" else {"revoked_at": datetime.now(UTC)}
                 await session.execute(update(ProjectSubjectToken).where(ProjectSubjectToken.token_hash == token_hash).values(**values))
             lookup = "missing" if state == "missing" else token_hash
-            entry = await repository.get_entry(session, ANN, PROJECT, SURVEY, link.id, lookup)
+            entry = await repository.get_entry(session, ANN, link.id, lookup)
             assert entry is not None
             for identity in (identity_of(entry),):
                 assert identity.account_subject is not None and identity.account_subject.id == account.id
@@ -281,7 +281,7 @@ def test_resolution_query_follows_assigned_and_browser_aliases(database):
             await repository.merge_subject(session, PROJECT, alias.id, target.id)
             link = await invitation(session, alias.id)
             token_hash = await session.scalar(select(ProjectSubjectToken.token_hash).where(ProjectSubjectToken.project_subject_id == alias.id))
-            entry = await repository.get_entry(session, ANN, PROJECT, SURVEY, link.id, token_hash)
+            entry = await repository.get_entry(session, ANN, link.id, token_hash)
             assert entry is not None
             identity = identity_of(entry)
             recognition, account = identity.recognition, identity.account_subject
@@ -304,7 +304,7 @@ def test_verification_rereads_browser_identity_after_account_consolidation(datab
             link_id, previous_id, target_id = link.id, previous.id, target.id
         async with database() as session, session.begin():
             token_hash = sha256(b"browser").hexdigest()
-            row = await repository.get_entry(session, ANN, PROJECT, SURVEY, link_id, token_hash)
+            row = await repository.get_entry(session, ANN, link_id, token_hash)
             assert row is not None
             _, new_token = await links.verify_account(session, ANN, row, token_hash)
             assert new_token is not None
@@ -335,7 +335,7 @@ def test_failed_recognition_insert_does_not_leave_a_new_subject(database):
 
 
 @pytest.mark.parametrize("active_store", [False, True])
-def test_start_query_preserves_missing_version_and_filters_store_and_key_state(database, active_store):
+def test_start_query_reads_current_dependencies_for_the_pinned_grant(database, active_store):
     async def scenario():
         async with database() as session, session.begin():
             store_id = await session.scalar(
@@ -360,23 +360,32 @@ def test_start_query_preserves_missing_version_and_filters_store_and_key_state(d
                         retired_at=datetime.now(UTC) if version == 1 else None,
                     )
                 )
+            respondent = await create_subject(session, None, "respondent")
+            version_id = await session.scalar(
+                insert(SurveyVersion)
+                .values(survey_id=SURVEY, version_number=1, status="archived", answer_definitions="compiled")
+                .returning(SurveyVersion.id)
+            )
             access = SurveyAccess(SecretStr("s" * 32))
             issued = access.issue(
                 SurveyAccessGrant(
                     project_id=PROJECT,
                     survey_id=SURVEY,
-                    version_id=SurveyVersionId(1),
-                    subject_id=SubjectId(uuid4()),
+                    version_id=SurveyVersionId(version_id),
+                    subject_id=respondent.id,
                     user_id=None,
                     link_id=None,
                     single_use=False,
                 ),
                 None,
             )
-            entry = await sessions.get_start_context(session, access.verify(issued.token))
+            entry = await sessions.get_start_context(session, access.verify(issued[0]))
             assert entry is not None
-            assert entry.version is None and entry.key is not None and entry.key.version == 2
-            assert (entry.store is not None) is active_store
-            assert entry.subject is None
+            definitions, store, key, code = entry
+            assert definitions == "compiled" and code == respondent.subject_code
+            assert key is not None and key.version == 2
+            assert (store is not None) is active_store
+            await session.execute(update(SurveyVersion).where(SurveyVersion.id == version_id).values(deleted_at=datetime.now(UTC)))
+            assert await sessions.get_start_context(session, access.verify(issued[0])) is None
 
     asyncio.run(scenario())

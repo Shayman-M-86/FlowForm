@@ -17,7 +17,7 @@ from sqlalchemy.orm import InstrumentedAttribute, aliased, defer
 from app.features.respondent.errors import SubjectChangedError
 from app.features.respondent.schemas import Recognition
 from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion, User, document_json
-from app.models.schema.types import ProjectId, Slug, SubjectCode, SubjectId, SurveyId, SurveyLinkId, Timestamp, UserId
+from app.models.schema.types import ProjectId, Slug, SubjectCode, SubjectId, SurveyLinkId, Timestamp, UserId
 
 SUBJECT_RULES = {
     "fk_project_subjects_canonical_subject",
@@ -55,7 +55,7 @@ def with_identity(user_id: UserId | None, project_id: InstrumentedAttribute[Proj
             (ProjectSubjectToken.token_hash == token_hash) & ProjectSubjectToken.revoked_at.is_(None) & (ProjectSubjectToken.expires_at > func.now()),
         )
         .outerjoin(subject, (subject.id == ProjectSubjectToken.project_subject_id) & (subject.project_id == project_id))
-        .outerjoin(canonical, (canonical.project_id == subject.project_id) & (canonical.id == subject.canonical_subject_id))
+        .outerjoin(canonical, canonical.id == subject.canonical_subject_id)
     )
 
 
@@ -109,7 +109,7 @@ async def get_recognition(session: AsyncSession, project_id: ProjectId, token_ha
     statement = (
         select(ProjectSubjectToken.token_hash, subject, canonical)
         .join(subject, subject.id == ProjectSubjectToken.project_subject_id)
-        .outerjoin(canonical, (canonical.project_id == subject.project_id) & (canonical.id == subject.canonical_subject_id))
+        .outerjoin(canonical, canonical.id == subject.canonical_subject_id)
         .where(
             subject.project_id == project_id,
             ProjectSubjectToken.token_hash == token_hash,
@@ -145,9 +145,7 @@ async def create_recognized_subject(
         raise translate(error) from error
 
 
-async def get_entry(
-    session: AsyncSession, user_id: UserId | None, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, token_hash: str | None
-) -> Row | None:
+async def get_entry(session: AsyncSession, user_id: UserId | None, link_id: SurveyLinkId, token_hash: str | None) -> Row | None:
     """The invitation's link, read by its key, with its survey and published version, its assigned subject and
     that subject's canonical subject (``target``), the caller's account email,
     and the account and browser identity in the link's project."""
@@ -164,11 +162,11 @@ async def get_entry(
             select(User.email).where(User.id == user_id).scalar_subquery().label("account_email"),
         )
         .options(SENT_DOCUMENT)
-        .join(Survey, (Survey.project_id == SurveyLink.project_id) & (Survey.id == SurveyLink.survey_id))
-        .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
-        .outerjoin(assigned, (assigned.project_id == SurveyLink.project_id) & (assigned.id == SurveyLink.assigned_subject_id))
-        .outerjoin(target, (target.project_id == assigned.project_id) & (target.id == func.coalesce(assigned.canonical_subject_id, assigned.id)))
-        .where(SurveyLink.project_id == project_id, SurveyLink.survey_id == survey_id, SurveyLink.id == link_id)
+        .join(Survey, Survey.id == SurveyLink.survey_id)
+        .outerjoin(SurveyVersion, SurveyVersion.id == Survey.published_version_id)
+        .outerjoin(assigned, assigned.id == SurveyLink.assigned_subject_id)
+        .outerjoin(target, target.id == func.coalesce(assigned.canonical_subject_id, assigned.id))
+        .where(SurveyLink.id == link_id)
     )
     return (await session.execute(with_identity(user_id, SurveyLink.project_id, statement, token_hash))).one_or_none()
 
@@ -179,7 +177,7 @@ async def get_public_entry(session: AsyncSession, user_id: UserId | None, public
     statement = (
         select(Survey, SurveyVersion, document_json(SurveyVersion.content).label("content_json"))
         .options(SENT_DOCUMENT)
-        .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
+        .outerjoin(SurveyVersion, SurveyVersion.id == Survey.published_version_id)
         .where(Survey.public_slug == public_slug)
     )
     return (await session.execute(with_identity(user_id, Survey.project_id, statement, token_hash))).one_or_none()

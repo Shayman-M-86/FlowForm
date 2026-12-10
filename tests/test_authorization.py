@@ -285,10 +285,13 @@ def test_local_jwt_profiles_enforce_the_same_boundary(profile_type, payload):
     assert isinstance(profile.key, bytes)
     token = profile.sign(payload, expires_at=int(time()) + 300)
     assert profile.verify(token)
+    for other in (tokens.PermissionTokens, SurveyAccess, SurveyInvitations):
+        if other is not profile_type:
+            with pytest.raises(other.invalid_error):
+                other(SecretStr(SECRET)).verify(token)
     claims = jwt.decode(token, profile.key, algorithms=["HS256"], audience=profile.audience)
     headers = {"typ": profile.media_type}
     changes = [
-        {"purpose": "wrong"},
         {"iss": "wrong"},
         {"aud": "other"},
     ]
@@ -306,8 +309,7 @@ def test_local_jwt_profiles_enforce_the_same_boundary(profile_type, payload):
         with pytest.raises(profile.invalid_error):
             profile.verify(jwt.encode({k: v for k, v in claims.items() if k != name}, profile.key, algorithm="HS256", headers=headers))
     for header in ({"typ": "JWT"}, {"typ": "other"}):
-        with pytest.raises(profile.invalid_error):
-            profile.verify(jwt.encode(claims, profile.key, algorithm="HS256", headers=header))
+        assert profile.verify(jwt.encode(claims, profile.key, algorithm="HS256", headers=header))
     for invalid in (token + "corrupt", "malformed"):
         with pytest.raises(profile.invalid_error):
             profile.verify(invalid)

@@ -33,7 +33,6 @@ from app.features.respondent.errors import (
     SurveyUnavailableError,
 )
 from app.features.respondent.repositories import sessions as repository
-from app.features.respondent.repositories.sessions import StartContext
 from app.features.respondent.schemas import (
     CompleteSessionRequest,
     CompleteSessionResponse,
@@ -41,28 +40,9 @@ from app.features.respondent.schemas import (
     StartSessionResponse,
 )
 from app.features.respondent.services.identity import token_hash
-from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, SurveyKeyVersion, SurveyVersion
-from app.models.schema.types import SubmissionSessionId, Timestamp, UserId
+from app.models.orm import SubmissionSession
+from app.models.schema.types import SubmissionSessionId, SurveyLinkId, Timestamp, UserId
 from app.repositories import responses
-
-
-def check_context(context: StartContext) -> tuple[SurveyVersion, str, ResponseStore, SurveyKeyVersion, ProjectSubject]:
-    """The version, its compiled answer definitions, the store, the key and the
-    subject a session needs. Access was checked when the token was issued; this
-    checks only what may have changed since. Publishing created the survey's key
-    and compiled the definitions; a version without them cannot be submitted."""
-    version, store, key, subject = context.version, context.store, context.key, context.subject
-    if version is None or subject is None:
-        raise SurveyUnavailableError
-    if version.answer_definitions is None:
-        raise UnsupportedDefinitionError
-    if store is None:
-        raise SurveyNoResponseStoreError
-    if store.connection_reference != {"bind_key": "response"}:
-        raise SubmissionUnavailable("The response destination is not configured on this deployment")
-    if key is None:
-        raise SubmissionUnavailable("The survey has no active encryption key")
-    return version, version.answer_definitions, store, key, subject
 
 
 def already_completed(record: SubmissionSession, revision: int) -> bool:
@@ -109,8 +89,15 @@ class SessionService(FeatureService):
             context = await repository.get_start_context(session, access)
             if context is None:
                 raise SurveyUnavailableError
-            version, definitions, store, key, subject = check_context(context)
-            survey = context.survey
+            definitions, store, key, subject_code = context
+            if definitions is None:
+                raise UnsupportedDefinitionError
+            if store is None:
+                raise SurveyNoResponseStoreError
+            if store.connection_reference != {"bind_key": "response"}:
+                raise SubmissionUnavailable("The response destination is not configured on this deployment")
+            if key is None:
+                raise SubmissionUnavailable("The survey has no active encryption key")
 
             session_id = SubmissionSessionId(uuid4())
             issued_at = int(time.time())
@@ -122,16 +109,16 @@ class SessionService(FeatureService):
 
             completion_token = token_urlsafe(32)
             record = SubmissionSession(
-                project_id=survey.project_id,
-                survey_id=survey.id,
-                survey_version_id=version.id,
+                project_id=access.project_id,
+                survey_id=access.survey_id,
+                survey_version_id=access.version_id,
                 response_store_id=store.id,
                 key_version=key.version,
                 protocol_version=key.protocol_version,
                 session_public_key=material.public_key,
                 protected_private_key=material.protected_private_key,
                 protected_response_locator=material.protected_locator,
-                project_subject_id=subject.id,
+                project_subject_id=access.subject_id,
                 link_id=access.link_id,
                 store_namespace=self.namespace,
                 completion_token_hash=token_hash(completion_token),
@@ -140,13 +127,13 @@ class SessionService(FeatureService):
             record.id, record.started_at = session_id, started_at
             await repository.create_session(session, record)
 
-            if access.single_use and access.link_id is not None and await repository.consume_link(session, access.link_id) is None:
+            if access.single_use and await repository.consume_link(session, cast(SurveyLinkId, access.link_id)) is None:
                 raise LinkAlreadyUsedError
 
         return StartSessionResponse(
             started_at=started_at,
             expires_at=expires_at,
-            subject_code=subject.subject_code,
+            subject_code=subject_code,
             submission_token=token,
             completion_token=completion_token,
         )

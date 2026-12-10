@@ -81,7 +81,7 @@ def configure_observability(
     engines: Sequence[AsyncEngine],
 ) -> tuple[list[OpenTelemetryPlugin], list[Lifespan]]:
     """Build telemetry products when enabled by the application's settings."""
-    if settings.otel_sdk_disabled:
+    if not settings.flowform.tracing.enabled:
         return [], []
 
     resource = Resource.create()

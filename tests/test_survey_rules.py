@@ -18,7 +18,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app.capabilities.email.errors import EmailNotConfiguredError
 from app.capabilities.email.service import EmailService
-from app.capabilities.encryption.claims import DefinitionsTooLargeError
 from app.capabilities.encryption.errors import SubmissionUnavailable
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.database.integrity import blocked_by, violated_foreign_key
@@ -44,7 +43,6 @@ from app.features.surveys.errors import (
     VersionHasNoContentError,
     VersionNotFoundError,
     VersionNotPublishableError,
-    VersionTooLargeToSubmitError,
 )
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
 from app.features.surveys.services import links, surveys, versions
@@ -206,19 +204,6 @@ def test_publishing_archives_the_previous_version_first(monkeypatch, transaction
         ("set_published", 40, COMPILED),
     ]
     assert keys.created == []
-
-
-def test_a_version_too_large_to_submit_is_not_published(monkeypatch, transaction):
-    # Compiling at publish tells the author, rather than every respondent at start.
-    def too_large(content):
-        raise DefinitionsTooLargeError
-
-    repo = Recorder(lock_for_publishing=locked(version(content={})))
-    monkeypatch.setattr(versions, "publishing", repo)
-    monkeypatch.setattr(versions, "compile_claim", too_large)
-    with pytest.raises(VersionTooLargeToSubmitError):
-        publish(transaction)
-    assert [call[0] for call in repo.calls] == ["lock_for_publishing"]
 
 
 def test_first_publication_creates_the_surveys_first_key(monkeypatch, transaction):

@@ -6,7 +6,8 @@ each field's answer spec is sound, its interaction collects that spec's type,
 the field limit, and distinct field keys and, within each field, distinct option, prompt and match keys.
 """
 
-from app.capabilities.encryption.claims import DefinitionsTooLargeError as DefinitionsTooLargeError
+from typing import cast
+
 from app.capabilities.encryption.claims import encode_definitions
 from app.models.schema.survey_document.definition.answer_spec import (
     BooleanAnswerSpec,
@@ -39,13 +40,10 @@ from app.models.schema.survey_document.types import ChoiceOptionKey
 
 
 def _options(field: SurveyField) -> frozenset[ChoiceOptionKey]:
-    interaction = field.interaction
-    if not isinstance(interaction, SingleChoiceInteraction | MultipleChoiceInteraction):
-        raise ValueError("choice answers need a choice interaction")
+    interaction = cast(SingleChoiceInteraction | MultipleChoiceInteraction, field.interaction)
     return frozenset(option.key for option in interaction.options)
 
 
-# flowcheck: ignore[FF-C-004] one case per answer spec type; each maps its own bounds
 def compile_field(field: SurveyField) -> AnswerDefinition:
     """The field's definition. ``required`` stays with the respondent's client."""
     key = field.key
@@ -65,9 +63,7 @@ def compile_field(field: SurveyField) -> AnswerDefinition:
         case ChoiceSetAnswerSpec() as spec:
             return ChoiceSetDefinition(field_key=key, allowed_options=_options(field), min=spec.min, max=spec.max)
         case MatchingAnswerSpec() as spec:
-            interaction = field.interaction
-            if not isinstance(interaction, MatchingInteraction):
-                raise ValueError("matching answers need a matching interaction")
+            interaction = cast(MatchingInteraction, field.interaction)
             return MatchingDefinition(
                 field_key=key,
                 allowed_prompts=frozenset(prompt.key for prompt in interaction.prompts),
@@ -79,6 +75,5 @@ def compile_field(field: SurveyField) -> AnswerDefinition:
 
 
 def compile_claim(content: SurveyContent) -> str:
-    """The claim for every answerable field's definition, in document order.
-    Raises DefinitionsTooLargeError."""
+    """The claim for every answerable field's definition, in document order."""
     return encode_definitions(tuple(compile_field(field) for field in content.input_fields()))

@@ -52,9 +52,6 @@ async def bind_account(
     if assigned is None or subject is None:
         raise LinkAssignmentRequiredError
 
-    if subject.canonical_subject_id is not None:
-        raise SubjectResolutionError
-
     # Protect existing account ownership.
     if assigned.user_id not in (None, user_id) or subject.user_id not in (None, user_id):
         raise LinkAccountMismatchError
@@ -155,9 +152,6 @@ def browser_subject(user_id: UserId | None, recognized: Recognition | None) -> P
         return None
 
     subject = recognized.canonical or recognized.subject
-    if subject.canonical_subject_id is not None:
-        raise SubjectResolutionError
-
     if user_id is not None and subject.user_id not in (None, user_id):
         return None
 
@@ -192,7 +186,7 @@ async def resolve_subject(
     recognized = identity.recognition
 
     if assigned_id is not None:
-        if target is None or target.canonical_subject_id is not None:
+        if target is None:
             raise SubjectResolutionError
         subject = target
     else:

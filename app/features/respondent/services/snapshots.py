@@ -40,9 +40,6 @@ from app.repositories import responses
 
 # flowcheck: ignore[FF-C-004] one case per answer type pairs each answer with its definition, so the value reaches validate() with its own type
 def validate_answer(answer: Answer, definition: AnswerDefinition) -> None:
-    if answer.field_key != definition.field_key:
-        raise ValueError("Answer field key does not match definition")
-
     match answer, definition:
         case ClearedAnswer(), _:
             pass

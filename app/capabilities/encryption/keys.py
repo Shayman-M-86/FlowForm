@@ -50,8 +50,6 @@ class HybridPrivateKey:
     @classmethod
     def from_private_bytes(cls, data: bytes) -> Self:
         """Rebuild both components from the 96-byte FlowForm representation."""
-        if len(data) != PRIVATE_KEY_LENGTH:
-            raise MalformedKeyMaterialError(f"hybrid private key is {len(data)} bytes, expected {PRIVATE_KEY_LENGTH}")
         try:
             return cls(
                 mlkem.MLKEM768PrivateKey.from_seed_bytes(data[:MLKEM768_SEED_LENGTH]),
@@ -79,8 +77,6 @@ def load_public_key(data: bytes) -> hpke.MLKEM768X25519PublicKey:
     The library rejects a malformed ML-KEM encoding here; a low-order X25519
     point loads but HPKE encryption refuses it.
     """
-    if len(data) != PUBLIC_KEY_LENGTH:
-        raise MalformedKeyMaterialError(f"hybrid public key is {len(data)} bytes, expected {PUBLIC_KEY_LENGTH}")
     try:
         return hpke.MLKEM768X25519PublicKey(
             mlkem.MLKEM768PublicKey.from_public_bytes(data[:MLKEM768_PUBLIC_KEY_LENGTH]),

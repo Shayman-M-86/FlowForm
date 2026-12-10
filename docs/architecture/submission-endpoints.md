@@ -111,22 +111,23 @@ snapshot protocol.
 ## Authority and limits
 
 Write JWTs use Ed25519 (`alg=EdDSA`), `typ=flowform-submission+jwt`, a configured
-`kid`, issuer and dedicated audience, and `purpose=submission_write`. Required
-claims are `iss`, `aud`, `iat`, `nbf`, `exp`, `jti`, `purpose`, `protocol_version`,
+`kid`, issuer and dedicated audience. Required
+claims are `iss`, `aud`, `exp`, `jti`, `protocol_version`,
 `session_public_key`, `response_locator`, `store_namespace`, `answer_definitions`.
 `jti` is independent random credential identity, not a core session ID.
 `answer_definitions` is the version's compiled definitions string, stored when
 the version was published and copied unchanged; see profile 1 for its encoding.
-Publishing refuses a version whose compiled definitions exceed the claim limit.
-Binary claims use canonical unpadded base64url. Unsupported headers, keys,
-namespaces/profiles and malformed/lifetime-invalid claims are rejected locally.
+Binary claims use canonical unpadded base64url. PyJWT verifies the signature,
+configured algorithm, issuer, audience and expiry. Dedicated keys and audiences
+establish token purpose; header type is descriptive. Namespace selection and
+typed payload conversion happen once after verification.
 
 The issuer holds the private signing key; the snapshot service receives only
 the verifier and its public keys. The initial monolith still holds all roles
 in one process; this is logical separation, not process-compromise isolation.
 
-Initial bounds: 1,000 fields/answers, 100 options per choice field, 256 KiB JWT,
-1 MiB encoded snapshot and 2 MiB save body. Text and collection bounds also come
+Initial bounds: 1,000 fields/answers, 100 options per choice field and a
+2 MiB save body. JWTs, snapshots and compiled definitions have no separate byte cap. Text and collection bounds also come
 from the shared survey models. Integer answers are within JavaScript's exact
 signed integer range; finite floating-point numbers use the existing number
 specification, without invented decimal-step semantics. Dates use canonical
@@ -136,7 +137,7 @@ supported by profile 1. Visibility does not revoke a field's signed write author
 The session TTL defaults to seven days, configurable down to 60 seconds. JWT
 clock skew is 30 seconds. The core `expires_at` records nominal credential expiry.
 Reducing the issuance TTL does not invalidate outstanding longer-lived tokens;
-verification retains the profile's seven-day maximum. Cleanup additionally waits
+verification uses each token's signed expiry. Cleanup additionally waits
 for skew and a five-minute in-flight drain interval.
 Save transactions are bounded by a 30-second handler timeout and PostgreSQL
 statement timeout (10-second lock timeout).

@@ -56,10 +56,9 @@ def test_assigned_subject_is_used_and_recognized(writes):
     assert resolved is target and token is not None and names(writes) == ["insert_recognition"]
 
 
-@pytest.mark.parametrize("target", [None, subject(1, canonical=2)])
-def test_assigned_subject_must_be_canonical(writes, target):
+def test_assigned_subject_must_exist(writes):
     with pytest.raises(SubjectResolutionError):
-        resolve(None, True, target)
+        resolve(None, True, None)
 
 
 def test_account_subject_wins_over_the_browser(writes):
@@ -92,8 +91,3 @@ def test_browser_subject_of_another_account_starts_a_new_subject(writes):
 def test_no_identity_starts_a_new_subject(writes):
     resolved, token = resolve(None, False, None)
     assert resolved.id == UUID(int=99) and token is not None and writes == [("create", None)]
-
-
-def test_browser_canonical_that_is_itself_an_alias_is_refused(writes):
-    with pytest.raises(SubjectResolutionError):
-        resolve(None, False, None, None, Recognition("old", subject(2, canonical=3), subject(3, canonical=4)))

@@ -1,65 +1,38 @@
 """Core session persistence; no independent transaction ownership."""
 
-from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import Row, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
 
 from app.capabilities.survey_access.tokens import SurveyAccessGrant
 from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion
 from app.models.orm.survey_link import SurveyLink
-from app.models.schema.types import SubmissionSessionId, SurveyLinkId, Timestamp
+from app.models.schema.types import SubjectCode, SubmissionSessionId, SurveyLinkId, Timestamp
 
 
-@dataclass(frozen=True, slots=True)
-class StartContext:
-    """What a session start reads in one statement. Everything after survey is
-    outer-joined, so missing parts reach the service's own checks."""
+async def get_start_context(
+    session: AsyncSession, access: SurveyAccessGrant
+) -> Row[str | None, ResponseStore | None, SurveyKeyVersion | None, SubjectCode] | None:
+    """Fetch current session dependencies; the verified grant establishes ownership.
 
-    survey: Survey
-    # The version access was granted for, unless deleted, read without its
-    # document: a start needs only its compiled answer_definitions.
-    version: SurveyVersion | None
-    # The survey's default store, only while active.
-    store: ResponseStore | None
-    # The survey's one unretired key.
-    key: SurveyKeyVersion | None
-    subject: ProjectSubject | None
-
-
-# flowcheck: ignore[FF-C-004] one plain read of everything a start needs, each part joined on the token's ids
-async def get_start_context(session: AsyncSession, access: SurveyAccessGrant) -> StartContext | None:
-    """The survey, version, active store, active key and subject the access
-    token names, in one statement. The active-key unique index makes the key
-    join at most one row."""
-    statement = (
-        select(Survey, SurveyVersion, ResponseStore, SurveyKeyVersion, ProjectSubject)
-        .options(defer(SurveyVersion.content, raiseload=True))
-        .outerjoin(
-            SurveyVersion,
-            (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == access.version_id) & SurveyVersion.deleted_at.is_(None),
+    Missing/deleted versions or subjects prevent a start. Store availability and
+    the active key are current state, while project/survey/subject/version ids
+    remain those resolution signed. No document or identity is resolved again.
+    """
+    row = (
+        await session.execute(
+            select(SurveyVersion.answer_definitions, ResponseStore, SurveyKeyVersion, ProjectSubject.subject_code)
+            .select_from(Survey)
+            .join(SurveyVersion, SurveyVersion.id == access.version_id)
+            .join(ProjectSubject, ProjectSubject.id == access.subject_id)
+            .outerjoin(ResponseStore, (ResponseStore.id == Survey.default_response_store_id) & ResponseStore.is_active.is_(True))
+            .outerjoin(SurveyKeyVersion, (SurveyKeyVersion.survey_id == Survey.id) & SurveyKeyVersion.retired_at.is_(None))
+            .where(Survey.id == access.survey_id, SurveyVersion.deleted_at.is_(None))
         )
-        .outerjoin(
-            ResponseStore,
-            (ResponseStore.id == Survey.default_response_store_id)
-            & (ResponseStore.project_id == Survey.project_id)
-            & ResponseStore.is_active.is_(True),
-        )
-        .outerjoin(SurveyKeyVersion, (SurveyKeyVersion.survey_id == Survey.id) & SurveyKeyVersion.retired_at.is_(None))
-        .outerjoin(ProjectSubject, (ProjectSubject.project_id == Survey.project_id) & (ProjectSubject.id == access.subject_id))
-        .where(Survey.project_id == access.project_id, Survey.id == access.survey_id)
-    )
-    row = (await session.execute(statement)).one_or_none()
-    if row is None:
-        return None
-    return StartContext(
-        survey=row.Survey,
-        version=row.SurveyVersion,
-        store=row.ResponseStore,
-        key=row.SurveyKeyVersion,
-        subject=row.ProjectSubject,
-    )
+    ).one_or_none()
+    # SQLAlchemy's result types do not mark outer-joined entities as nullable.
+    return cast("Row[str | None, ResponseStore | None, SurveyKeyVersion | None, SubjectCode] | None", row)
 
 
 async def create_session(session: AsyncSession, record: SubmissionSession) -> None:

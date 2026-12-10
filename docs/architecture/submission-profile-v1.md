@@ -110,8 +110,8 @@ client only, and definitions do not carry it. Duplicate/unknown fields, a type
 that differs from the definition's, invalid states, extra members and invalid
 values fail before persistence. Boundaries: 1,000 definitions/answers, 100
 options per choice field, existing 10,000-character text and shared collection
-limits, 1 MiB encoded plaintext, 256 KiB JWT, 2 MiB request. Malformed/oversized
-recovered plaintext is not returned as a partial result.
+limits and the 2 MiB HTTP request limit. Encoded snapshots, JWTs and compiled
+definitions have no additional byte caps; recovery constructs the canonical snapshot model.
 
 ## Compiled answer definitions
 
@@ -140,12 +140,10 @@ Example:
 [["integer",1,0,10],["choice",2,[0,1,2,3,4]],["boolean",3],["string",4,null,500]]
 ```
 
-Limits: at most 184,320 base64url characters (checked at publication and on
-verification before decoding) and 1 MiB of decompressed JSON. The verifier
-decodes the claim only after the JWT signature verifies, decompresses with a
-bounded output, requires exactly one complete frame with no trailing data, and
-refuses unknown types and extra elements. Field keys are unique because
-publication checked them; the signed claim is not rechecked. Changing this
+The verifier decodes the claim only after the JWT signature verifies. The
+libraries decompress and reconstruct typed definitions without separate size
+or frame-count checks. Field counts, field identities and interaction/spec
+compatibility are established by the authored survey model and trusted thereafter. Changing this
 field order or encoding requires a new profile number.
 
 ## Credential and persistence binding
@@ -162,7 +160,7 @@ Response rows store only locator, protocol 1, positive BIGINT revision and encry
 payload. Revisions use canonical decimal strings on HTTP transport. A single
 conditional upsert accepts only a greater revision, including gaps. Recovery binds
 the stored revision to the protected locator and pinned profile, verifies the
-recovered recipient key, and returns the stored plaintext as written.
+authenticated encryption contexts, and returns the canonical stored snapshot.
 
 No signature quantum-security or rollback detection is implied by the hybrid KEM.
 Expiry, lifecycle completion and cleanup retain the limitations described by the

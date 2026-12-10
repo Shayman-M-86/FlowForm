@@ -7,7 +7,3 @@ class InvalidSurveyAccessError(AuthenticationRequiredError):
 
 class SurveyAccessAccountError(ForbiddenError):
     detail = "This survey access was granted to a different account."
-
-
-class SurveyAccessWindowError(ForbiddenError):
-    detail = "This link has expired."

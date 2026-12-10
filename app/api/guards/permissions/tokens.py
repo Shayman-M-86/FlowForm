@@ -35,7 +35,6 @@ class Grant(msgspec.Struct, frozen=True, gc=False):
 class PermissionTokens(JWTProfile[Grant]):
     claims = Grant
     audience = "flowform-permissions"
-    purpose = "resource-permissions"
     media_type = "flowform-permissions+jwt"
 
     def issue(self, grant: Grant) -> str:

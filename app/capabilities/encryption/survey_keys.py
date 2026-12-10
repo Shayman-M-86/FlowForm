@@ -47,7 +47,9 @@ class SurveyKeys:
 
     async def linkage(self, key: SurveyKeyVersion) -> bytes:
         return await self.kms.decrypt(
-            key.linkage_kms_key_arn, key.wrapped_linkage_key, self.context(key.survey_id, key.version, key.protocol_version, "flowform:survey-linkage-key")
+            key.linkage_kms_key_arn,
+            key.wrapped_linkage_key,
+            self.context(key.survey_id, key.version, key.protocol_version, "flowform:survey-linkage-key"),
         )
 
     async def private(self, key: SurveyKeyVersion) -> HybridPrivateKey:

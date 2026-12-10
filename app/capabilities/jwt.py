@@ -17,7 +17,6 @@ type Key = SigningKey | Mapping[str, Ed25519PublicKey] | None
 class JWTProfile[C: BaseModel | msgspec.Struct]:
     claims: type[C]
     audience: str
-    purpose: str
     media_type: str
     issuer = "flowform"
     algorithm: Literal["HS256", "EdDSA"] = "HS256"
@@ -32,7 +31,7 @@ class JWTProfile[C: BaseModel | msgspec.Struct]:
         self.key = key
 
     def sign(self, payload: dict[str, Any], *, expires_at: int, kid: str | None = None) -> str:
-        claims = payload | {"iss": self.issuer, "aud": self.audience, "purpose": self.purpose, "exp": expires_at}
+        claims = payload | {"iss": self.issuer, "aud": self.audience, "exp": expires_at}
         headers = {"typ": self.media_type}
         if kid is not None:
             headers["kid"] = kid
@@ -41,11 +40,8 @@ class JWTProfile[C: BaseModel | msgspec.Struct]:
     def verify(self, token: str) -> C:
         try:
             key = self.key
-            header = jwt.get_unverified_header(token)
             if isinstance(key, Mapping):
-                key = key[header["kid"]]
-            if header.get("typ") != self.media_type:
-                raise InvalidToken("invalid token header")
+                key = key[jwt.get_unverified_header(token)["kid"]]
             payload = jwt.decode(
                 token,
                 cast(str | bytes | Ed25519PublicKey, key),
@@ -55,8 +51,6 @@ class JWTProfile[C: BaseModel | msgspec.Struct]:
                 leeway=self.leeway,
                 options={"require": ["exp"]},
             )
-            if payload.get("purpose") != self.purpose:
-                raise InvalidToken("invalid token purpose")
             metadata = {"iss", "aud", "purpose", "exp", "iat", "nbf"}
             values = {name: value for name, value in payload.items() if name not in metadata}
             if issubclass(self.claims, BaseModel):

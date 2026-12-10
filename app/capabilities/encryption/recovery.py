@@ -27,8 +27,6 @@ class ResponseRecovery:
         info = locator_context(self.keys.environment, record.survey_id, record.id, record.key_version, record.protocol_version)
         try:
             locator = open_locator(record.protected_response_locator, linkage, info)
-            if len(locator) != 32:
-                raise ValueError("invalid locator")
         except (InvalidTag, ValueError) as error:
             raise InvalidProtectedMaterialError from error
         return ResponseLocator(locator)
@@ -42,17 +40,11 @@ class ResponseRecovery:
         *,
         survey_private: HybridPrivateKey | None = None,
     ) -> SubmissionSnapshot:
-        if row.protocol_version != record.protocol_version or row.response_locator != locator:
-            raise InvalidProtectedMaterialError
-        if len(row.encrypted_payload) < 1136:
-            raise InvalidProtectedMaterialError
         survey_private = await self.keys.private(key) if survey_private is None else survey_private
         info = key_context(self.keys.environment, record.survey_id, record.id, record.key_version, record.protocol_version, record.session_public_key)
         try:
             raw_private = suite(record.protocol_version).decrypt(record.protected_private_key, survey_private.hpke_private_key(), info=info)
             private = HybridPrivateKey.from_private_bytes(raw_private)
-            if private.public_bytes() != record.session_public_key:
-                raise ValueError("recovered recipient differs")
             return decrypt_snapshot(row.encrypted_payload, private, record.protocol_version, record.store_namespace, locator, row.revision)
         except (InvalidTag, ValueError, CBORDecodeError) as error:
             raise InvalidProtectedMaterialError from error

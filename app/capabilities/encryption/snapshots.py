@@ -1,6 +1,5 @@
 """Profile 1 framing and contextual protection. No database or HTTP dependencies."""
 
-import io
 from secrets import token_bytes
 from uuid import UUID
 
@@ -61,8 +60,4 @@ def decrypt_snapshot(
     """Authenticate and decode the stored snapshot into its canonical answer models."""
     info = context("submission-snapshot", protocol, namespace, locator, revision)
     plaintext = suite(protocol).decrypt(payload, private_key.hpke_private_key(), info=info)
-    stream = io.BytesIO(plaintext)
-    decoded = cbor2.CBORDecoder(stream).decode()
-    if stream.tell() != len(plaintext):
-        raise ValueError("trailing snapshot data")
-    return msgspec.convert(decoded, SubmissionSnapshot)
+    return msgspec.convert(cbor2.loads(plaintext), SubmissionSnapshot)

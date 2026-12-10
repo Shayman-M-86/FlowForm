@@ -1,7 +1,6 @@
 """Issuance, completion and recovery with real crypto and an in-memory KMS double."""
 
 import asyncio
-import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -84,7 +83,7 @@ def issued(monkeypatch, transaction, credential):
     # Publishing created the survey's key.
     rows["key"] = asyncio.run(keys.create(SurveyId(survey.id), SurveyKeyVersionId(1)))
     store = SimpleNamespace(id=3, connection_reference={"bind_key": "response"})
-    entry = repository.StartContext(survey=survey, version=version, store=store, key=rows["key"], subject=subject)  # type: ignore[arg-type]
+    entry = (version.answer_definitions, store, rows["key"], subject.subject_code)
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=entry))
     monkeypatch.setattr(repository, "consume_link", AsyncMock(return_value=link.id))
     monkeypatch.setattr(repository, "create_session", create_session)
@@ -97,13 +96,14 @@ def issued(monkeypatch, transaction, credential):
     monkeypatch.setattr(repository, "mark_completed", mark_completed)
     issuer = credential.issuer
     access = SurveyAccess(SecretStr("s" * 32))
-    access_token = access.issue(grant(subject.id, link.id, True), None).token
+    access_token = access.issue(grant(subject.id, link.id, True), None)[0]
     request = StartSessionRequest(access_token=access_token)
     session_service = service.SessionService(access, keys, issuer, ResponseRecovery(keys, "response"))
     result = asyncio.run(session_service.start(transaction, None, request))
     return SimpleNamespace(
         **rows,
         version=version,
+        subject=subject,
         service=session_service,
         keys=keys,
         kms=kms,
@@ -116,7 +116,7 @@ def issued(monkeypatch, transaction, credential):
 
 def test_start_commits_core_with_protected_material(issued, transaction):
     assert transaction.outcome == "committed"
-    assert issued.record.project_subject_id == issued.context.subject.id
+    assert issued.record.project_subject_id == issued.subject.id
     assert len(issued.record.session_public_key) == 1216
     assert len(issued.record.protected_private_key) == 1232
     assert len(issued.record.protected_response_locator) == 60
@@ -138,7 +138,7 @@ def test_start_copies_the_compiled_definitions_without_sending_the_document(issu
     }
     claims = issued.verifier.profile.verify(issued.response.submission_token)
     assert claims.answer_definitions == issued.version.answer_definitions
-    uncompiled = dataclasses.replace(issued.context, version=SimpleNamespace(id=4, answer_definitions=None))
+    uncompiled = (None, *issued.context[1:])
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=uncompiled))
     with pytest.raises(UnsupportedDefinitionError):
         asyncio.run(issued.service.start(transaction, None, issued.request))
@@ -147,8 +147,8 @@ def test_start_copies_the_compiled_definitions_without_sending_the_document(issu
 
 @pytest.mark.parametrize("caller", [None, UUID(int=9)])
 def test_start_checks_account_binding_before_database_work(issued, monkeypatch, transaction, caller):
-    bound = grant(UUID(int=6), None, False).model_copy(update={"user_id": UUID(int=8)})
-    request = StartSessionRequest(access_token=issued.service.access.issue(bound, None).token)
+    bound = msgspec.structs.replace(grant(UUID(int=6), None, False), user_id=UUID(int=8))
+    request = StartSessionRequest(access_token=issued.service.access.issue(bound, None)[0])
     lookup = AsyncMock()
     monkeypatch.setattr(repository, "get_start_context", lookup)
     with pytest.raises(SurveyAccessAccountError):
@@ -158,7 +158,7 @@ def test_start_checks_account_binding_before_database_work(issued, monkeypatch, 
 
 def test_start_refuses_a_survey_without_an_active_key(issued, monkeypatch, transaction):
     # Publishing creates the key; start never does.
-    keyless = dataclasses.replace(issued.context, key=None)
+    keyless = (*issued.context[:2], None, issued.context[3])
     create_session = AsyncMock()
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=keyless))
     monkeypatch.setattr(repository, "create_session", create_session)
@@ -170,7 +170,7 @@ def test_start_refuses_a_survey_without_an_active_key(issued, monkeypatch, trans
 @pytest.mark.parametrize("assigned,claimed,error", [(True, True, None), (True, False, LinkAlreadyUsedError), (False, None, None)])
 def test_entry_claims_only_an_assigned_link_with_one_conditional_write(issued, monkeypatch, transaction, assigned, claimed, error):
     previous = issued.service.access.verify(issued.request.access_token)
-    access_token = issued.service.access.issue(grant(previous.subject_id, previous.link_id, assigned), None).token
+    access_token = issued.service.access.issue(grant(previous.subject_id, previous.link_id, assigned), None)[0]
     consume = AsyncMock(return_value=previous.link_id if claimed else None)
     create_session = AsyncMock()
     monkeypatch.setattr(repository, "consume_link", consume)
@@ -182,7 +182,7 @@ def test_entry_claims_only_an_assigned_link_with_one_conditional_write(issued, m
         assert transaction.outcome == "rolled back"
     else:
         asyncio.run(issued.service.start(transaction, None, request))
-        assert create_session.await_args_list[0].args[1].survey_version_id == issued.context.version.id
+        assert create_session.await_args_list[0].args[1].survey_version_id == issued.version.id
         assert transaction.outcome == "committed"
     assert consume.await_count == (1 if assigned else 0)
     assert create_session.await_count == 1
@@ -246,7 +246,7 @@ def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch,
 
 def test_start_unconfigured_fails_without_database_work(feature_client):
     access = SurveyAccess(SecretStr("test-only-permission-signing-key-32-bytes"))
-    token = access.issue(grant(UUID(int=6), None, False), None).token
+    token = access.issue(grant(UUID(int=6), None, False), None)[0]
     response = feature_client.post("/respondent/submission-sessions", json={"access_token": token})
     assert response.status_code == 503
 
@@ -282,12 +282,12 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
     records = [(issued.record, issued.key)]
 
     async def collect(session, record):
-        records.append((record, issued.context.key))
+        records.append((record, issued.context[2]))
 
     monkeypatch.setattr(repository, "create_session", collect)
     asyncio.run(issued.service.start(transaction, None, issued.request))
     second_key = asyncio.run(issued.keys.create(SurveyId(2), SurveyKeyVersionId(2)))
-    issued.context = dataclasses.replace(issued.context, key=second_key)
+    issued.context = (*issued.context[:2], second_key, issued.context[3])
     monkeypatch.setattr(repository, "get_start_context", AsyncMock(return_value=issued.context))
     asyncio.run(issued.service.start(transaction, None, issued.request))
     recovery = ResponseRecovery(issued.keys, "response")

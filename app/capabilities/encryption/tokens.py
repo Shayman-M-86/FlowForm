@@ -1,38 +1,33 @@
 """Independent asymmetric submission credentials. Verification has no signing key."""
 
 from secrets import token_urlsafe
-from typing import Annotated
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from pydantic import Field, StrictInt
 
 from app.capabilities.encryption.claims import decode_definitions
 from app.capabilities.encryption.errors import InvalidSubmissionCredential, SubmissionUnavailable
 from app.capabilities.jwt import JWTProfile, Key
 from app.helpers import decode_base64url, encode_base64url
-from app.models.schema.limits import MAX_DEFINITIONS_CLAIM
 from app.models.schema.shared_models import SubmissionModel
 from app.models.schema.survey_document.definitions import AnswerDefinition
 from app.models.schema.types import ProtocolVersion, ResponseLocator
 
 CLOCK_SKEW = 30
-Namespace = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")]
 
 
 class SubmissionClaims(SubmissionModel):
-    jti: Annotated[str, Field(min_length=20, max_length=64)]
-    protocol_version: Annotated[StrictInt, Field(ge=1, le=32767)]
-    session_public_key: Annotated[str, Field(min_length=1622, max_length=1622)]
-    response_locator: Annotated[str, Field(min_length=43, max_length=43)]
-    store_namespace: Namespace
+    jti: str
+    protocol_version: ProtocolVersion
+    session_public_key: str
+    response_locator: str
+    store_namespace: str
     # The version's compiled definitions (app/capabilities/encryption/claims.py), copied unchanged.
-    answer_definitions: Annotated[str, Field(min_length=1, max_length=MAX_DEFINITIONS_CLAIM)]
+    answer_definitions: str
 
 
 class SubmissionJWT(JWTProfile[SubmissionClaims]):
     claims = SubmissionClaims
-    purpose = "submission_write"
     media_type = "flowform-submission+jwt"
     algorithm = "EdDSA"
     leeway = CLOCK_SKEW
@@ -62,7 +57,6 @@ class SubmissionIssuer:
     def issue(self, public_key: bytes, locator: bytes, namespace: str, protocol: ProtocolVersion, definitions: str, issued_at: int) -> str:
         """A signed credential carrying ``definitions``, a version's compiled
         answer-definitions claim, unchanged."""
-        self.require_enabled()
         return self.profile.sign(
             {
                 "jti": token_urlsafe(24),
@@ -88,8 +82,8 @@ class SubmissionVerifier:
             raise SubmissionUnavailable
         try:
             claims = self.profile.verify(token)
-            if claims.protocol_version != 1 or claims.store_namespace not in self.namespaces:
-                raise ValueError("unsupported protocol or namespace")
+            if claims.store_namespace not in self.namespaces:
+                raise ValueError("unconfigured response namespace")
             return (
                 ProtocolVersion(claims.protocol_version),
                 claims.store_namespace,

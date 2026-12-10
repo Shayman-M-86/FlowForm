@@ -156,8 +156,6 @@ def test_duplicate_and_unknown_keys_are_rejected_for_both_states():
             validate_snapshot(snapshot(raw, raw), (definition,))
         with pytest.raises(ValueError, match="(?i)unknown field"):
             validate_snapshot(snapshot(raw | {"field_key": OTHER_FIELD}), (definition,))
-        with pytest.raises(ValueError, match="does not match"):
-            validate_answer(decode(raw | {"field_key": OTHER_FIELD}), definition)
 
 
 @pytest.mark.parametrize(

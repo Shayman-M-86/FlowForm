@@ -73,7 +73,7 @@ class RespondentLinkService(FeatureService):
     def grant(
         self, user_id: UserId | None, version_id: SurveyVersionId, survey: Survey, subject: ProjectSubject, link: SurveyLink | None
     ) -> SurveyAccessToken:
-        issued = self.access.issue(
+        token, expires_at = self.access.issue(
             SurveyAccessGrant(
                 project_id=survey.project_id,
                 survey_id=survey.id,
@@ -85,7 +85,7 @@ class RespondentLinkService(FeatureService):
             ),
             link.expires_at if link is not None else None,
         )
-        return SurveyAccessToken(token=issued.token, expires_at=datetime.fromtimestamp(issued.expires_at, UTC))
+        return SurveyAccessToken(token=token, expires_at=datetime.fromtimestamp(expires_at, UTC))
 
     # flowcheck: ignore[FF-C-004] the one authorisation step for links (see the route): its reach is the checks submission start relies on
     async def resolve_link(
@@ -96,7 +96,7 @@ class RespondentLinkService(FeatureService):
         claims = self.invitations.verify(invitation)
         token_hash = hash_of(recognition_token)
         async with session.begin():
-            row = await repository.get_entry(session, user_id, claims.project_id, claims.survey_id, claims.link_id, token_hash)
+            row = await repository.get_entry(session, user_id, claims.link_id, token_hash)
             if row is None:
                 raise LinkNotFoundError
             link, survey = row.SurveyLink, row.Survey

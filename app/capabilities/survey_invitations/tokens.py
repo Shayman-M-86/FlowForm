@@ -7,6 +7,7 @@ from app.capabilities.survey_invitations.errors import InvalidInvitationError
 from app.models.schema.enums import SurveyLinkType
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId
 
+
 class InvitationClaims(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
@@ -24,7 +25,6 @@ class SurveyInvitations(JWTProfile[InvitationClaims]):
     lifetime_seconds = 30 * 24 * 60 * 60
     claims = InvitationClaims
     audience = "flowform-survey-entry"
-    purpose = "survey_link"
     media_type = "flowform-survey-link+jwt"
     key_context = b"flowform survey link signing v1"
     invalid_error = InvalidInvitationError

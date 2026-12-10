@@ -10,19 +10,17 @@ lifetime: a link deactivated meanwhile still admits the holder until the token
 expires."""
 
 import time
-from dataclasses import dataclass
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+import msgspec
 
 from app.capabilities.jwt import JWTProfile
-from app.capabilities.survey_access.errors import InvalidSurveyAccessError, SurveyAccessWindowError
+from app.capabilities.survey_access.errors import InvalidSurveyAccessError
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyVersionId, UserId
 
-class SurveyAccessGrant(BaseModel):
-    """The pinned access payload, extended with JWT metadata when signed."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+class SurveyAccessGrant(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
+    """The pinned access payload, extended with JWT metadata when signed."""
 
     project_id: ProjectId
     survey_id: SurveyId
@@ -30,13 +28,7 @@ class SurveyAccessGrant(BaseModel):
     subject_id: SubjectId
     user_id: UserId | None
     link_id: SurveyLinkId | None
-    single_use: StrictBool
-
-
-@dataclass(frozen=True, slots=True)
-class IssuedAccess:
-    token: str
-    expires_at: int
+    single_use: bool
 
 
 class SurveyAccess(JWTProfile[SurveyAccessGrant]):
@@ -45,19 +37,15 @@ class SurveyAccess(JWTProfile[SurveyAccessGrant]):
 
     claims = SurveyAccessGrant
     audience = "flowform:submission-start"
-    purpose = "survey_access"
     media_type = "flowform-survey-access+jwt"
     lifetime_seconds = 300
     leeway = 30
     key_context = b"flowform survey access signing v1"
     invalid_error = InvalidSurveyAccessError
 
-    def issue(self, grant: SurveyAccessGrant, not_after: datetime | None) -> IssuedAccess:
+    def issue(self, grant: SurveyAccessGrant, not_after: datetime | None) -> tuple[str, int]:
         issued_at = int(time.time())
         expires_at = issued_at + self.lifetime_seconds
         if not_after is not None:
             expires_at = min(expires_at, int(not_after.timestamp()))
-        if expires_at <= issued_at:
-            raise SurveyAccessWindowError
-        token = self.sign(grant.model_dump(mode="json"), expires_at=expires_at)
-        return IssuedAccess(token=token, expires_at=expires_at)
+        return self.sign(msgspec.to_builtins(grant), expires_at=expires_at), expires_at

@@ -22,6 +22,3 @@ ITEM_KEY_MIN, ITEM_KEY_MAX = 0, 2**8 - 1
 # Submission protocol.
 MAX_REQUEST_BYTES = 2_097_152
 MAX_REVISION = 2**63 - 1
-# Bounds on compiled definition decoding and decompression.
-MAX_DEFINITIONS_CLAIM = 184_320
-MAX_DEFINITIONS_BYTES = 1_048_576

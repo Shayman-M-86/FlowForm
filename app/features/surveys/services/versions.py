@@ -20,12 +20,11 @@ from app.features.surveys.errors import (
     VersionNotDraftError,
     VersionNotFoundError,
     VersionNotPublishableError,
-    VersionTooLargeToSubmitError,
 )
 from app.features.surveys.repositories import publishing
 from app.features.surveys.repositories import versions as repository
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse, VersionResponse
-from app.features.surveys.services.compilation import DefinitionsTooLargeError, compile_claim
+from app.features.surveys.services.compilation import compile_claim
 from app.models.orm import SurveyVersion
 from app.models.schema.responses import from_row, stored_document
 from app.models.schema.survey_document import SurveyContent
@@ -89,18 +88,14 @@ async def save_content(session: AsyncSession, survey_id: SurveyId, version_numbe
 
 
 def check_publishable(locked: Row | None) -> tuple[Row, str]:
-    """The locked row and its compiled answer definitions. Compiling here, not
-    at each session start, refuses a survey too large to submit to its author."""
+    """The locked row and its answer definitions, compiled once at publication."""
     if locked is None:
         raise VersionNotFoundError
     if locked.SurveyVersion.status != "draft":
         raise VersionNotPublishableError
     if locked.content_json is None:
         raise VersionHasNoContentError
-    try:
-        return locked, compile_claim(SurveyContent.model_validate_json(locked.content_json))
-    except DefinitionsTooLargeError as error:
-        raise VersionTooLargeToSubmitError from error
+    return locked, compile_claim(SurveyContent.model_validate_json(locked.content_json))
 
 
 def check_archivable(version: SurveyVersion | None) -> SurveyVersion:
