@@ -16,6 +16,7 @@ from litestar.testing import TestClient
 from openai import APIConnectionError, AsyncOpenAI
 from sqlalchemy.dialects import postgresql
 
+from app.capabilities.encryption.snapshots import StoredSnapshot
 from app.core.app import create_app
 from app.features.respondent.repositories import resolution as public_repository
 from app.features.submissions import repository as result_repository
@@ -201,7 +202,7 @@ def test_ai_provider_error_is_sanitized():
 def test_export_plaintext_is_explicit_and_csv_is_safe():
     session = session_read()
     content = SurveyContent.model_validate(CONTENT)
-    snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "=1+1"}]})
+    snapshot: StoredSnapshot = {"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "=1+1"}]}
     assert answer_rows(session, content, None)[0]["answer_value"] is None
     rows = answer_rows(session, content, snapshot)
     assert json.loads(format_export(rows, "json", 5).body)[0]["answer_value"] == "=1+1"
@@ -304,7 +305,9 @@ def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
 
 def test_export_explicitly_includes_decrypted_answers(monkeypatch):
     documents = export_reads(monkeypatch, sessions=3)
-    snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]})
+    snapshot = SubmissionSnapshot.model_validate({"answers": [{"field_uuid": FIELD, "state": "answered", "answer_value": "Good"}]}).model_dump(
+        mode="json"
+    )
     stored = AsyncMock(return_value={b"L" * 32: object()})
     monkeypatch.setattr(responses, "get_responses", stored)
     recovery: Any = SimpleNamespace(locator=AsyncMock(return_value=b"L" * 32), decrypt=AsyncMock(return_value=snapshot))

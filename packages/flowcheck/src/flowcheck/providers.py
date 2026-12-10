@@ -301,7 +301,7 @@ def pyright_configuration(root: Path) -> dict[str, Any]:
     configuration.update(
         {
             "include": [str(root / "app")],
-            "pythonVersion": "3.14",
+            "pythonVersion": "3.15",
             "extraPaths": [str(root)],
             # Type errors belong to the standalone type checker.
             "typeCheckingMode": "off",

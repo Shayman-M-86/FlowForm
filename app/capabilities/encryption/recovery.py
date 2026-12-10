@@ -9,11 +9,11 @@ from cryptography.exceptions import InvalidTag
 
 from app.capabilities.encryption.errors import InvalidProtectedMaterialError
 from app.capabilities.encryption.keys import HybridPrivateKey
-from app.capabilities.encryption.snapshots import decrypt_snapshot, key_context, locator_context, open_locator, suite
+from app.capabilities.encryption.snapshots import StoredSnapshot, decrypt_snapshot, key_context, locator_context, open_locator, suite
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import SubmissionUnavailable
 from app.models.orm import EncryptedResponse, SubmissionSession, SurveyKeyVersion
-from app.models.schema.survey_document.validation.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
+from app.models.schema.survey_document.validation.submissions import MAX_SNAPSHOT_BYTES
 from app.models.schema.types import ResponseLocator
 
 
@@ -34,7 +34,7 @@ class ResponseRecovery:
             raise InvalidProtectedMaterialError from error
         return ResponseLocator(locator)
 
-    async def decrypt(self, record: SubmissionSession, key: SurveyKeyVersion, row: EncryptedResponse, locator: ResponseLocator) -> SubmissionSnapshot:
+    async def decrypt(self, record: SubmissionSession, key: SurveyKeyVersion, row: EncryptedResponse, locator: ResponseLocator) -> StoredSnapshot:
         if row.protocol_version != record.protocol_version or row.response_locator != locator:
             raise InvalidProtectedMaterialError
         if not 1136 <= len(row.encrypted_payload) <= MAX_SNAPSHOT_BYTES + 1136:

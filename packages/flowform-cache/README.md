@@ -6,7 +6,7 @@ records, per-slot locks, atomic publication, and TTL. It has no Litestar or
 application dependencies.
 
 The API installs it as a runtime dependency from the prebuilt wheel in `wheels/`
-(manylinux_2_28, x86_64, CPython 3.14), so installing the API needs no Rust
+(manylinux_2_28, x86_64, CPython 3.15), so installing the API needs no Rust
 toolchain. After changing the Rust or Python sources, run `./build-wheel.sh`
 (needs `cargo` and `uv`) to rebuild the wheel and refresh the API's lock file.
 Other platforms, such as ARM64 or free-threaded Python, need their own wheel.
@@ -134,7 +134,7 @@ returned to Python. Tmpfs may swap according to host policy.
 
 **Build and test**
 
-Requires Linux with native 64-bit atomics, OFD locks, tmpfs, Python 3.14+, and a Rust
+Requires Linux with native 64-bit atomics, OFD locks, tmpfs, Python 3.15+, and a Rust
 toolchain on `PATH`. From the repository root:
 
 ```sh

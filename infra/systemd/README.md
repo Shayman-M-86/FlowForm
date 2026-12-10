@@ -5,7 +5,7 @@ Choose a retention policy and immutable backend image before installing the
 service/timer under `/etc/systemd/system`. Copy and edit `cleanup.env.example`
 as `/etc/flowform/cleanup.env`. The configured network must reach both databases
 and KMS. Hybrid workloads also need their AWS credential-provider and proxy
-configuration passed to the container. IAM database roles require `rds-db:connect`.
+configuration passed to the container.
 
 The worker environment needs the two `DATABASE_*` configurations,
 `FLOWFORM_AWS_REGION`, `FLOWFORM_SUBMISSION_ENVIRONMENT`, and

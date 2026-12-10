@@ -117,7 +117,7 @@ def test_clear_and_omission_are_complete_replacements(credential):
         snapshot = SubmissionSnapshot(answers=answers)
         validate_snapshot(snapshot, credential.definitions)
         payload = encrypt_snapshot(snapshot, credential.recipient.public_bytes(), PROFILE, "response", LOCATOR, 100)
-        assert decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 100) == snapshot
+        assert decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 100) == snapshot.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("namespace,locator,revision", [("other", LOCATOR, 1), ("response", b"X" * 32, 1), ("response", LOCATOR, 2)])
@@ -167,8 +167,8 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
         with pytest.raises(StaleSnapshotError):
             asyncio.run(service.save(transaction, request(credential.token, old, 8)))
     snapshot = decrypt_snapshot(stored["payload"], credential.recipient, PROFILE, "response", LOCATOR, 12)
-    answer = snapshot.answers[0]
-    assert answer.state == "answered" and answer.model_dump()["answer_value"] == 5
+    answer = snapshot["answers"][0]
+    assert answer["state"] == "answered" and answer.get("answer_value") == 5
     assert calls == [12, 12, 10, 11]
 
 
@@ -214,7 +214,7 @@ def test_real_http_save_verifies_jwt_and_ignores_auth0_header(feature_client, mo
     assert response.status_code == 200 and len(calls) == 1
     locator, revision, payload = calls[0]
     restored = decrypt_snapshot(payload, credential.recipient, PROFILE, "response", locator, revision)
-    assert restored == SubmissionSnapshot(answers=request(credential.token).answers)
+    assert restored == SubmissionSnapshot(answers=request(credential.token).answers).model_dump(mode="json")
 
 
 def test_real_http_save_rejects_a_bad_signature_before_writing(feature_client, monkeypatch, credential):
@@ -346,8 +346,8 @@ def test_frozen_profile_fixture_recovers_with_exact_context_bytes():
     assert locator == binary("response_locator")
     assert context("submission-snapshot", PROFILE, "response", locator, 12) == binary("snapshot_info")
     restored = decrypt_snapshot(binary("encrypted_snapshot"), private, PROFILE, "response", locator, 12)
-    assert restored.model_dump(mode="json") == fixture["snapshot"]
-    assert encode_snapshot(restored) == binary("snapshot_plaintext")
+    assert restored == fixture["snapshot"]
+    assert encode_snapshot(SubmissionSnapshot.model_validate(restored)) == binary("snapshot_plaintext")
 
 
 def test_postgresql_write_compares_and_returns_revision_without_a_read():

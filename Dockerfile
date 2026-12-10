@@ -1,13 +1,20 @@
 # syntax=docker/dockerfile:1
-FROM python:3.14.6-slim-trixie@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6
+ARG PYTHON_IMAGE=python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+
+# Build stage: resolves the locked environment. ada-url (via auth0-api-python,
+# which caps it below 2.0) has no CPython 3.15 wheel, so it compiles from source
+# here; the compiler stays out of the runtime image.
+FROM ${PYTHON_IMAGE} AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.31@sha256:ecd4de2f060c64bea0ff8ecb182ddf46ba3fcccdc8a60cfdbaf20d1a047d7437 /uv /uvx /bin/
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    UV_PROJECT_ENVIRONMENT=/opt/flowform/backend-venv \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV UV_PROJECT_ENVIRONMENT=/opt/flowform/backend-venv \
     UV_LINK_MODE=copy \
-    PATH="/opt/flowform/backend-venv/bin:$PATH"
+    UV_COMPILE_BYTECODE=0
 
 WORKDIR /app
 
@@ -17,6 +24,17 @@ COPY packages/flowcheck/pyproject.toml packages/flowcheck/pyproject.toml
 COPY packages/flowform-cache/wheels/ packages/flowform-cache/wheels/
 RUN uv sync --locked --no-default-groups --no-install-project
 
+# Runtime stage: the same base image, the built environment, and the app.
+FROM ${PYTHON_IMAGE}
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/flowform/backend-venv \
+    PATH="/opt/flowform/backend-venv/bin:$PATH"
+
+WORKDIR /app
+
+COPY --from=build /opt/flowform/backend-venv /opt/flowform/backend-venv
 COPY app/ app/
 COPY alembic.ini ./
 COPY scripts/healthcheck.py scripts/start.sh scripts/migrate.sh scripts/seed-permissions.sh scripts/cleanup.sh scripts/

@@ -2,7 +2,7 @@
 name = "flowcheck"
 version = "0.1.0"
 description = "Architecture-aware static analysis for FlowForm"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "astroid>=4,<5",
     "grimp>=3,<4",

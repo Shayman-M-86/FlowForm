@@ -14,7 +14,7 @@ rm -f "$package"/wheels/*.whl
 uvx --with ziglang 'maturin>=1.9,<2' build \
   --manifest-path "$package/Cargo.toml" \
   --release --strip --zig --compatibility manylinux_2_28 \
-  --interpreter "$(uv python find 3.14)" \
+  --interpreter "$(uv python find 3.15)" \
   --out "$package/wheels"
 
 # The wheel filename is unchanged across rebuilds of 0.1.0, so force uv to

@@ -2,7 +2,6 @@ from collections.abc import Collection
 
 from sqlalchemy import Row, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
 
 from app.models.orm import SubmissionSession, SurveyKeyVersion, SurveyVersion
 from app.models.schema.survey_document import SurveyContent
@@ -49,7 +48,6 @@ async def get_material(
         )
         .join(SurveyVersion, (SurveyVersion.survey_id == SubmissionSession.survey_id) & (SurveyVersion.id == SubmissionSession.survey_version_id))
         .where(SubmissionSession.project_id == project_id, SubmissionSession.survey_id == survey_id, SubmissionSession.id == session_id)
-        .options(undefer(SurveyVersion.content))
     )
     if lock:
         statement = statement.with_for_update(of=SubmissionSession)

@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import ssl
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from litestar.testing import TestClient
 from app.api.problems import ProblemDetails, ValidationProblem
 from app.core.app import create_app
 from app.core.settings import Database, DatabaseCommandSettings
+from app.database.config import database_config
 from app.features.surveys.schemas import SaveContentRequest
 from app.integrations.structured_logging import ContextFilter, JsonFormatter, request_context
 from app.models.schema.survey_document import SurveyContent
@@ -24,6 +26,17 @@ from scripts.runtime_config import translate
 from tests.settings_values import make_settings
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_postgres_connections_keep_password_auth_and_generic_verified_tls():
+    database = Database(url="postgresql+asyncpg://app:password@db.invalid/core", ssl_mode="verify-full")
+    config = database_config(database, "core")
+    args = config.engine_config.connect_args
+    assert isinstance(args, dict)
+    assert args["ssl"].check_hostname
+    assert args["ssl"].verify_mode == ssl.CERT_REQUIRED
+    assert "password" not in args  # no cloud token callback overrides the URL
+    assert config.connection_string == "postgresql+asyncpg://app:password@db.invalid/core"
 
 
 def test_database_tools_need_only_the_selected_database():

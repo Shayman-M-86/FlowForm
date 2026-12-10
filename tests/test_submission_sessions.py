@@ -174,7 +174,7 @@ def test_full_recovery_survives_reconstructing_capabilities(issued):
     row = EncryptedResponse(
         protocol_version=issued.record.protocol_version, response_locator=locator, revision=SnapshotRevision(12), encrypted_payload=payload
     )
-    assert asyncio.run(recovery.decrypt(issued.record, issued.key, row, locator)) == snapshot
+    assert asyncio.run(recovery.decrypt(issued.record, issued.key, row, locator)) == snapshot.model_dump(mode="json")
     assert "flowform:survey-private-key" in issued.kms.opens
 
 

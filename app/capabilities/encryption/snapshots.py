@@ -2,6 +2,7 @@
 
 import io
 from secrets import token_bytes
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 import cbor2
@@ -12,6 +13,24 @@ from app.capabilities.encryption.keys import HybridPrivateKey, load_public_key
 from app.capabilities.encryption.protocol import get_profile
 from app.models.schema.survey_document.validation.submissions import MAX_SNAPSHOT_BYTES, SubmissionSnapshot
 from app.models.schema.types import ProtocolVersion
+
+
+class StoredAnswer(TypedDict):
+    """One answer as the save path stored it: ``Answer.model_dump(mode="json")``."""
+
+    field_uuid: str
+    state: Literal["answered", "cleared"]
+    answer_value: NotRequired[object]
+
+
+class StoredSnapshot(TypedDict):
+    """A decrypted snapshot exactly as stored, the JSON form of SubmissionSnapshot.
+
+    Reads return it without parsing or validating it again: the save path
+    validated it, and authenticated encryption guarantees it is unchanged.
+    """
+
+    answers: list[StoredAnswer]
 
 
 def context(purpose: str, *values: object) -> bytes:
@@ -59,13 +78,14 @@ def encrypt_snapshot(
 
 def decrypt_snapshot(
     payload: bytes, private_key: HybridPrivateKey, protocol: ProtocolVersion, namespace: str, locator: bytes, revision: int
-) -> SubmissionSnapshot:
+) -> StoredSnapshot:
+    """The stored snapshot as written, after authenticating it; see StoredSnapshot."""
     info = context("submission-snapshot", protocol, namespace, locator, revision)
     plaintext = suite(protocol).decrypt(payload, private_key.hpke_private_key(), info=info)
     if len(plaintext) > MAX_SNAPSHOT_BYTES:
         raise ValueError("stored snapshot exceeds the size limit")
     stream = io.BytesIO(plaintext)
-    decoded = cbor2.CBORDecoder(stream).decode()
+    snapshot: StoredSnapshot = cbor2.CBORDecoder(stream).decode()
     if stream.tell() != len(plaintext):
         raise ValueError("trailing snapshot data")
-    return SubmissionSnapshot.model_validate(decoded)
+    return snapshot

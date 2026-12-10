@@ -7,41 +7,33 @@ automatically deploy infrastructure or alter Auth0.
 
 ## Runtime and database connections
 
-The production Dockerfile targets Python 3.14 on Linux x86-64, matching the
+The production Dockerfile targets Python 3.15 on Linux x86-64, matching the
 bundled cache wheel. It serves ASGI on port 5000 with two workers by default.
 `HOST`, `PORT`, and `WEB_CONCURRENCY` configure `scripts/start.sh`. Override the
 health probe URL when changing the port. The API needs writable `/dev/shm`,
 including when the root filesystem is read-only. The cleanup worker does not
 open the key cache. Other platforms need a separately built native wheel.
 
-For RDS IAM, configure both databases independently:
+Configure ordinary PostgreSQL connections independently for each database:
 
 ```dotenv
-DATABASE_CORE_AUTH_MODE=iam
-DATABASE_CORE_HOST=your-real-instance.ap-southeast-2.rds.amazonaws.com
+DATABASE_CORE_HOST=your-database-host
 DATABASE_CORE_PORT=5432
 DATABASE_CORE_NAME=flowform_core
 DATABASE_CORE_APP_USER=flowform_core_app
-DATABASE_CORE_SSL_CA_FILE=/etc/ssl/certs/aws-rds-ap-southeast-2-bundle.pem
-FLOWFORM_AWS_REGION=ap-southeast-2
+DATABASE_CORE_APP_PASSWORD=your-password
+DATABASE_CORE_SSL_MODE=verify-full
+# DATABASE_CORE_SSL_CA_FILE=/path/to/your-database-ca.pem
 ```
 
-Use equivalent `DATABASE_RESPONSE_*` settings. A passwordless
-`postgresql+asyncpg://user@hostname/database` URL is also supported with
-`AUTH_MODE=iam`. Static passwords, URL query options, SQLite, and disabled TLS
-are refused in IAM mode. The exact URL target is signed. Each physical asyncpg
-connection requests a fresh token; the AWS SDK refreshes credentials through
-its provider chain. API workers, Alembic, permission seeding, and cleanup share
-the same engine configuration and client lifecycle. An IAM client is opened
-once per engine lifecycle and closed after engine disposal.
-
-IAM always verifies certificates and hostnames. The image includes the pinned
-regional RDS CA bundle above; override the CA file for a different trust chain
-or local tooling. `SSL_MODE=verify-full` also enables verified TLS for password
-connections, using system trust if no CA file is provided. `SSL_MODE=disable`
-is available for local password-authenticated PostgreSQL. AWS roles and database
-users still need the destination's `rds-db:connect` grant and `rds_iam` membership.
-Hybrid credential-provider files/endpoints and proxy settings remain host setup.
+Use equivalent `DATABASE_RESPONSE_*` settings, or supply full
+`postgresql+asyncpg://user:password@hostname/database` URLs. The API, Alembic,
+permission seeding, and cleanup share the same generic engine configuration.
+`SSL_MODE=verify-full` verifies certificates and hostnames using system trust
+or the explicitly configured CA file. `SSL_MODE=disable` is available for
+local PostgreSQL. No database-specific cloud client or certificate is needed.
+AWS roles and the SDK credential chain remain available to KMS, email and
+other AWS actions independently of database authentication.
 
 ## Database installation and version history
 
@@ -55,7 +47,7 @@ bash scripts/seed-permissions.sh
 ```
 
 These commands mutate databases only when explicitly invoked. They are not
-container startup hooks. Migrations and seeding load only database/AWS settings;
+container startup hooks. Migrations and seeding load only database settings;
 they do not require Auth0, web origins or signing secrets. A core-only command
 can run with only `DATABASE_CORE_*` configuration. The seeder preserves existing
 permission rows and uses a transaction. Migration and seed roles may differ
@@ -106,7 +98,7 @@ uv run python -m scripts.validate_config cleanup --env-file cleanup-worker.env
 Validation opens no databases or external clients. It checks model constraints,
 configured CA readability and submission-key parsing. Add `--require-submissions`
 to API validation to require signing and paired KMS keys and a non-development
-submission environment on deployed databases. It does not prove IAM grants,
+submission environment on deployed databases. It does not prove AWS permissions,
 network reachability, KMS permissions, SES configuration, or Auth0 tenant setup.
 Validation errors omit input values and secret material.
 
@@ -171,6 +163,6 @@ needed for these tests.
 The remaining FlowForm work is to connect these inputs to its image publisher,
 Compose/host configuration, SSM/secrets/CDK definitions, Caddy health paths and
 redaction rules, Alloy signals, frontend hooks and routes, and CI/MCP tooling.
-Then rehearse actual PostgreSQL migration and RDS/KMS/Auth0 behaviour in the
+Then rehearse actual PostgreSQL migration and KMS/Auth0 behaviour in the
 destination environment. Offline SQL generation and mocked tests are not live
 database or cloud verification.

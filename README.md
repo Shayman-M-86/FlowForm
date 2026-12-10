@@ -1,6 +1,6 @@
 # FlowForm API
 
-FlowForm is a feature-based modular monolith built with Litestar and Python 3.14.
+FlowForm is a feature-based modular monolith built with Litestar and Python 3.15.
 
 ## Run locally
 
@@ -77,9 +77,8 @@ is removed on exit, and scans never create a repository `requirements.txt`.
 
 Build the runtime with `docker build -t flowform-api .`. After importing it as
 `backend/`, use `docker build -f backend/Dockerfile -t flowform-api backend`.
-The image installs the checked-in Python 3.14/Linux x86-64 cache wheel and
-production dependencies, without Rust or developer tools. It includes the
-regional RDS CA bundle. `HOST`, `PORT`, and `WEB_CONCURRENCY` configure the
+The image installs the checked-in Python 3.15/Linux x86-64 cache wheel and
+production dependencies, without Rust or developer tools. `HOST`, `PORT`, and `WEB_CONCURRENCY` configure the
 launch script; extra arguments are passed to Uvicorn. Changing `PORT` also
 requires overriding the health probe's `--url`.
 
@@ -90,14 +89,14 @@ the configured cache capacity. Do not bake `.env` or secrets into the image.
 The probe accepts `--url` and `--timeout`, and returns 0 only for HTTP 200.
 The image performs no schema migrations or permission seeding on startup.
 
-RDS IAM/TLS, versioned PostgreSQL baselines, operational validation and signing
+Generic PostgreSQL/TLS, versioned PostgreSQL baselines, operational validation and signing
 tools, structured logging, Auth0 packaging, cleanup scheduling templates and
 frontend contract fixtures are prepared here. See the [deployment adapter guide](docs/deployment/migration-adapters.md)
 for commands, configuration and the remaining destination-repository work. Browser tracing
 headers (`traceparent`, `tracestate`, `baggage`) are allowed by CORS alongside
 the permission-token header.
 
-Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; IAM tokens are generated per connection when `DATABASE_*_AUTH_MODE=iam`; verified TLS is required). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
+Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; use `DATABASE_*_SSL_MODE=verify-full` for verified TLS). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
 
 ## Architecture
 
