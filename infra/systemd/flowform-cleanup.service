@@ -1,0 +1,11 @@
+[Unit]
+Description=FlowForm submission retention
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/flowform/cleanup.env
+ExecStart=/usr/bin/docker run --rm --read-only --no-healthcheck --network ${FLOWFORM_CLEANUP_NETWORK} --env-file ${FLOWFORM_CLEANUP_ENV_FILE} --mount type=bind,source=${FLOWFORM_CLEANUP_SECRETS_DIRECTORY},target=/run/secrets,readonly ${BACKEND_IMAGE} bash /app/scripts/cleanup.sh --retention-days ${FLOWFORM_CLEANUP_RETENTION_DAYS} --batch-size ${FLOWFORM_CLEANUP_BATCH_SIZE}
+TimeoutStartSec=15min
+NoNewPrivileges=true

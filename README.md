@@ -27,7 +27,7 @@ bash scripts/export-openapi.sh --output /tmp/api.yaml  # alternate destination
 python scripts/healthcheck.py                          # readiness on localhost:5000
 bash scripts/start.sh                                  # ASGI server on port 5000, two workers
 bash scripts/run-tests.sh --ai                         # compact application tests
-bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts
+bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts, Auth0
 bash scripts/run_backend_security.sh                   # locked dependency audit and Bandit
 bash scripts/export-schema.sh core                     # writes schema/core.sql
 bash scripts/export-schema.sh response                 # writes schema/response.sql
@@ -90,12 +90,14 @@ the configured cache capacity. Do not bake `.env` or secrets into the image.
 The probe accepts `--url` and `--timeout`, and returns 0 only for HTTP 200.
 The image performs no schema migrations or permission seeding on startup.
 
-These adapters do not yet add RDS IAM authentication, versioned database
-migrations, or the surrounding FlowForm deployment changes. Browser tracing
+RDS IAM/TLS, versioned PostgreSQL baselines, operational validation and signing
+tools, structured logging, Auth0 packaging, cleanup scheduling templates and
+frontend contract fixtures are prepared here. See the [deployment adapter guide](docs/deployment/migration-adapters.md)
+for commands, configuration and the remaining destination-repository work. Browser tracing
 headers (`traceparent`, `tracestate`, `baggage`) are allowed by CORS alongside
 the permission-token header.
 
-Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; IAM authentication is not supported yet). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
+Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; IAM tokens are generated per connection when `DATABASE_*_AUTH_MODE=iam`; verified TLS is required). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
 
 ## Architecture
 

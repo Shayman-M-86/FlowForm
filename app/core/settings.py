@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from pydantic import AnyUrl, BaseModel, Field, HttpUrl, Secret, SecretStr, UrlConstraints, model_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 # Async drivers only. Secret keeps credentials out of reprs and logs.
 type DatabaseUrl = Secret[
@@ -49,23 +50,34 @@ class Database(BaseModel):
     name: str | None = None
     app_user: str | None = None
     app_password: SecretStr | None = None
-    # IAM authentication (a token per connection) is not supported yet: refuse it
-    # rather than connect without a password.
-    auth_mode: Literal["password"] = "password"
+    ssl_mode: Literal["disable", "verify-full"] | None = None
+    ssl_ca_file: Path | None = None
 
     @model_validator(mode="before")
     @classmethod
     def url_from_parts(cls, data: Any) -> Any:
         if not isinstance(data, dict) or data.get("url") is not None:
             return data
-        parts = {key: data.get(key) for key in ("host", "name", "app_user", "app_password")}
+        required = ("host", "name", "app_user", "app_password")
+        parts = {key: data.get(key) for key in required}
         if missing := [key for key, value in parts.items() if not value]:
             raise ValueError(f"Set url, or all of host, name, app_user and app_password (missing: {', '.join(missing)})")
-        password = parts["app_password"]
+        password = parts.get("app_password", "")
         password = password.get_secret_value() if isinstance(password, SecretStr) else str(password)
         user = quote(str(parts["app_user"]), safe="")
         port = data.get("port") or 5432
-        return {**data, "url": f"postgresql+asyncpg://{user}:{quote(password, safe='')}@{parts['host']}:{port}/{parts['name']}"}
+        credentials = f"{user}:{quote(password, safe='')}"
+        return {**data, "url": f"postgresql+asyncpg://{credentials}@{parts['host']}:{port}/{parts['name']}"}
+
+    @model_validator(mode="after")
+    def validate_connection(self) -> Database:
+        url = make_url(str(self.url.get_secret_value()))
+        driver, mode, ca = url.drivername, self.ssl_mode, self.ssl_ca_file
+        if driver == "sqlite+aiosqlite" and (mode is not None or ca is not None):
+            raise ValueError("SSL settings apply only to PostgreSQL")
+        if ca is not None and mode == "disable":
+            raise ValueError("A CA file cannot be combined with disabled SSL")
+        return self
 
 
 class Databases(BaseModel):
@@ -114,6 +126,7 @@ class Cors(BaseModel):
 
 class Logging(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_json: bool = True
 
 
 class Tracing(BaseModel):
@@ -233,3 +246,9 @@ class EnvironmentSettings(BaseSettings):
 class Settings(EnvironmentSettings):
     flowform: FlowForm
     database: Databases
+
+
+class DatabaseCommandSettings(EnvironmentSettings):
+    """Database tools need only the selected database configuration."""
+
+    database: dict[Literal["core", "response"], Database] = Field(min_length=1)

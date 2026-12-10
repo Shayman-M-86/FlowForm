@@ -33,6 +33,7 @@ from app.api.guards.machine import MachineClientGuard
 from app.api.guards.permissions.before_send import attach_permission_token
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.middleware.authentication import Auth0AuthenticationMiddleware
+from app.api.middleware.request_context import RequestContextMiddleware, attach_request_id
 from app.api.openapi import RouteDocumentation
 from app.api.routers import routers
 from app.capabilities.email.api import email_lifespan
@@ -124,7 +125,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     return Litestar(
         route_handlers=routers,
         exception_handlers=EXCEPTION_HANDLERS,
-        before_send=[attach_permission_token],
+        before_send=[attach_permission_token, attach_request_id],
         state=State({"permission_guard": permission_guard, "machine_client_guard": machine_client_guard}),
         dependencies={
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
@@ -140,7 +141,10 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 ai_import_service,
             ),
         },
-        middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
+        middleware=[
+            DefineMiddleware(RequestContextMiddleware),
+            DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http),
+        ],
         plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), RouteDocumentation(), *telemetry_plugins],
         lifespan=[
             partial(http_lifespan, http=http),

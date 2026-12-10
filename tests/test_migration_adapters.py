@@ -261,4 +261,5 @@ def test_browser_tracing_and_permission_headers_pass_cors_preflight():
         actual = client.get("/probe", headers={"Origin": "https://studio.flowform.test"})
     assert response.status_code == 204
     assert response.headers["access-control-allow-credentials"] == "true"
-    assert actual.headers["access-control-expose-headers"] == "FlowForm-Permission-Token"
+    assert "FlowForm-Permission-Token" in actual.headers["access-control-expose-headers"]
+    assert "X-Request-ID" in actual.headers["access-control-expose-headers"]

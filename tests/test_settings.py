@@ -55,11 +55,6 @@ def test_missing_parts_are_named(monkeypatch, secrets):
         load(monkeypatch, DATABASE_CORE_HOST=None)
 
 
-def test_iam_authentication_is_refused(monkeypatch, secrets):
-    with pytest.raises(ValidationError, match=r"database\.core\.auth_mode"):
-        load(monkeypatch, DATABASE_CORE_AUTH_MODE="iam")
-
-
 def test_secrets_are_read_from_files_named_after_their_variable(monkeypatch, secrets):
     (secrets / "FLOWFORM_AUTH0_MGMT_SECRET").write_text("from-file\n")
     (secrets / "DATABASE_CORE_APP_PASSWORD").write_text("file-pw")

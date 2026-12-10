@@ -11,11 +11,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Retain FlowForm's regional trust bundle for verified RDS TLS connections.
-ADD --checksum=sha256:d73890748b5a95551800df8a6f07c9c800e32ed34da7e6c9505918bf8ac2398b \
-    https://truststore.pki.rds.amazonaws.com/ap-southeast-2/ap-southeast-2-bundle.pem \
-    /etc/ssl/certs/aws-rds-ap-southeast-2-bundle.pem
-
 # Local wheel/workspace inputs must exist before resolving the locked project.
 COPY pyproject.toml uv.lock ./
 COPY packages/flowcheck/pyproject.toml packages/flowcheck/pyproject.toml
@@ -23,7 +18,8 @@ COPY packages/flowform-cache/wheels/ packages/flowform-cache/wheels/
 RUN uv sync --locked --no-default-groups --no-install-project
 
 COPY app/ app/
-COPY scripts/healthcheck.py scripts/start.sh scripts/
+COPY alembic.ini ./
+COPY scripts/healthcheck.py scripts/start.sh scripts/migrate.sh scripts/seed-permissions.sh scripts/cleanup.sh scripts/
 
 EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

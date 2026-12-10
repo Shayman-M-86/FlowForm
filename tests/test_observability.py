@@ -165,7 +165,10 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
 
     probe = records["Probe logged"].log_record
     assert probe.attributes["resource_type"] == "survey"
-    assert len(exporters.logs.get_finished_logs()) == 3
+    assert len(exporters.logs.get_finished_logs()) == 4
+    access = records["HTTP request"].log_record
+    assert access.trace_id == server.context.trace_id
+    assert access.attributes["status"] == 200
     assert records["Third-party warning"].log_record.severity_text == "WARN"
 
 

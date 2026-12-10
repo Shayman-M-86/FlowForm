@@ -28,9 +28,11 @@ const DISPLAY_NAME_MAX = 100; // SHORT_TEXT in app/models/schema/limits.py
 const REQUEST_TIMEOUT_MS = 5000;
 
 exports.onExecutePostLogin = async (event, api) => {
-  let userId = event.user.app_metadata?.user_id;
+  const metadataKey = event.secrets.FLOWFORM_USER_ID_METADATA_KEY || "user_id";
+  const claim = event.secrets.FLOWFORM_USER_ID_CLAIM || USER_ID_CLAIM;
+  let userId = event.user.app_metadata?.[metadataKey];
 
-  if (!userId) {
+  if (!validUserId(userId)) {
     try {
       userId = await provision(event, api);
     } catch (error) {
@@ -38,10 +40,10 @@ exports.onExecutePostLogin = async (event, api) => {
       api.access.deny("We couldn't finish signing you in. Please try again.");
       return;
     }
-    api.user.setAppMetadata("user_id", userId);
+    api.user.setAppMetadata(metadataKey, userId);
   }
 
-  api.accessToken.setCustomClaim(USER_ID_CLAIM, userId);
+  api.accessToken.setCustomClaim(claim, userId);
 };
 
 async function provision(event, api) {
@@ -63,7 +65,7 @@ async function provision(event, api) {
     throw new Error(`provision returned ${response.status}`);
   }
   const { user_id: userId } = await response.json();
-  if (typeof userId !== "string" || !userId) {
+  if (!validUserId(userId)) {
     throw new Error("provision returned no user_id");
   }
   return userId;
@@ -104,4 +106,8 @@ function displayName(user) {
     return null;
   }
   return name.slice(0, DISPLAY_NAME_MAX);
+}
+
+function validUserId(value) {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }

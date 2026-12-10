@@ -2,22 +2,20 @@ import asyncio
 
 from alembic import context
 from sqlalchemy import Connection, make_url, pool
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.core.settings import Settings
+from app.core.settings import DatabaseCommandSettings
+from app.database.config import database_config
 from app.models.orm import CoreBase, ResponseBase
 
-# BaseSettings reads required fields from the environment at runtime.
-settings = Settings()  # pyright: ignore[reportCallIssue]
+settings = DatabaseCommandSettings()
 bind = context.config.config_ini_section
-if bind == "core":
-    database_url = str(settings.database.core.url.get_secret_value())
-    metadata = CoreBase.metadata
-elif bind == "response":
-    database_url = str(settings.database.response.url.get_secret_value())
-    metadata = ResponseBase.metadata
-else:
+if bind not in {"core", "response"}:
     raise ValueError("Choose a database with -n core or -n response.")
+database = settings.database[bind]
+database_url = str(database.url.get_secret_value())
+metadata = CoreBase.metadata if bind == "core" else ResponseBase.metadata
+if make_url(database_url).drivername != "postgresql+asyncpg":
+    raise ValueError("Versioned migrations target PostgreSQL; SQLite is a test harness only.")
 
 
 def run_migrations(connection: Connection | None = None) -> None:
@@ -33,12 +31,10 @@ def run_migrations(connection: Connection | None = None) -> None:
 
 
 async def run_online() -> None:
-    engine = create_async_engine(database_url, poolclass=pool.NullPool, hide_parameters=True)
-    try:
-        async with engine.connect() as connection:
-            await connection.run_sync(run_migrations)
-    finally:
-        await engine.dispose()
+    config = database_config(database, bind)
+    config.engine_config.poolclass = pool.NullPool
+    async with config.resources(), config.get_engine().connect() as connection:
+        await connection.run_sync(run_migrations)
 
 
 if context.is_offline_mode():

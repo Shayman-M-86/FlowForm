@@ -88,8 +88,9 @@ def log_failure(request: Request, error: Exception) -> None:
     logger.error(
         "Uncaught exception (connection_type=%s, path=%r):",
         request.scope["type"],
-        request.url.path,
+        request.scope.get("path_template", "<unmatched>"),
         exc_info=error,
+        extra={"request_id": request.scope.get("state", {}).get("request_id")},
     )
 
 
@@ -101,7 +102,7 @@ def expected_outcome(request: Request, error: ApplicationError, *, status: int, 
 
 def unavailable(request: Request, error: UnavailableError) -> Response:
     cause = error.__cause__ or error
-    logger.warning("%s %s: %s (%s: %s)", request.method, request.url.path, error.detail, type(cause).__name__, cause)
+    logger.warning("%s %s: %s (%s: %s)", request.method, request.scope.get("path_template", "<unmatched>"), error.detail, type(cause).__name__, cause)
     return ProblemDetailsException(
         status_code=HTTP_503_SERVICE_UNAVAILABLE,
         title="Service Unavailable",

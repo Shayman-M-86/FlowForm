@@ -22,10 +22,25 @@ from app.api.middleware.authentication import SECURITY_SCHEMES
 from app.api.services import FeatureService
 from app.core.settings import Settings
 from app.integrations.kms import KMS
+from app.integrations.structured_logging import ContextFilter, JsonFormatter
 
 
 def logging_config(settings: Settings) -> LoggingConfig:
     return LoggingConfig(
+        filters={"context": {"()": ContextFilter}},
+        formatters={"standard": {"()": JsonFormatter}}
+        if settings.flowform.logging.log_json
+        else {"standard": {"format": "%(levelname)s %(name)s %(message)s"}},
+        handlers={
+            "queue_listener": {
+                "class": "logging.handlers.QueueHandler",
+                "queue": {"()": "queue.Queue", "maxsize": -1},
+                "listener": "litestar.logging.standard.LoggingQueueListener",
+                "handlers": ["console"],
+                "filters": ["context"],
+            },
+            "console": {"class": "logging.StreamHandler", "formatter": "standard"},
+        },
         root={"handlers": ["queue_listener"], "level": settings.flowform.logging.level},
         loggers={
             "litestar": {"propagate": True},
@@ -45,8 +60,8 @@ def cors_config(settings: Settings) -> CORSConfig | None:
         allow_origins=settings.flowform.cors.origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token", "traceparent", "tracestate", "baggage"],
-        expose_headers=["FlowForm-Permission-Token"],
+        allow_headers=["Authorization", "Content-Type", "FlowForm-Permission-Token", "X-Request-ID", "traceparent", "tracestate", "baggage"],
+        expose_headers=["FlowForm-Permission-Token", "X-Request-ID"],
     )
 
 
