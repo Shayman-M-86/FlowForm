@@ -6,11 +6,15 @@ from sqlalchemy import Row, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database.integrity import constraint_errors
+from app.features.account.errors import AlreadyMemberError
 from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse, MyInvitationResponse, ProvisionUserRequest
 from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
 from app.models.schema.enums import ProjectInvitationStatus
 from app.models.schema.responses import from_row
 from app.models.schema.types import DisplayName, Email, InvitationId, UserId
+
+MEMBERSHIP_CONSTRAINTS = {"uq_project_memberships_user_project": AlreadyMemberError}
 
 
 async def get_account(session: AsyncSession, user_id: UserId) -> Row | None:
@@ -147,13 +151,11 @@ async def get_status(session: AsyncSession, email: Email, invitation_id: Invitat
     )
 
 
-async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipResponse | None:
-    """The user's new membership of the invitation's project, with its role, or
-    None when they are already a member (the user-project unique constraint)."""
+async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipResponse:
+    """The user's new membership of the invitation's project, with its role."""
     statement = (
         insert(ProjectMembership)
         .values(project_id=invitation.project_id, user_id=user_id, role_id=invitation.role_id)
-        .on_conflict_do_nothing(index_elements=[ProjectMembership.user_id, ProjectMembership.project_id])
         .returning(
             ProjectMembership.id,
             ProjectMembership.project_id,
@@ -162,5 +164,6 @@ async def insert_membership(session: AsyncSession, user_id: UserId, invitation: 
             ProjectMembership.created_at.label("joined_at"),
         )
     )
-    row = (await session.execute(statement)).mappings().one_or_none()
-    return None if row is None else from_row(MembershipResponse, row)
+    with constraint_errors(MEMBERSHIP_CONSTRAINTS):
+        row = (await session.execute(statement)).mappings().one()
+    return from_row(MembershipResponse, row)

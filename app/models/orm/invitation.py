@@ -37,7 +37,9 @@ class ProjectInvitation(CoreBase, kw_only=True):
     __tablename__ = "project_invitations"
 
     id: Mapped[InvitationId] = mapped_column(BigInteger, Identity(), primary_key=True, init=False)
-    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[ProjectId] = mapped_column(
+        BigInteger, ForeignKey("projects.id", ondelete="CASCADE", name="project_invitations_project_id_fkey"), nullable=False
+    )
     invited_email: Mapped[Email] = mapped_column(Text, nullable=False)
     role_id: Mapped[ProjectRoleId | None] = mapped_column(BigInteger, nullable=True, default=None)
     invited_by_user_id: Mapped[UserId | None] = mapped_column(

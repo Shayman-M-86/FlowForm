@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -46,7 +47,7 @@ class SurveyLink(CoreBase, kw_only=True):
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     survey_id: Mapped[SurveyId] = mapped_column(BigInteger, nullable=False)
     name: Mapped[SurveyLinkName] = mapped_column(Text, nullable=False)
-    token: Mapped[SurveyLinkToken] = mapped_column(Text, nullable=False, unique=True)
+    token: Mapped[SurveyLinkToken] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False, default=True)
     link_type: Mapped[SurveyLinkType] = mapped_column(Text, server_default=text("'general'"), nullable=False, default="general")
     # How the assignment was created ('manual' | 'automated'). Informational only.
@@ -60,7 +61,13 @@ class SurveyLink(CoreBase, kw_only=True):
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
+        UniqueConstraint("token", name="survey_links_token_key"),
         UniqueConstraint("survey_id", "id", name="uq_survey_links_survey_id_id"),
+        CheckConstraint(
+            "(link_type = 'general' AND assigned_subject_id IS NULL) OR "
+            "(link_type IN ('private', 'authenticated') AND assigned_subject_id IS NOT NULL)",
+            name="ck_survey_links_assignment",
+        ),
         ForeignKeyConstraint(
             ["project_id", "survey_id"],
             ["surveys.project_id", "surveys.id"],

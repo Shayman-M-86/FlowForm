@@ -3,11 +3,10 @@ addresses are compared case-insensitively."""
 
 from sqlalchemy import Row, exists, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
-from app.database.integrity import violated_foreign_key
+from app.database.integrity import constraint_errors
 from app.features.projects.errors import ProjectNotFoundError, ProjectRoleNotFoundError
 from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
@@ -94,13 +93,8 @@ async def insert_invitation(
             select(User.display_name).where(User.id == user_id).scalar_subquery().label("invited_by_name"),
         )
     )
-    try:
+    with constraint_errors(MISSING_REFERENCE):
         row = (await session.execute(statement)).mappings().one_or_none()
-    except IntegrityError as error:
-        missing = MISSING_REFERENCE.get(violated_foreign_key(error) or "")
-        if missing is None:
-            raise
-        raise missing from error
     return None if row is None else from_row(InvitationResponse, row)
 
 

@@ -3,12 +3,10 @@
 from collections.abc import Sequence
 
 from sqlalchemy import delete, insert, select, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.config import PLATFORM_RESPONSE_STORE
-from app.database.integrity import blocked_by
+from app.database.integrity import constraint_errors
 from app.features.projects.errors import ProjectHasSubmissionsError, ProjectSlugConflictError
 from app.features.projects.schemas import CreateProjectRequest, UpdateProjectRequest
 from app.models.orm import (
@@ -17,11 +15,19 @@ from app.models.orm import (
     ProjectMembership,
     ProjectRole,
     ResponseStore,
-    SubmissionSession,
     project_role_permissions,
 )
 from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, ProjectRoleId, UserId
+
+PROJECT_CONSTRAINTS = {
+    "uq_projects_slug": ProjectSlugConflictError,
+    "submission_sessions_project_id_fkey": ProjectHasSubmissionsError,
+    "fk_submission_sessions_survey_same_project": ProjectHasSubmissionsError,
+    "fk_submission_sessions_version_same_survey": ProjectHasSubmissionsError,
+    "fk_submission_sessions_key_version_same_survey": ProjectHasSubmissionsError,
+    "fk_submission_sessions_store_same_project": ProjectHasSubmissionsError,
+}
 
 
 async def list_projects(session: AsyncSession, user_id: UserId) -> Sequence[Project]:
@@ -44,24 +50,13 @@ async def get_project(session: AsyncSession, user_id: UserId, project_id: Projec
 
 
 async def create_project(session: AsyncSession, user_id: UserId, data: CreateProjectRequest) -> Project:
-    project = await session.scalar(
-        pg_insert(Project)
-        .values(name=data.name, slug=data.slug, created_by_user_id=user_id)
-        .on_conflict_do_nothing(index_elements=[Project.slug])
-        .returning(Project)
-    )
-    if project is None:
-        raise ProjectSlugConflictError
-    return project
+    with constraint_errors(PROJECT_CONSTRAINTS):
+        return (await session.scalars(insert(Project).values(name=data.name, slug=data.slug, created_by_user_id=user_id).returning(Project))).one()
 
 
 async def update_project(session: AsyncSession, project_id: ProjectId, data: UpdateProjectRequest) -> Project | None:
-    """The slug is the only unique value an update can change, so an integrity
-    violation here is a slug conflict."""
-    try:
+    with constraint_errors(PROJECT_CONSTRAINTS):
         return await session.scalar(update(Project).where(Project.id == project_id).values(data.model_dump(exclude_unset=True)).returning(Project))
-    except IntegrityError as error:
-        raise ProjectSlugConflictError from error
 
 
 async def delete_project(session: AsyncSession, project_id: ProjectId) -> bool:
@@ -69,12 +64,8 @@ async def delete_project(session: AsyncSession, project_id: ProjectId) -> bool:
     (RESTRICT, on the project and on each of its surveys), and so does one
     being created concurrently: its insert holds a key-share lock on the
     project, so the delete waits and then sees it."""
-    try:
+    with constraint_errors(PROJECT_CONSTRAINTS):
         deleted = await session.scalar(delete(Project).where(Project.id == project_id).returning(Project.id))
-    except IntegrityError as error:
-        if blocked_by(error, SubmissionSession.__tablename__):
-            raise ProjectHasSubmissionsError from error
-        raise
     return deleted is not None
 
 

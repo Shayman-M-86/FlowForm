@@ -17,6 +17,7 @@ from app.features.account.schemas import (
     ProvisionUserRequest,
     UpdateProfileRequest,
 )
+from app.helpers import require
 from app.integrations.auth0.management import Auth0Management
 from app.models.schema.responses import from_row
 from app.models.schema.types import UserId
@@ -48,10 +49,7 @@ class AccountService(FeatureService):
         self.auth0 = auth0
 
     async def get_account(self, session: AsyncSession, user_id: UserId) -> Row:
-        account = await repository.get_account(session, user_id)
-        if account is None:
-            raise AccountNotFoundError
-        return account
+        return require(await repository.get_account(session, user_id), AccountNotFoundError)
 
     async def get_profile(self, session: AsyncSession, user_id: UserId) -> ProfileResponse:
         return from_row(ProfileResponse, await self.get_account(session, user_id))

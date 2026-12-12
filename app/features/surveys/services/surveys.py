@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.surveys.errors import SurveyNotFoundError, SurveyVisibilitySlugError
 from app.features.surveys.repositories import surveys as repository
 from app.features.surveys.schemas import CreateSurveyRequest, SurveyPermissionsResponse, SurveyResponse, UpdateSurveyRequest
+from app.helpers import require
 from app.models.orm import Survey
 from app.models.schema.types import ProjectId, SurveyId, UserId
 
@@ -47,9 +48,7 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
 
 
 async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyResponse:
-    row = await repository.get_survey(session, project_id, survey_id)
-    if row is None:
-        raise SurveyNotFoundError
+    row = require(await repository.get_survey(session, project_id, survey_id), SurveyNotFoundError)
     return read_survey(row)
 
 
@@ -62,9 +61,7 @@ async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id:
     """The update is written first and the survey it returns is checked, so a
     refused change rolls back with its transaction."""
     async with session.begin():
-        row = await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True))
-        if row is None:
-            raise SurveyNotFoundError
+        row = require(await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True)), SurveyNotFoundError)
         check_visibility_slug(row.Survey, data)
     return read_survey(row)
 

@@ -25,6 +25,7 @@ from app.features.projects.errors import (
 )
 from app.features.projects.repositories import invitations as repository
 from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
+from app.helpers import require
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
 
@@ -57,9 +58,10 @@ class InvitationService(FeatureService):
         token = token_urlsafe(32)
         async with session.begin():
             facts = check_send_facts(await repository.get_send_facts(session, project_id, data), data)
-            invitation = await repository.insert_invitation(session, user_id, project_id, data, sha256(token.encode()).hexdigest())
-            if invitation is None:
-                raise InvitationAlreadyPendingError
+            invitation = require(
+                await repository.insert_invitation(session, user_id, project_id, data, sha256(token.encode()).hexdigest()),
+                InvitationAlreadyPendingError,
+            )
             await self.email_invitation(invitation, facts.project_name, token)
             return invitation
 
@@ -77,8 +79,6 @@ class InvitationService(FeatureService):
 
     async def revoke_invitation(self, session: AsyncSession, project_id: ProjectId, invitation_id: InvitationId) -> None:
         async with session.begin():
-            revoked = await repository.revoke_pending(session, project_id, invitation_id)
-            if revoked is None:
-                raise InvitationNotFoundError
+            revoked = require(await repository.revoke_pending(session, project_id, invitation_id), InvitationNotFoundError)
             if not revoked:
                 raise InvitationNotRevocableError

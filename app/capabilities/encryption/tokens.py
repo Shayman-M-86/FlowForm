@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from app.capabilities.encryption.claims import decode_definitions
 from app.capabilities.encryption.errors import InvalidSubmissionCredential, SubmissionUnavailable
 from app.capabilities.jwt import JWTProfile, Key
-from app.helpers import decode_base64url, encode_base64url
+from app.helpers import decode_base64url, encode_base64url, require
 from app.models.schema.shared_models import SubmissionModel
 from app.models.schema.survey_document.definitions import AnswerDefinition
 from app.models.schema.types import ProtocolVersion, ResponseLocator
@@ -50,9 +50,7 @@ class SubmissionIssuer:
         self.profile = SubmissionJWT(self.private_key, issuer, audience)
 
     def require_enabled(self) -> Ed25519PrivateKey:
-        if self.private_key is None:
-            raise SubmissionUnavailable
-        return self.private_key
+        return require(self.private_key, SubmissionUnavailable)
 
     def issue(self, public_key: bytes, locator: bytes, namespace: str, protocol: ProtocolVersion, definitions: str, issued_at: int) -> str:
         """A signed credential carrying ``definitions``, a version's compiled

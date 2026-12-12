@@ -5,15 +5,20 @@ from collections.abc import Collection, Sequence
 
 from sqlalchemy import BigInteger, delete, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.database.integrity import constraint_errors
 from app.features.projects.errors import PermissionCatalogueIncompleteError, ProjectRoleNameConflictError, SurveyRoleNameConflictError
 from app.features.projects.schemas import CreateRoleRequest, CreateSurveyRoleRequest, UpdateRoleRequest, UpdateSurveyRoleRequest
 from app.models.orm import Permission, ProjectRole, SurveyRole, project_role_permissions, survey_role_permissions
 from app.models.schema.enums import PermissionName, SurveyPermission
 from app.models.schema.types import ProjectId, ProjectRoleId, SurveyRoleId
+
+ROLE_CONSTRAINTS = {
+    "uq_project_roles_project_name": ProjectRoleNameConflictError,
+    "uq_survey_roles_project_id_name": SurveyRoleNameConflictError,
+}
 
 # ── Project roles ──────────────────────────────────────────────────────────────
 
@@ -57,29 +62,21 @@ async def lock_project_role(session: AsyncSession, project_id: ProjectId, role_i
 
 
 async def create_project_role(session: AsyncSession, project_id: ProjectId, data: CreateRoleRequest) -> ProjectRole:
-    role = (
-        await session.scalars(
-            insert(ProjectRole)
-            .values(project_id=project_id, name=data.name, description=data.description)
-            .on_conflict_do_nothing(index_elements=[ProjectRole.project_id, ProjectRole.name])
-            .returning(ProjectRole)
-        )
-    ).one_or_none()
-    if role is None:
-        raise ProjectRoleNameConflictError
-    return role
+    with constraint_errors(ROLE_CONSTRAINTS):
+        return (
+            await session.scalars(
+                insert(ProjectRole).values(project_id=project_id, name=data.name, description=data.description).returning(ProjectRole)
+            )
+        ).one()
 
 
 async def update_project_role(session: AsyncSession, project_id: ProjectId, role_id: ProjectRoleId, data: UpdateRoleRequest) -> None:
-    """Change the role's own columns. The name is the only unique value they
-    hold, so an integrity violation here is a name conflict."""
+    """Change the role's own columns."""
     columns = data.model_dump(exclude_unset=True, exclude={"permissions"})
     if not columns:
         return
-    try:
+    with constraint_errors(ROLE_CONSTRAINTS):
         await session.execute(update(ProjectRole).where(ProjectRole.project_id == project_id, ProjectRole.id == role_id).values(columns))
-    except IntegrityError as error:
-        raise ProjectRoleNameConflictError from error
 
 
 async def assign_project_permissions(session: AsyncSession, role_id: ProjectRoleId, names: Collection[PermissionName]) -> None:
@@ -137,29 +134,21 @@ async def lock_survey_role(session: AsyncSession, project_id: ProjectId, role_id
 
 
 async def create_survey_role(session: AsyncSession, project_id: ProjectId, data: CreateSurveyRoleRequest) -> SurveyRole:
-    role = (
-        await session.scalars(
-            insert(SurveyRole)
-            .values(project_id=project_id, name=data.name, description=data.description)
-            .on_conflict_do_nothing(index_elements=[SurveyRole.project_id, SurveyRole.name])
-            .returning(SurveyRole)
-        )
-    ).one_or_none()
-    if role is None:
-        raise SurveyRoleNameConflictError
-    return role
+    with constraint_errors(ROLE_CONSTRAINTS):
+        return (
+            await session.scalars(
+                insert(SurveyRole).values(project_id=project_id, name=data.name, description=data.description).returning(SurveyRole)
+            )
+        ).one()
 
 
 async def update_survey_role(session: AsyncSession, project_id: ProjectId, role_id: SurveyRoleId, data: UpdateSurveyRoleRequest) -> None:
-    """Change the role's own columns. The name is the only unique value they
-    hold, so an integrity violation here is a name conflict."""
+    """Change the role's own columns."""
     columns = data.model_dump(exclude_unset=True, exclude={"permissions"})
     if not columns:
         return
-    try:
+    with constraint_errors(ROLE_CONSTRAINTS):
         await session.execute(update(SurveyRole).where(SurveyRole.project_id == project_id, SurveyRole.id == role_id).values(columns))
-    except IntegrityError as error:
-        raise SurveyRoleNameConflictError from error
 
 
 async def assign_survey_permissions(session: AsyncSession, role_id: SurveyRoleId, names: Collection[SurveyPermission]) -> None:

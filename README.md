@@ -325,6 +325,12 @@ The guard first tries the permission token. If it is missing, invalid, or bound 
 
 After a successful lookup, a dedicated HS256 secret signs a permission token valid for five minutes. The token is bound to the authenticated user, project, optional survey, issuer, audience, and token purpose. Role changes can take up to five minutes to affect cached decisions. `tokens.py` only signs and verifies. The guard decides whether a verified grant applies to the request. Changing the permission secret invalidates existing permission tokens.
 
+The database's `ck_survey_links_assignment` constraint permits only general
+unassigned links and private/authenticated assigned links. The fresh bootstrap
+DDL is generated from ORM metadata; no database upgrade is performed on startup.
+
+The pre-change complexity snapshot and commit are in [`COMPLEXITY_BASELINE.md`](COMPLEXITY_BASELINE.md).
+
 ## Shared key cache
 
 Every API worker in the same IPC namespace shares a Rust cache of survey encryption and linkage public keys, provided by [`flowform-cache`](packages/flowform-cache/README.md). Each entry is identified by the numeric survey ID and key version and holds both 1,216-byte profile-1 public keys. Rust owns shared memory, slot selection, TTL, eviction, integrity checks and process synchronization; Python only wires the dependency and retrieves database values on misses.

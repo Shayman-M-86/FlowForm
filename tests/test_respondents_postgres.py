@@ -24,16 +24,20 @@ from sqlalchemy.pool import NullPool
 from app.capabilities.encryption.material import generate_material
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.survey_access.tokens import IdentityPlan, SurveyAccess
+from app.capabilities.survey_access.tokens import BindSubject, CreateSubject, IdentityPlan, ReuseSubject, SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.capabilities.survey_invitations.welcome import SurveyIntro
+from app.database.integrity import violated_constraint
+from app.features.projects.errors import ProjectHasSubmissionsError
+from app.features.projects.repositories import projects
 from app.features.respondent.errors import LinkAlreadyUsedError, SubjectChangedError, SurveyUnavailableError
 from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.repositories import sessions
 from app.features.respondent.schemas import StartSessionRequest, identity_of
 from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
-from app.features.surveys.repositories import publishing
+from app.features.surveys.errors import SurveyHasSubmissionsError
+from app.features.surveys.repositories import publishing, surveys
 from app.features.surveys.services.links import link_url
 from app.models.orm import (
     CoreBase,
@@ -273,7 +277,7 @@ def test_resolution_is_one_read_and_start_is_one_write(workflow, kind, miss):
         assert len(statements) == 1 + miss
         assert "INSERT INTO submission_sessions" in statements[-1]
         assert workflow.keys.kms.opens == []
-        assert response.subject_code == grant.identity.subject_code and (cookie is not None) == grant.identity.rotate_recognition
+        assert response.subject_code == grant.identity.subject_code and (cookie is not None) == (grant.identity.recognition is not None)
         async with workflow.db() as session:
             subject = await session.get(ProjectSubject, grant.subject_id)
             assert subject is not None
@@ -347,22 +351,23 @@ def test_concurrent_atomic_starts_preserve_ownership_and_single_use(workflow, ca
             link = await invitation(session, a.id)
         resolved = await resolve(workflow)
         base = workflow.access.verify(resolved.access.token)
-        first = msgspec.structs.replace(base, subject_id=a.id, identity=IdentityPlan(subject_code=a.subject_code, subject_user_id=None))
+        reuse = ReuseSubject(user_id=None, expected_owner=None)
+        first = msgspec.structs.replace(base, identity=IdentityPlan(subject_id=a.id, subject_code=a.subject_code, operation=reuse))
         if case == "single_use":
             first = msgspec.structs.replace(first, link_id=link.id, single_use=True, assigned_subject_id=a.id)
             second = first
         elif case == "different_accounts":
-            first = msgspec.structs.replace(first, user_id=ANN, identity=msgspec.structs.replace(first.identity, bind=True))
-            second = msgspec.structs.replace(first, user_id=BEN)
+            first = msgspec.structs.replace(first, identity=msgspec.structs.replace(first.identity, operation=BindSubject(user_id=ANN)))
+            second = msgspec.structs.replace(first, identity=msgspec.structs.replace(first.identity, operation=BindSubject(user_id=BEN)))
         elif case == "opposite_merges":
-            first = msgspec.structs.replace(first, identity=msgspec.structs.replace(first.identity, merge=(b.id,)))
+            first = msgspec.structs.replace(first, identity=msgspec.structs.replace(first.identity, anonymous_source=b.id))
             second = msgspec.structs.replace(
-                first, subject_id=b.id, identity=IdentityPlan(subject_code=b.subject_code, subject_user_id=None, merge=(a.id,))
+                first, identity=IdentityPlan(subject_id=b.id, subject_code=b.subject_code, operation=reuse, anonymous_source=a.id)
             )
         else:
-            first = msgspec.structs.replace(base, user_id=ANN, identity=msgspec.structs.replace(base.identity, subject_user_id=ANN))
+            first = msgspec.structs.replace(base, identity=msgspec.structs.replace(base.identity, operation=CreateSubject(user_id=ANN)))
             second = msgspec.structs.replace(
-                first, subject_id=SubjectId(uuid4()), identity=msgspec.structs.replace(first.identity, subject_code="other")
+                first, identity=msgspec.structs.replace(first.identity, subject_id=SubjectId(uuid4()), subject_code="other")
             )
         waited, outcome = await race(
             workflow.db,
@@ -432,7 +437,7 @@ def test_account_and_browser_histories_merge_with_all_their_aliases(workflow):
             link = await invitation(session, target.id)
         resolved = await resolve(workflow, ANN, "browser", link)
         plan = workflow.access.verify(resolved.access.token).identity
-        assert set(plan.merge) == {previous.id, anonymous.id}
+        assert plan.operation == BindSubject(user_id=ANN, transfer_from=previous.id) and plan.anonymous_source == anonymous.id
         _, cookie = await start(workflow, resolved, ANN)
         assert cookie is not None
         async with workflow.db() as session:
@@ -529,5 +534,81 @@ def test_resolution_query_follows_assigned_and_browser_aliases(database):
             assert entry.target is not None and recognition is not None and recognition.canonical is not None and account is not None
             assert entry.target.id == recognition.canonical.id == account.id == target.id
             assert recognition.subject.id == alias.id and entry.target.user_id == ANN
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "kind,assigned,allowed",
+    [
+        ("general", False, True),
+        ("general", True, False),
+        ("private", False, False),
+        ("private", True, True),
+        ("authenticated", False, False),
+        ("authenticated", True, True),
+        ("unknown", False, False),
+        ("unknown", True, False),
+    ],
+)
+def test_database_enforces_link_assignment_for_direct_sql_writers(database, kind, assigned, allowed):
+    async def scenario():
+        async with database() as session, session.begin():
+            person = await create_subject(session)
+        statement = insert(SurveyLink).values(
+            project_id=PROJECT,
+            survey_id=SURVEY,
+            name="Direct writer",
+            token=uuid4().hex,
+            assignment_source="manual",
+            link_type=kind,
+            assigned_subject_id=person.id if assigned else None,
+        )
+        if allowed:
+            async with database() as session, session.begin():
+                await session.execute(statement)
+        else:
+            with pytest.raises(IntegrityError) as failure:
+                async with database() as session, session.begin():
+                    await session.execute(statement)
+            assert violated_constraint(failure.value) == "ck_survey_links_assignment"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("change", ["require_assignment", "clear_assignment"])
+def test_database_rejects_invalid_link_updates_without_changing_the_row(database, change):
+    async def scenario():
+        async with database() as session, session.begin():
+            person = await create_subject(session)
+            link = await invitation(session, person.id if change == "clear_assignment" else None)
+        values = {"assigned_subject_id": None} if change == "clear_assignment" else {"link_type": "authenticated"}
+        with pytest.raises(IntegrityError) as failure:
+            async with database() as session, session.begin():
+                await session.execute(update(SurveyLink).where(SurveyLink.id == link.id).values(**values))
+        assert violated_constraint(failure.value) == "ck_survey_links_assignment"
+        async with database() as session:
+            stored = await session.get(SurveyLink, link.id)
+            assert stored is not None
+            assert stored.link_type == link.link_type and stored.assigned_subject_id == link.assigned_subject_id
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("resource", ["survey", "project"])
+def test_a_submission_protects_its_survey_and_project_from_deletion(workflow, resource):
+    async def scenario():
+        await start(workflow, await resolve(workflow))
+        expected = SurveyHasSubmissionsError if resource == "survey" else ProjectHasSubmissionsError
+        with pytest.raises(expected) as raised:
+            async with workflow.db() as session, session.begin():
+                if resource == "survey":
+                    await surveys.delete_survey(session, PROJECT, SURVEY)
+                else:
+                    await projects.delete_project(session, PROJECT)
+        assert isinstance(raised.value.__cause__, IntegrityError)
+        async with workflow.db() as session:
+            assert await session.scalar(select(func.count()).select_from(SubmissionSession)) == 1
+            assert await session.get(Survey, SURVEY) is not None
 
     asyncio.run(scenario())

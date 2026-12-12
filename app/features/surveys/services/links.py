@@ -26,7 +26,6 @@ from app.capabilities.email.service import EmailService
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.capabilities.survey_invitations.welcome import SurveyIntro, welcome_page
 from app.features.surveys.errors import (
-    LinkAssignmentError,
     LinkNoRecipientError,
     LinkNotFoundError,
     LinkSubjectUnreachableError,
@@ -35,6 +34,7 @@ from app.features.surveys.errors import (
 )
 from app.features.surveys.repositories import links as repository
 from app.features.surveys.schemas import CreateLinkRequest, LinkResponse, LinkUrlResponse, UpdateLinkRequest
+from app.helpers import require
 from app.models.orm import SurveyLink
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
@@ -76,8 +76,6 @@ def check_link(row: Row, assigning: bool) -> None:
     checks what the write returned, so a refused change rolls back with its
     transaction. Reachability is checked only when the subject is being assigned."""
     link = row.SurveyLink
-    if (link.link_type == "general") != (link.assigned_subject_id is None):
-        raise LinkAssignmentError
     if row.survey_visibility == "private" and link.link_type == "general":
         raise PrivateSurveyGeneralLinkError
     if assigning and link.assigned_subject_id is not None and row.assigned_subject_email is None and row.assigned_subject_user_id is None:
@@ -96,18 +94,14 @@ class SurveyLinkService(FeatureService):
         return link_url(link, self.respond_url, intro, self.invitations)
 
     async def intro(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
-        row = await repository.get_intro(session, project_id, survey_id)
-        if row is None:
-            raise SurveyNotFoundError
+        row = require(await repository.get_intro(session, project_id, survey_id), SurveyNotFoundError)
         return SurveyIntro(title=row.title, description=row.description)
 
     async def list_links(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[LinkResponse]:
         return [read_link(row.SurveyLink, row.assigned_subject_email) for row in await repository.list_links(session, project_id, survey_id)]
 
     async def get_url(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
-        link = await repository.get_link(session, project_id, survey_id, link_id)
-        if link is None:
-            raise LinkNotFoundError
+        link = require(await repository.get_link(session, project_id, survey_id, link_id), LinkNotFoundError)
         return LinkUrlResponse(url=self.url(link, await self.intro(session, project_id, survey_id)))
 
     async def create_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
@@ -120,9 +114,10 @@ class SurveyLinkService(FeatureService):
         self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, data: UpdateLinkRequest
     ) -> LinkResponse:
         async with session.begin():
-            row = await repository.update_link(session, project_id, survey_id, link_id, data.model_dump(exclude_unset=True))
-            if row is None:
-                raise LinkNotFoundError
+            row = require(
+                await repository.update_link(session, project_id, survey_id, link_id, data.model_dump(exclude_unset=True)), LinkNotFoundError
+            )
+
             check_link(row, assigning="assigned_subject_id" in data.model_fields_set)
         return read_link(row.SurveyLink, row.assigned_subject_email)
 
@@ -136,15 +131,12 @@ class SurveyLinkService(FeatureService):
         first and commits only once the email is sent, so a refused or failed
         send leaves it unset."""
         async with session.begin():
-            row = await repository.mark_emailed(session, project_id, survey_id, link_id)
-            if row is None:
-                raise LinkNotFoundError
-            if row.assigned_subject_email is None:
-                raise LinkNoRecipientError
+            row = require(await repository.mark_emailed(session, project_id, survey_id, link_id), LinkNotFoundError)
+            recipient = require(row.assigned_subject_email, LinkNoRecipientError)
             intro = await self.intro(session, project_id, survey_id)
             link = row.SurveyLink
             await self.email.send(
-                to=row.assigned_subject_email,
+                to=recipient,
                 subject=f"You're invited to complete {intro.title}",
                 template="survey_invite",
                 recipient_name=None,
@@ -152,4 +144,4 @@ class SurveyLinkService(FeatureService):
                 survey_url=self.url(link, intro),
                 expires_at=link.expires_at,
             )
-        return read_link(link, row.assigned_subject_email)
+        return read_link(link, recipient)

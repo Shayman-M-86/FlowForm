@@ -123,7 +123,7 @@ CREATE TABLE project_invitations (
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT fk_project_invitations_role_same_project FOREIGN KEY(project_id, role_id) REFERENCES project_roles (project_id, id) ON DELETE SET NULL (role_id), 
-	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
+	CONSTRAINT project_invitations_project_id_fkey FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
 	FOREIGN KEY(invited_by_user_id) REFERENCES users (id) ON DELETE SET NULL, 
 	FOREIGN KEY(accepted_by_user_id) REFERENCES users (id) ON DELETE SET NULL
 );
@@ -179,10 +179,10 @@ CREATE TABLE surveys (
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
+	CONSTRAINT uq_surveys_public_slug UNIQUE (public_slug), 
 	CONSTRAINT uq_surveys_project_id_id UNIQUE (project_id, id), 
 	CONSTRAINT fk_surveys_default_store_same_project FOREIGN KEY(project_id, default_response_store_id) REFERENCES response_stores (project_id, id) ON DELETE SET NULL (default_response_store_id), 
 	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
-	UNIQUE (public_slug), 
 	FOREIGN KEY(created_by_user_id) REFERENCES users (id) ON DELETE SET NULL
 );
 
@@ -256,11 +256,12 @@ CREATE TABLE survey_links (
 	emailed_at TIMESTAMP WITH TIME ZONE, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
+	CONSTRAINT survey_links_token_key UNIQUE (token), 
 	CONSTRAINT uq_survey_links_survey_id_id UNIQUE (survey_id, id), 
+	CONSTRAINT ck_survey_links_assignment CHECK ((link_type = 'general' AND assigned_subject_id IS NULL) OR (link_type IN ('private', 'authenticated') AND assigned_subject_id IS NOT NULL)), 
 	CONSTRAINT fk_survey_links_survey_same_project FOREIGN KEY(project_id, survey_id) REFERENCES surveys (project_id, id) ON DELETE CASCADE, 
 	CONSTRAINT fk_survey_links_assigned_subject_same_project FOREIGN KEY(project_id, assigned_subject_id) REFERENCES project_subjects (project_id, id) ON DELETE RESTRICT, 
-	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE, 
-	UNIQUE (token)
+	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE CASCADE
 );
 
 CREATE TABLE survey_membership_roles (
@@ -315,7 +316,7 @@ CREATE TABLE submission_sessions (
 	CONSTRAINT ck_submission_sessions_session_public_key_len CHECK (octet_length(session_public_key) > 0), 
 	CONSTRAINT ck_submission_sessions_protected_private_key_len CHECK (octet_length(protected_private_key) > 0), 
 	CONSTRAINT ck_submission_sessions_protected_response_locator_len CHECK (octet_length(protected_response_locator) > 0), 
-	FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE RESTRICT, 
+	CONSTRAINT submission_sessions_project_id_fkey FOREIGN KEY(project_id) REFERENCES projects (id) ON DELETE RESTRICT, 
 	UNIQUE (completion_token_hash)
 );
 

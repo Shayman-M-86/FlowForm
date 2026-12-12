@@ -6,6 +6,7 @@ from app.features.projects.errors import ProjectNotFoundError
 from app.features.projects.repositories import projects as repository
 from app.features.projects.repositories import roles
 from app.features.projects.schemas import CreateProjectRequest, ProjectPermissionsResponse, ProjectResponse, UpdateProjectRequest
+from app.helpers import require
 from app.models.schema.permissions import PERMISSIONS
 from app.models.schema.responses import from_row
 from app.models.schema.types import ProjectId, UserId
@@ -27,9 +28,7 @@ async def list_projects(session: AsyncSession, user_id: UserId) -> list[ProjectR
 
 
 async def get_project(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> ProjectResponse:
-    project = await repository.get_project(session, user_id, project_id)
-    if project is None:
-        raise ProjectNotFoundError
+    project = require(await repository.get_project(session, user_id, project_id), ProjectNotFoundError)
     return from_row(ProjectResponse, project)
 
 
@@ -39,9 +38,7 @@ async def get_my_permissions(session: AsyncSession, user_id: UserId, project_id:
 
 async def update_project(session: AsyncSession, project_id: ProjectId, data: UpdateProjectRequest) -> ProjectResponse:
     async with session.begin():
-        project = await repository.update_project(session, project_id, data)
-        if project is None:
-            raise ProjectNotFoundError
+        project = require(await repository.update_project(session, project_id, data), ProjectNotFoundError)
     return from_row(ProjectResponse, project)
 
 

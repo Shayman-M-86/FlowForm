@@ -1,22 +1,25 @@
-"""Which foreign key an asyncpg integrity error violated, so repositories can
-name what was missing, or what refused a delete, without parsing messages."""
+"""Inspect asyncpg constraint failures without parsing driver messages."""
 
-from asyncpg.exceptions import ForeignKeyViolationError
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+
+from asyncpg.exceptions import IntegrityConstraintViolationError
 from sqlalchemy.exc import IntegrityError
 
 
-def foreign_key_violation(error: IntegrityError) -> ForeignKeyViolationError | None:
+def violated_constraint(error: IntegrityError) -> str | None:
+    """The named integrity constraint, or None for an unrecognized driver error."""
     cause = error.orig.__cause__ if error.orig is not None else None
-    return cause if isinstance(cause, ForeignKeyViolationError) else None
+    return cause.as_dict().get("constraint_name") if isinstance(cause, IntegrityConstraintViolationError) else None
 
 
-def violated_foreign_key(error: IntegrityError) -> str | None:
-    """The violated foreign key's constraint name; None when the error is another violation."""
-    violation = foreign_key_violation(error)
-    return violation.as_dict().get("constraint_name") if violation is not None else None
-
-
-def blocked_by(error: IntegrityError, table: str) -> bool:
-    """Whether a row of ``table`` referencing the deleted row refused the delete."""
-    violation = foreign_key_violation(error)
-    return violation is not None and violation.as_dict().get("table_name") == table
+@contextmanager
+def constraint_errors(errors: Mapping[str, type[Exception] | Exception]) -> Generator[None]:
+    """Raise the error mapped to the violated constraint; leave other failures unchanged."""
+    try:
+        yield
+    except IntegrityError as error:
+        failure = errors.get(violated_constraint(error) or "")
+        if failure is None:
+            raise
+        raise failure from error

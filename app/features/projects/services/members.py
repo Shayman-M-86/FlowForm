@@ -24,18 +24,13 @@ from app.features.projects.errors import (
 from app.features.projects.repositories import members as repository
 from app.features.projects.repositories import roles
 from app.features.projects.schemas import MemberResponse, SetSurveyRoleRequest, SurveyMemberResponse, UpdateMemberRequest
+from app.helpers import require
 from app.models.schema.types import MembershipId, ProjectId, SurveyId, UserId
-
-
-def found(member: MemberResponse | None) -> MemberResponse:
-    if member is None:
-        raise MemberNotFoundError
-    return member
 
 
 async def get_other_member(session: AsyncSession, user_id: UserId, project_id: ProjectId, membership_id: MembershipId) -> MemberResponse:
     """A membership that is not the acting user's own."""
-    member = found(await repository.get_member(session, project_id, membership_id))
+    member = require(await repository.get_member(session, project_id, membership_id), MemberNotFoundError)
     if member.user_id == user_id:
         raise MemberSelfActionError
     return member
@@ -48,10 +43,7 @@ async def check_changes(session: AsyncSession, project_id: ProjectId, member: Me
         raise OwnerProtectedError
     if data.role_id is None:
         return
-    is_system_role = await roles.is_system_role(session, project_id, data.role_id)
-    if is_system_role is None:
-        raise ProjectRoleNotFoundError
-    if is_system_role:
+    if require(await roles.is_system_role(session, project_id, data.role_id), ProjectRoleNotFoundError):
         raise OwnerProtectedError
 
 
@@ -72,7 +64,7 @@ async def update_member(
         member = await get_other_member(session, user_id, project_id, membership_id)
         await check_changes(session, project_id, member, data)
         await repository.update_member(session, project_id, membership_id, data)
-        return found(await repository.get_member(session, project_id, membership_id))
+        return require(await repository.get_member(session, project_id, membership_id), MemberNotFoundError)
 
 
 async def remove_member(session: AsyncSession, user_id: UserId, project_id: ProjectId, membership_id: MembershipId) -> None:

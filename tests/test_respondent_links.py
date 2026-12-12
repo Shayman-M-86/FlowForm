@@ -13,7 +13,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.capabilities.encryption.errors import SubmissionUnavailable, UnsupportedDefinitionError
-from app.capabilities.survey_access.tokens import SurveyAccess
+from app.capabilities.survey_access.tokens import BindSubject, CreateSubject, ReuseSubject, RotateRecognition, SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.capabilities.survey_invitations.welcome import SurveyIntro
 from app.features.respondent import errors
@@ -28,8 +28,9 @@ from app.features.respondent.services import resolution as service
 from app.features.respondent.services.identity import COOKIE_NAME
 from app.features.surveys.services.links import link_url
 from app.helpers import decode_base64url
+from app.models.orm import SurveyLink
 from app.models.schema.responses import from_row, stored_document
-from app.models.schema.types import SubjectId, UserId
+from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId, UserId
 
 USER = UserId(UUID(int=11))
 OTHER = UserId(UUID(int=12))
@@ -44,10 +45,9 @@ SECRET = SecretStr("s" * 32)
 
 @pytest.fixture
 def data():
-    link = SimpleNamespace(
-        id=UUID(int=1),
-        project_id=1,
-        survey_id=2,
+    link = SurveyLink(
+        project_id=ProjectId(1),
+        survey_id=SurveyId(2),
         token=TOKEN,
         name="Invitation",
         is_active=True,
@@ -57,8 +57,8 @@ def data():
         expires_at=None,
         used_at=None,
         emailed_at=None,
-        created_at=NOW,
     )
+    link.id, link.created_at = SurveyLinkId(UUID(int=1)), NOW
     survey = SimpleNamespace(
         id=2,
         project_id=1,
@@ -219,8 +219,9 @@ def test_allowed_links_return_the_published_document_and_access(stored, data, tr
     claims = stored["service"].access.verify(result.access.token)
     assert claims.single_use == (link_type != "general")
     assert (claims.subject_id == SUBJECT) == (link_type != "general")
-    assert claims.identity.create == (link_type == "general")
-    assert claims.identity.rotate_recognition and transaction.outcome == "committed"
+    expected = CreateSubject if link_type == "general" else BindSubject if link_type == "authenticated" else ReuseSubject
+    assert type(claims.identity.operation) is expected
+    assert claims.identity.recognition is not None and transaction.outcome == "committed"
     assert data.SurveyLink.used_at is None
 
 
@@ -313,8 +314,8 @@ def planned(stored, transaction, user_id=USER, recognition_token=None):
 
 def test_resolution_plans_account_binding_and_browser_recognition_without_writing(assigned, transaction):
     plan = planned(assigned, transaction)
-    assert plan.bind and not plan.create
-    assert plan.rotate_recognition
+    assert plan.operation == BindSubject(user_id=USER)
+    assert plan.recognition == RotateRecognition()
     assert assigned["subject"].user_id is None
     assert assigned["row"].SurveyLink.used_at is None
 
@@ -338,13 +339,38 @@ def test_an_existing_account_subject_releases_its_account_and_merges_before_bind
     previous_id = SubjectId(UUID(int=30))
     assigned["previous"] = SimpleNamespace(id=previous_id)
     plan = planned(assigned, transaction)
-    assert plan.bind and plan.merge == (previous_id,) and plan.account_subject_id == previous_id
+    assert plan.operation == BindSubject(user_id=USER, transfer_from=previous_id) and plan.merge_sources == (previous_id,)
 
 
 def test_already_bound_accounts_do_not_need_the_old_contact_email(assigned, transaction):
     assigned["subject"].user_id, assigned["subject"].contact_email = USER, None
     plan = planned(assigned, transaction)
-    assert not plan.bind and plan.rotate_recognition
+    assert plan.operation == ReuseSubject(user_id=USER, expected_owner=USER) and plan.recognition is not None
+
+
+@pytest.mark.parametrize("assigned_owner", [None, USER, OTHER])
+@pytest.mark.parametrize("target_owner", [None, USER, OTHER])
+@pytest.mark.parametrize("email", [None, "wrong@x.io", "ANN@x.io"])
+def test_authenticated_assignment_ownership_and_email_rules(assigned, transaction, assigned_owner, target_owner, email):
+    assigned["assigned"] = SimpleNamespace(user_id=assigned_owner, contact_email=email)
+    assigned["subject"].user_id = target_owner
+    if OTHER in (assigned_owner, target_owner):
+        with pytest.raises(errors.LinkAccountMismatchError):
+            planned(assigned, transaction)
+    elif assigned_owner is None and target_owner is None and email != "ANN@x.io":
+        with pytest.raises(errors.LinkEmailRequiredError if email is None else errors.LinkEmailMismatchError):
+            planned(assigned, transaction)
+    else:
+        plan = planned(assigned, transaction)
+        assert type(plan.operation) is (BindSubject if target_owner is None else ReuseSubject)
+    assert assigned["writes"] == []
+
+
+def test_a_private_assignment_does_not_bind_or_transfer_the_callers_account(assigned, transaction):
+    assigned["data"].SurveyLink.link_type = "private"
+    assigned["previous"] = SimpleNamespace(id=SubjectId(UUID(int=30)))
+    plan = planned(assigned, transaction)
+    assert plan.operation == ReuseSubject(user_id=USER, expected_owner=None) and not plan.merge_sources
 
 
 @pytest.mark.parametrize("kind", ["matching", "alias", "anonymous", "another_account", "invalid"])
@@ -364,30 +390,32 @@ def test_recognition_keeps_or_rotates_with_safe_subject_merging(assigned, transa
     )
     plan = planned(assigned, transaction, USER, "old-token")
     if kind == "matching":
-        assert not plan.rotate_recognition and plan.revoke_token_hash is None
+        assert plan.recognition is None
     else:
-        assert plan.rotate_recognition
-        assert plan.revoke_token_hash == (None if kind == "invalid" else "old-hash")
-    assert plan.merge == ((source_id,) if kind == "anonymous" else ())
+        assert plan.recognition == RotateRecognition(revoke_token_hash=None if kind == "invalid" else "old-hash")
+    assert plan.merge_sources == ((source_id,) if kind == "anonymous" else ())
 
 
 def test_canonical_alias_binding_preserves_the_original_email_check(assigned, transaction):
     alias = SimpleNamespace(user_id=None, contact_email="ann@x.io", canonical_subject_id=SUBJECT)
     assigned["assigned"] = alias
-    assert planned(assigned, transaction).bind
+    assert planned(assigned, transaction).operation == BindSubject(user_id=USER)
     assert transaction.outcome == "committed"
 
 
 @pytest.mark.parametrize(
     "case,error",
     [
-        ("missing", errors.LinkAssignmentRequiredError),
+        ("missing_target", errors.LinkAssignmentRequiredError),
+        ("missing_assigned", errors.LinkAssignmentRequiredError),
         ("other_account", errors.LinkAccountMismatchError),
     ],
 )
 def test_invalid_canonical_assignments_do_not_write(assigned, transaction, case, error):
-    if case == "missing":
+    if case == "missing_target":
         assigned["subject"] = None
+    elif case == "missing_assigned":
+        assigned["assigned"] = None
     else:
         assigned["subject"].user_id = USER
         assigned["assigned"] = SimpleNamespace(user_id=OTHER)

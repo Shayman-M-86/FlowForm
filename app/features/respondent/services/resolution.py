@@ -20,8 +20,8 @@ from app.features.respondent.schemas import (
     SurveyAccessToken,
     survey_resolution,
 )
-from app.features.respondent.services.identity import plan_identity, token_hash, validate_entry
-from app.helpers import encode_base64url
+from app.features.respondent.services.identity import plan_identity, validate_entry
+from app.helpers import encode_base64url, require, token_hash
 from app.models.orm import SurveyLink
 from app.models.schema.responses import from_row
 from app.models.schema.types import Slug, UserId
@@ -47,22 +47,16 @@ class RespondentLinkService(FeatureService):
     def grant(self, user_id: UserId | None, cache: SurveyPublicKeyCache, row: Row, link: SurveyLink | None) -> SurveyAccessToken:
         """Sign access to the entry's published version, caching its survey's public keys."""
         survey = row.Survey
-        subject_id, identity = plan_identity(user_id, row, link)
-        definitions, key = row.SurveyVersion.answer_definitions, row.SurveyKeyVersion
-        if definitions is None:
-            raise UnsupportedDefinitionError
-        if key is None:
-            raise SubmissionUnavailable("The survey has no active encryption key")
+        definitions = require(row.SurveyVersion.answer_definitions, UnsupportedDefinitionError)
+        key = require(row.SurveyKeyVersion, SubmissionUnavailable("The survey has no active encryption key"))
         digest = cache.insert(survey.id, key.version, key.protocol_version, key.public_key, key.linkage_public_key)
         token, expires_at = self.access.issue(
             SurveyAccessGrant(
                 project_id=survey.project_id,
                 survey_id=survey.id,
                 version_id=row.SurveyVersion.id,
-                subject_id=subject_id,
-                identity=identity,
+                identity=plan_identity(user_id, row, link),
                 response_store_id=survey.default_response_store_id,
-                user_id=user_id,
                 link_id=link.id if link is not None else None,
                 single_use=link is not None and link.assigned_subject_id is not None,
                 assigned_subject_id=link.assigned_subject_id if link is not None else None,
@@ -81,9 +75,7 @@ class RespondentLinkService(FeatureService):
         claims = self.invitations.verify(invitation)
         token_hash = hash_of(recognition_token)
         async with session.begin():
-            row = await repository.get_entry(session, user_id, claims.link_id, token_hash)
-            if row is None:
-                raise LinkNotFoundError
+            row = require(await repository.get_entry(session, user_id, claims.link_id, token_hash), LinkNotFoundError)
             link, survey = row.SurveyLink, row.Survey
             if (link.link_type, link.assigned_subject_id) != (claims.link_type, claims.subject_id):
                 raise LinkNotFoundError
@@ -97,9 +89,7 @@ class RespondentLinkService(FeatureService):
         browser recognition token when the browser needs one."""
         token_hash = hash_of(recognition_token)
         async with session.begin():
-            row = await repository.get_public_entry(session, user_id, public_slug, token_hash)
-            if row is None:
-                raise LinkNotFoundError
+            row = require(await repository.get_public_entry(session, user_id, public_slug, token_hash), LinkNotFoundError)
             survey = row.Survey
             published = validate_entry(survey, row.SurveyVersion, row.content_json, None)
             return survey_resolution(survey, published, self.grant(user_id, cache, row, None))

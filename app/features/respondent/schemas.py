@@ -157,6 +157,12 @@ class Identity:
     account_subject: ProjectSubject | None
     recognition: Recognition | None
 
+    @property
+    def browser_subject(self) -> ProjectSubject | None:
+        """The subject the browser token names, through its alias if it is one."""
+        recognized = self.recognition
+        return (recognized.canonical or recognized.subject) if recognized is not None else None
+
 
 def identity_of(row: Row) -> Identity:
     """The identity columns of a row read through with_identity."""

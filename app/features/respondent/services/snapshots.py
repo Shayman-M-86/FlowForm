@@ -9,6 +9,7 @@ from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.tokens import SubmissionVerifier
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
+from app.helpers import require
 from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document.answers import (
     Answer,
@@ -93,7 +94,5 @@ class SnapshotService(FeatureService):
             except ValueError as error:
                 raise InvalidSnapshotError from error
             async with session.begin():
-                accepted = await responses.save_snapshot(session, locator, protocol, revision, payload)
-                if accepted is None:
-                    raise StaleSnapshotError
+                accepted = require(await responses.save_snapshot(session, locator, protocol, revision, payload), StaleSnapshotError)
             return SavedSnapshotResponse(revision=str(accepted))

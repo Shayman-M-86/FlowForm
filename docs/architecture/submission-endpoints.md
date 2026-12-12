@@ -72,6 +72,20 @@ ID, subject code, expected ownership, account binding/merge instructions and
 browser-token rotation instructions. The browser credential itself is generated
 at start and never carried in the access JWT. Start checks current version, store and subject state
 inside the combined write; stale identity plans fail without partial changes.
+The identity plan names its subject and code and one tagged `operation`.
+`reuse` uses an existing subject whose owner must still be `expected_owner`.
+`create` inserts the pregenerated subject for the caller's account, if any.
+`bind` gives an unowned subject to the caller's account and may name a
+`transfer_from` subject, the account's previous history. Each operation carries
+the caller's `user_id`, and start refuses the token to any other caller.
+An optional `anonymous_source` merges an unowned browser subject. An optional
+`recognition` object rotates the browser credential and may revoke the one
+presented. Merge sources must differ from the subject and from each other.
+Authenticated invitations permit binding their assigned subject; other assigned
+links only reuse it. Public and general access use the account or an eligible
+browser subject, binding an unowned subject or creating one when needed.
+Access JWTs in the previous flat format are rejected: clients must resolve again
+after deploying this format. Submission credentials are unchanged.
 Foreign keys enforce resource ownership, one-hop aliases preserve histories,
 and statement-end uniqueness permits an atomic account transfer. Apply core
 migration `0004_subject_account_transfer.py` before enabling this workflow.

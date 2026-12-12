@@ -63,7 +63,9 @@ class SubmissionSession(CoreBase, kw_only=True):
     __tablename__ = "submission_sessions"
 
     id: Mapped[SubmissionSessionId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
-    project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="RESTRICT"), nullable=False)
+    project_id: Mapped[ProjectId] = mapped_column(
+        BigInteger, ForeignKey("projects.id", ondelete="RESTRICT", name="submission_sessions_project_id_fkey"), nullable=False
+    )
     survey_id: Mapped[SurveyId] = mapped_column(BigInteger, nullable=False)
     # Pinned: publication compiled the JWT answer definitions from it, and
     # recovery needs it to interpret the decrypted snapshot.

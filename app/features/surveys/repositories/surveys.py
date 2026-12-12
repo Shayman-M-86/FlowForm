@@ -3,17 +3,15 @@
 from collections.abc import Sequence
 
 from sqlalchemy import ColumnElement, Row, delete, insert, literal, or_, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.integrity import blocked_by
+from app.database.integrity import constraint_errors
 from app.features.surveys.errors import SurveyHasSubmissionsError, SurveySlugConflictError
 from app.features.surveys.schemas import CreateSurveyRequest
 from app.models.orm import (
     Permission,
     ProjectMembership,
     ResponseStore,
-    SubmissionSession,
     Survey,
     SurveyMembershipRole,
     SurveyVersion,
@@ -22,6 +20,13 @@ from app.models.orm import (
 )
 from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, SurveyId, UserId
+
+SURVEY_CONSTRAINTS = {
+    "uq_surveys_public_slug": SurveySlugConflictError,
+    "fk_submission_sessions_survey_same_project": SurveyHasSubmissionsError,
+    "fk_submission_sessions_version_same_survey": SurveyHasSubmissionsError,
+    "fk_submission_sessions_key_version_same_survey": SurveyHasSubmissionsError,
+}
 
 # Each read gives the survey with the number of its published version.
 published_version_number = (
@@ -44,8 +49,7 @@ async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: Su
 
 
 async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> Row:
-    """Responses go to the project's platform store, which every project is created with.
-    The public slug is the only unique value, so an integrity violation is a slug conflict."""
+    """Responses go to the project's platform store, which every project is created with."""
     platform_store = (
         select(ResponseStore.id)
         .where(ResponseStore.project_id == project_id, ResponseStore.store_type == "platform_postgres", ResponseStore.is_active)
@@ -53,7 +57,7 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
         .limit(1)
         .scalar_subquery()
     )
-    try:
+    with constraint_errors(SURVEY_CONSTRAINTS):
         return (
             await session.execute(
                 insert(Survey)
@@ -69,14 +73,11 @@ async def create_survey(session: AsyncSession, user_id: UserId, project_id: Proj
                 .returning(Survey, literal(None).label("published_version_number"))
             )
         ).one()
-    except IntegrityError as error:
-        raise SurveySlugConflictError from error
 
 
 async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Row | None:
-    """The survey as changed; None when the project has no such survey. The
-    public slug is the only unique value, so an integrity violation is a slug conflict."""
-    try:
+    """The survey as changed; None when the project has no such survey."""
+    with constraint_errors(SURVEY_CONSTRAINTS):
         return (
             await session.execute(
                 update(Survey)
@@ -86,20 +87,14 @@ async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id:
                 .execution_options(populate_existing=True)
             )
         ).one_or_none()
-    except IntegrityError as error:
-        raise SurveySlugConflictError from error
 
 
 async def delete_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> bool:
     """Whether the project had the survey. Its submission sessions refuse the
     delete (RESTRICT), and so does one being created concurrently: its insert
     holds a key-share lock on the survey, so the delete waits and then sees it."""
-    try:
+    with constraint_errors(SURVEY_CONSTRAINTS):
         deleted = await session.scalar(delete(Survey).where(Survey.project_id == project_id, Survey.id == survey_id).returning(Survey.id))
-    except IntegrityError as error:
-        if blocked_by(error, SubmissionSession.__tablename__):
-            raise SurveyHasSubmissionsError from error
-        raise
     return deleted is not None
 
 

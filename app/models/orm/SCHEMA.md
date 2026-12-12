@@ -207,6 +207,7 @@ survey_links
   created_at               timestamptz  = now()
   (project_id, survey_id)            -> surveys.(project_id, id)           on delete cascade
   (project_id, assigned_subject_id)  -> project_subjects.(project_id, id)  on delete restrict
+  check: general links are unassigned; private/authenticated links require an assignment
   unique (survey_id, id)
 ```
 

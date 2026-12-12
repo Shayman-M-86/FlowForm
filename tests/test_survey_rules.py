@@ -7,23 +7,24 @@ import json
 import zlib
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import create_autospec
 from uuid import UUID
 
 import jwt
 import msgspec
 import pytest
-from asyncpg.exceptions import ForeignKeyViolationError
+from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, UniqueViolationError
 from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.email.errors import EmailNotConfiguredError
 from app.capabilities.email.service import EmailService
 from app.capabilities.encryption.errors import SubmissionUnavailable
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
-from app.database.integrity import blocked_by, violated_foreign_key
 from app.features.projects import errors as role_errors
 from app.features.projects.errors import MemberNotFoundError, SurveyNotFoundError, SurveyRoleNotFoundError
-from app.features.projects.repositories.members import MISSING_REFERENCE
+from app.features.projects.repositories import members as member_repository
 from app.features.projects.schemas import CreateSurveyRoleRequest
 from app.features.projects.services import members, roles
 from app.features.subjects import service as participants
@@ -44,12 +45,14 @@ from app.features.surveys.errors import (
     VersionNotFoundError,
     VersionNotPublishableError,
 )
-from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
+from app.features.surveys.repositories import links as link_repository
+from app.features.surveys.repositories import surveys as survey_repository
+from app.features.surveys.schemas import CreateLinkRequest, CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
 from app.features.surveys.services import links, surveys, versions
 from app.features.surveys.services.compilation import compile_claim
 from app.features.surveys.services.surveys import check_visibility_slug
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyRoleId, UserId
+from app.models.schema.types import MembershipId, ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyRoleId, UserId
 
 NOW = datetime.now(UTC)
 SUBJECT = UUID(int=7)
@@ -274,8 +277,6 @@ def link_service(email=None):
         (link_row(subject=None, link_type="general"), None),
         (link_row("p@x.io"), None),
         (link_row(account=USER, link_type="authenticated", visibility="private"), None),
-        (link_row("p@x.io", link_type="general", visibility="public"), LinkAssignmentError),
-        (link_row(subject=None, visibility="public"), LinkAssignmentError),
         (link_row(subject=None, link_type="general", visibility="private"), PrivateSurveyGeneralLinkError),
         (link_row(), LinkSubjectUnreachableError),
     ],
@@ -387,9 +388,6 @@ def test_a_link_update_is_one_write_checked_as_it_leaves_the_link(monkeypatch, t
     monkeypatch.setattr(links, "repository", repo)
     assert run(service.update_link(transaction, 1, 5, UUID(int=1), UpdateLinkRequest(name="Renamed"))).name == "Wave"  # type: ignore[arg-type]
     assert [call[0] for call in repo.calls] == ["update_link"]
-    monkeypatch.setattr(links, "repository", Recorder(update_link=link_row(link_type="general")))
-    with pytest.raises(LinkAssignmentError):
-        run(service.update_link(transaction, 1, 5, UUID(int=1), UpdateLinkRequest(link_type="general")))  # type: ignore[arg-type]
     monkeypatch.setattr(links, "repository", Recorder())
     with pytest.raises(LinkNotFoundError):
         run(service.update_link(transaction, 1, 5, UUID(int=1), UpdateLinkRequest(name="Renamed")))  # type: ignore[arg-type]
@@ -412,23 +410,37 @@ def violation(constraint):
         ("fk_survey_membership_roles_survey_same_project", SurveyNotFoundError),
         ("fk_survey_membership_roles_membership_same_project", MemberNotFoundError),
         ("fk_survey_membership_roles_role_same_project", SurveyRoleNotFoundError),
-        ("some_other_constraint", None),
+        ("some_other_constraint", IntegrityError),
     ],
 )
 def test_a_missing_reference_names_what_the_project_lacks(constraint, error):
-    assert MISSING_REFERENCE.get(violated_foreign_key(violation(constraint)) or "") is error
+    failure = violation(constraint)
+    session = create_autospec(AsyncSession, instance=True)
+    session.execute.side_effect = failure
+    with pytest.raises(error) as raised:
+        run(member_repository.set_role(session, PROJECT, SURVEY, MembershipId(1), SurveyRoleId(3)))
+    assert raised.value is failure if error is IntegrityError else raised.value.__cause__ is failure
 
 
 # Single-statement deletes and writes without a read-back ---------------------
 
 
-def test_a_survey_delete_refused_by_submission_sessions_is_a_conflict():
-    error = violation("fk_submission_sessions_survey_same_project")
-    error.orig.__cause__.table_name = "submission_sessions"  # type: ignore[union-attr]
-    assert blocked_by(error, "submission_sessions")
-    other = violation("some_other_constraint")
-    other.orig.__cause__.table_name = "survey_links"  # type: ignore[union-attr]
-    assert not blocked_by(other, "submission_sessions")
+@pytest.mark.parametrize(
+    "constraint,expected",
+    [
+        ("fk_submission_sessions_survey_same_project", survey_errors.SurveyHasSubmissionsError),
+        ("fk_submission_sessions_version_same_survey", survey_errors.SurveyHasSubmissionsError),
+        ("fk_submission_sessions_key_version_same_survey", survey_errors.SurveyHasSubmissionsError),
+        ("unexpected_constraint", IntegrityError),
+    ],
+)
+def test_a_survey_delete_refused_by_submission_sessions_is_a_conflict(constraint, expected):
+    error = violation(constraint)
+    session = create_autospec(AsyncSession, instance=True)
+    session.scalar.side_effect = error
+    with pytest.raises(expected) as raised:
+        run(survey_repository.delete_survey(session, PROJECT, SURVEY))
+    assert raised.value is error if expected is IntegrityError else raised.value.__cause__ is error
 
 
 @pytest.mark.parametrize(
@@ -471,3 +483,33 @@ def test_a_participant_is_created_as_a_subject_enrolled_with_its_email(monkeypat
     run(participants.create_participant(transaction, PROJECT, CreateParticipantRequest(email="ann@example.com")))  # type: ignore[arg-type]
     columns = repo.calls[0][2]
     assert columns["contact_email"] == "ann@example.com" and columns["subject_code"].startswith("sub_")
+
+
+@pytest.mark.parametrize("operation", ["insert", "update"])
+@pytest.mark.parametrize(
+    "driver_error,constraint,expected",
+    [
+        (CheckViolationError, "ck_survey_links_assignment", LinkAssignmentError),
+        (ForeignKeyViolationError, "fk_survey_links_assigned_subject_same_project", survey_errors.SubjectNotFoundError),
+        (UniqueViolationError, "survey_links_token_key", survey_errors.LinkTokenConflictError),
+        (UniqueViolationError, "unexpected_constraint", IntegrityError),
+    ],
+)
+def test_link_writes_raise_known_constraint_errors_and_propagate_unknown_ones(operation, driver_error, constraint, expected):
+    cause = driver_error("write rejected")
+    cause.constraint_name = constraint  # type: ignore[arg-type]
+    original = Exception()
+    original.__cause__ = cause
+    error = IntegrityError("write", {}, original)
+
+    session = create_autospec(AsyncSession, instance=True)
+    session.execute.side_effect = error
+    with pytest.raises(expected) as failure:
+        if operation == "insert":
+            run(link_repository.insert_link(session, PROJECT, SURVEY, CreateLinkRequest(name="Wave"), "token"))
+        else:
+            run(link_repository.update_link(session, PROJECT, SURVEY, SurveyLinkId(UUID(int=1)), {"name": "Renamed"}))
+    if expected is IntegrityError:
+        assert failure.value is error and failure.value.__cause__ is not error
+    else:
+        assert failure.value.__cause__ is error

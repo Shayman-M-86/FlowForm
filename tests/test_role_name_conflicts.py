@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from asyncpg.exceptions import UniqueViolationError
 from sqlalchemy.exc import IntegrityError
 
 from app.features.projects.errors import ProjectRoleNameConflictError, SurveyRoleNameConflictError
@@ -20,21 +21,28 @@ FEATURES = [
 
 
 class Session:
-    """An insert that hits ON CONFLICT DO NOTHING, and an update that violates the name constraint."""
+    """Inserts and updates both violate the role's actual name constraint."""
+
+    def __init__(self, kind):
+        self.constraint = "uq_project_roles_project_name" if kind == "project" else "uq_survey_roles_project_id_name"
 
     async def scalars(self, statement):
-        return SimpleNamespace(one_or_none=lambda: None)
+        return await self.execute(statement)
 
     async def execute(self, statement):
-        raise IntegrityError("update", {}, Exception("duplicate key"))
+        cause = UniqueViolationError("duplicate key")
+        cause.constraint_name = self.constraint  # type: ignore[arg-type]
+        original = Exception()
+        original.__cause__ = cause
+        raise IntegrityError("write", {}, original)
 
 
 @pytest.mark.parametrize("kind,create,update,conflict", FEATURES)
 def test_a_taken_name_is_a_conflict_on_create_and_update(kind, create, update, conflict):
     with pytest.raises(conflict):
-        asyncio.run(getattr(repository, f"create_{kind}_role")(Session(), 1, create(name="Reviewer")))
+        asyncio.run(getattr(repository, f"create_{kind}_role")(Session(kind), 1, create(name="Reviewer")))
     with pytest.raises(conflict):
-        asyncio.run(getattr(repository, f"update_{kind}_role")(Session(), 1, 3, update(name="Reviewer")))
+        asyncio.run(getattr(repository, f"update_{kind}_role")(Session(kind), 1, 3, update(name="Reviewer")))
 
 
 @pytest.mark.parametrize("kind,create,update,conflict", FEATURES)

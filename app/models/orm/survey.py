@@ -78,7 +78,7 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[SurveyTitle] = mapped_column(Text, nullable=False)
     visibility: Mapped[SurveyVisibility] = mapped_column(Text, default="private", nullable=False)
-    public_slug: Mapped[Slug | None] = mapped_column(Text, unique=True, nullable=True, default=None)
+    public_slug: Mapped[Slug | None] = mapped_column(Text, nullable=True, default=None)
     default_response_store_id: Mapped[ResponseStoreId | None] = mapped_column(BigInteger, nullable=True, default=None)
     published_version_id: Mapped[SurveyVersionId | None] = mapped_column(BigInteger, nullable=True, default=None)
     created_by_user_id: Mapped[UserId | None] = mapped_column(
@@ -90,6 +90,7 @@ class Survey(TimestampMixin, CoreBase, kw_only=True):
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
+        UniqueConstraint("public_slug", name="uq_surveys_public_slug"),
         UniqueConstraint("project_id", "id", name="uq_surveys_project_id_id"),
         # Deleting the store clears only default_response_store_id.
         ForeignKeyConstraint(

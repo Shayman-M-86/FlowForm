@@ -11,12 +11,8 @@ class AccountOwnsProjectsError(ConflictError):
     detail = "Delete the projects you own before deleting your account."
 
 
-class InvitationNotFoundError(NotFoundError):
-    detail = "The invitation does not exist."
-
-
-class InvitationNotPendingError(ConflictError):
-    detail = "The invitation has already been accepted, declined or revoked."
+class InvitationUnavailableError(ConflictError):
+    detail = "The invitation is not available."
 
 
 class AlreadyMemberError(ConflictError):

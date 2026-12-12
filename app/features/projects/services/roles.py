@@ -17,6 +17,7 @@ from app.features.projects.schemas import (
     UpdateRoleRequest,
     UpdateSurveyRoleRequest,
 )
+from app.helpers import require
 from app.models.orm import ProjectRole, SurveyRole
 from app.models.schema.enums import ProjectPermission, SurveyPermission
 from app.models.schema.types import ProjectId, ProjectRoleId, SurveyRoleId
@@ -39,9 +40,7 @@ def read_project_role(role: ProjectRole, permissions: Iterable[str] | None = Non
 
 def check_custom(is_system_role: bool | None) -> None:
     """The role exists and is not a system role."""
-    if is_system_role is None:
-        raise ProjectRoleNotFoundError
-    if is_system_role:
+    if require(is_system_role, ProjectRoleNotFoundError):
         raise SystemRoleProtectedError
 
 
@@ -103,8 +102,7 @@ async def update_survey_role(
     session: AsyncSession, project_id: ProjectId, role_id: SurveyRoleId, data: UpdateSurveyRoleRequest
 ) -> SurveyRoleResponse:
     async with session.begin():
-        if await repository.lock_survey_role(session, project_id, role_id) is None:
-            raise SurveyRoleNotFoundError
+        require(await repository.lock_survey_role(session, project_id, role_id), SurveyRoleNotFoundError)
         await repository.update_survey_role(session, project_id, role_id, data)
         if data.permissions is not None:
             await repository.clear_survey_permissions(session, role_id)

@@ -1,21 +1,11 @@
 """Read-only respondent context and catalogue queries; one read per resolution."""
 
-from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, UniqueViolationError
 from sqlalchemy import Row, Select, case, func, literal, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased, defer, load_only
 
-from app.features.respondent.errors import SubjectChangedError
 from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyKeyVersion, SurveyLink, SurveyVersion, User, document_json
 from app.models.schema.types import ProjectId, Slug, SurveyLinkId, UserId
-
-SUBJECT_RULES = {
-    "fk_project_subjects_canonical_subject",
-    "ck_project_subjects_alias_has_no_account",
-    "uq_project_subjects_project_user",
-}
-
 
 # An entry reads its published document as JSON text (``content_json``) to send
 # it on unparsed; the parsed ``content`` is never loaded, and touching it raises.
@@ -67,15 +57,6 @@ def with_identity(user_id: UserId | None, project_id: InstrumentedAttribute[Proj
         .outerjoin(subject, (subject.id == ProjectSubjectToken.project_subject_id) & (subject.project_id == project_id))
         .outerjoin(canonical, canonical.id == subject.canonical_subject_id)
     )
-
-
-def translate(error: IntegrityError) -> Exception:
-    """A subject rule broken by a concurrent change, or the original error."""
-    cause = error.orig.__cause__ if error.orig is not None else None
-    if isinstance(cause, ForeignKeyViolationError | CheckViolationError | UniqueViolationError):
-        if cause.as_dict().get("constraint_name") in SUBJECT_RULES:
-            return SubjectChangedError()
-    return error
 
 
 async def get_entry(session: AsyncSession, user_id: UserId | None, link_id: SurveyLinkId, token_hash: str | None) -> Row | None:

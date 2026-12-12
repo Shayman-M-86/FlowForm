@@ -4,15 +4,17 @@ read and change only the project's enrolled subjects."""
 from typing import Any
 
 from sqlalchemy import Select, func, insert, or_, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database.integrity import constraint_errors
 from app.features.subjects.errors import SubjectCodeConflictError
 from app.features.subjects.schemas import ParticipantResponse, SubjectResponse
 from app.models.orm import ProjectSubject
 from app.models.schema.enums import CanonicalSubjectFilter
 from app.models.schema.responses import from_row
 from app.models.schema.types import ProjectId, SubjectId
+
+SUBJECT_CONSTRAINTS = {"uq_project_subjects_project_subject_code": SubjectCodeConflictError}
 
 # The columns of ``ParticipantResponse``.
 PARTICIPANT_COLUMNS = (
@@ -81,7 +83,7 @@ async def get_subject(session: AsyncSession, project_id: ProjectId, subject_id: 
 
 async def update_subject(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, columns: dict[str, Any]) -> ProjectSubject | None:
     """The subject as changed; None when the project has no such subject."""
-    try:
+    with constraint_errors(SUBJECT_CONSTRAINTS):
         return await session.scalar(
             update(ProjectSubject)
             .where(ProjectSubject.project_id == project_id, ProjectSubject.id == subject_id)
@@ -89,8 +91,6 @@ async def update_subject(session: AsyncSession, project_id: ProjectId, subject_i
             .returning(ProjectSubject)
             .execution_options(populate_existing=True)
         )
-    except IntegrityError as error:
-        raise SubjectCodeConflictError from error
 
 
 async def list_participants(
@@ -113,14 +113,12 @@ async def count_participants(session: AsyncSession, project_id: ProjectId, searc
 
 async def insert_participant(session: AsyncSession, project_id: ProjectId, columns: dict[str, Any]) -> ParticipantResponse:
     """A subject enrolled now."""
-    try:
+    with constraint_errors(SUBJECT_CONSTRAINTS):
         row = (
             await session.execute(
                 insert(ProjectSubject).values(project_id=project_id, enrolled_at=func.now(), **columns).returning(*PARTICIPANT_COLUMNS)
             )
         ).one()
-    except IntegrityError as error:
-        raise SubjectCodeConflictError from error
     return from_row(ParticipantResponse, row)
 
 
@@ -128,14 +126,12 @@ async def update_participant(
     session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, columns: dict[str, Any]
 ) -> ParticipantResponse | None:
     """The participant as changed; None when the project has no such participant."""
-    try:
+    with constraint_errors(SUBJECT_CONSTRAINTS):
         row = (
             await session.execute(
                 update(ProjectSubject).where(*enrolled(project_id), ProjectSubject.id == subject_id).values(columns).returning(*PARTICIPANT_COLUMNS)
             )
         ).one_or_none()
-    except IntegrityError as error:
-        raise SubjectCodeConflictError from error
     return None if row is None else from_row(ParticipantResponse, row)
 
 

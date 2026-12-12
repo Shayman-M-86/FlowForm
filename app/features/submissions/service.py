@@ -14,6 +14,7 @@ from app.features.submissions.schemas import (
     read_session,
 )
 from app.features.submissions.services.export import answer_rows, batch_snapshots, format_export
+from app.helpers import require
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
 from app.repositories import responses
 
@@ -36,9 +37,7 @@ class ResultService(FeatureService):
     async def get(
         self, session: AsyncSession, response_session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId
     ) -> SubmissionResponse:
-        material = await repository.get_material(session, project_id, survey_id, session_id)
-        if material is None:
-            raise ResponseNotFoundError
+        material = require(await repository.get_material(session, project_id, survey_id, session_id), ResponseNotFoundError)
         record, key, version = material.SubmissionSession, material.SurveyKeyVersion, material.SurveyVersion
         locator = await self.recovery.locator(record, key)
         row = await responses.get_response(response_session, locator)
@@ -88,9 +87,7 @@ class ResultService(FeatureService):
     ) -> None:
         # Keep core metadata until ciphertext erasure commits, so failures can be retried.
         async with session.begin():
-            material = await repository.get_material(session, project_id, survey_id, session_id, lock=True)
-            if material is None:
-                raise ResponseNotFoundError
+            material = require(await repository.get_material(session, project_id, survey_id, session_id, lock=True), ResponseNotFoundError)
             record, key = material.SubmissionSession, material.SurveyKeyVersion
             locator = await self.recovery.locator(record, key)
             async with response_session.begin():

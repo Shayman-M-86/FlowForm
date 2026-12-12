@@ -30,8 +30,7 @@ from app.features.respondent.schemas import (
     StartSessionRequest,
     StartSessionResponse,
 )
-from app.features.respondent.services.identity import token_hash
-from app.helpers import decode_base64url
+from app.helpers import decode_base64url, require, token_hash
 from app.models.orm import SubmissionSession
 from app.models.schema.types import ProtocolVersion, SubmissionSessionId, Timestamp, UserId
 from app.repositories import responses
@@ -77,9 +76,7 @@ class SessionService(FeatureService):
             digest = decode_base64url(access.public_keys_digest)
             keys = cache.get(access.survey_id, access.key_version, expected_digest=digest)
             if keys is None:
-                key = await repository.get_public_keys(session, access.survey_id, access.key_version)
-                if key is None:
-                    raise SurveyUnavailableError
+                key = require(await repository.get_public_keys(session, access.survey_id, access.key_version), SurveyUnavailableError)
                 if cache.insert(key.survey_id, key.version, key.protocol_version, key.public_key, key.linkage_public_key) != digest:
                     raise MalformedKeyMaterialError("stored survey public keys differ from those resolution signed")
                 keys = (key.protocol_version, key.public_key, key.linkage_public_key)
@@ -94,7 +91,7 @@ class SessionService(FeatureService):
             token = self.issuer.issue(material.public_key, material.locator, self.namespace, protocol, access.answer_definitions, issued_at)
 
             completion_token = token_urlsafe(32)
-            recognition = token_urlsafe(32) if access.identity.rotate_recognition else None
+            recognition = token_urlsafe(32) if access.identity.recognition is not None else None
             record = SubmissionSession(
                 project_id=access.project_id,
                 survey_id=access.survey_id,
@@ -129,9 +126,7 @@ class SessionService(FeatureService):
         data: CompleteSessionRequest,
     ) -> CompleteSessionResponse:
         async with session.begin():
-            locked = await repository.lock_completion(session, token_hash(data.completion_token))
-            if locked is None:
-                raise SessionNotFoundError
+            locked = require(await repository.lock_completion(session, token_hash(data.completion_token)), SessionNotFoundError)
             record, key = locked.SubmissionSession, locked.SurveyKeyVersion
 
             revision = int(data.revision)

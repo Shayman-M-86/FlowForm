@@ -25,6 +25,7 @@ from app.features.surveys.repositories import publishing
 from app.features.surveys.repositories import versions as repository
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse, VersionResponse
 from app.features.surveys.services.compilation import compile_claim
+from app.helpers import require
 from app.models.orm import SurveyVersion
 from app.models.schema.responses import from_row, stored_document
 from app.models.schema.survey_document import SurveyContent
@@ -32,9 +33,7 @@ from app.models.schema.types import SurveyId, UserId
 
 
 def found(version: SurveyVersion | None) -> SurveyVersion:
-    if version is None:
-        raise VersionNotFoundError
-    return version
+    return require(version, VersionNotFoundError)
 
 
 def check_revision(version: SurveyVersion, expected_revision: int) -> None:
@@ -50,9 +49,7 @@ async def list_versions(session: AsyncSession, survey_id: SurveyId) -> list[Vers
 
 async def get_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionDetailResponse:
     """The version and its document, sent as the JSON text it is stored as."""
-    row = await repository.get_version_detail(session, survey_id, version_number)
-    if row is None:
-        raise VersionNotFoundError
+    row = require(await repository.get_version_detail(session, survey_id, version_number), VersionNotFoundError)
     version = row.SurveyVersion
     return VersionDetailResponse(
         id=version.id,

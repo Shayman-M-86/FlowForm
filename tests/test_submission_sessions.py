@@ -21,8 +21,8 @@ from app.capabilities.encryption.errors import MalformedKeyMaterialError
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import LINKAGE_PURPOSE, SurveyKeys
-from app.capabilities.survey_access.errors import SurveyAccessAccountError
-from app.capabilities.survey_access.tokens import IdentityPlan, SurveyAccess, SurveyAccessGrant
+from app.capabilities.survey_access.errors import InvalidSurveyAccessError, SurveyAccessAccountError
+from app.capabilities.survey_access.tokens import IdentityPlan, ReuseSubject, SurveyAccess, SurveyAccessGrant
 from app.features.respondent.errors import LinkAlreadyUsedError, SnapshotRevisionError, SurveyUnavailableError
 from app.features.respondent.repositories import sessions as repository
 from app.features.respondent.schemas import CompleteSessionRequest, StartSessionRequest
@@ -46,6 +46,7 @@ from app.models.schema.types import (
     SurveyKeyVersionId,
     SurveyLinkId,
     SurveyVersionId,
+    UserId,
 )
 from app.repositories import responses
 from app.workers.submission_cleanup import cleanup_batch
@@ -62,11 +63,9 @@ def grant(subject_id: Any, link_id: Any, single_use: bool, key: Any = None, defi
         project_id=ProjectId(1),
         survey_id=SurveyId(2),
         version_id=SurveyVersionId(4),
-        subject_id=SubjectId(subject_id),
-        identity=IdentityPlan(subject_code="subject", subject_user_id=None),
+        identity=IdentityPlan(subject_id=SubjectId(subject_id), subject_code="subject", operation=ReuseSubject(user_id=None, expected_owner=None)),
         response_store_id=ResponseStoreId(3),
         assigned_subject_id=SubjectId(subject_id) if single_use else None,
-        user_id=None,
         link_id=SurveyLinkId(link_id) if link_id else None,
         single_use=single_use,
         key_version=key.version if key is not None else SurveyKeyVersionId(1),
@@ -171,7 +170,9 @@ def test_start_copies_the_signed_definitions_without_sending_the_document(issued
 
 @pytest.mark.parametrize("caller", [None, UUID(int=9)])
 def test_start_checks_account_binding_before_database_work(issued, monkeypatch, transaction, caller):
-    bound = msgspec.structs.replace(grant(UUID(int=6), None, False, issued.key), user_id=UUID(int=8))
+    access = grant(UUID(int=6), None, False, issued.key)
+    operation = ReuseSubject(user_id=UserId(UUID(int=8)), expected_owner=None)
+    bound = msgspec.structs.replace(access, identity=msgspec.structs.replace(access.identity, operation=operation))
     request = StartSessionRequest(access_token=issued.service.access.issue(bound, None)[0])
     lookup = AsyncMock()
     monkeypatch.setattr(repository, "create_session", lookup)
@@ -406,3 +407,59 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
         assert issued.kms.opens.count("flowform:survey-private-key") == (2 if with_responses else 0)
         assert result == ({record.id: SubmissionSnapshot(answers=()) for record, _ in records} if with_responses else {})
     assert read.await_count == 2
+
+
+@pytest.mark.parametrize("invalid", ["unbound_caller", "owned_target", "self_transfer", "self_merge", "duplicate_sources"])
+def test_malformed_signed_identity_plans_are_rejected(invalid):
+    access = SurveyAccess(SecretStr("s" * 32))
+    payload = msgspec.to_builtins(grant(UUID(int=6), None, False))
+    identity = payload["identity"]
+    identity["operation"] = {"action": "bind", "user_id": str(UUID(int=7))}
+    if invalid == "unbound_caller":
+        identity["operation"]["user_id"] = None
+    elif invalid == "owned_target":
+        identity["operation"]["expected_owner"] = str(UUID(int=8))
+    elif invalid == "self_transfer":
+        identity["operation"]["transfer_from"] = identity["subject_id"]
+    elif invalid == "self_merge":
+        identity["anonymous_source"] = identity["subject_id"]
+    else:
+        identity["operation"]["transfer_from"] = identity["anonymous_source"] = str(UUID(int=9))
+    token = access.sign(payload, expires_at=2**31)
+    with pytest.raises(InvalidSurveyAccessError):
+        access.verify(token)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        {"action": "reuse", "user_id": None, "expected_owner": None},
+        {"action": "create", "user_id": str(UUID(int=7))},
+        {"action": "bind", "user_id": str(UUID(int=7)), "transfer_from": str(UUID(int=8))},
+    ],
+)
+def test_identity_operations_round_trip_through_signed_access_tokens(operation):
+    access = SurveyAccess(SecretStr("s" * 32))
+    payload = msgspec.to_builtins(grant(UUID(int=6), None, False))
+    payload["identity"].update(operation=operation, recognition={"revoke_token_hash": "old"})
+    token = access.sign(payload, expires_at=2**31)
+    verified = access.verify(token)
+    assert msgspec.to_builtins(verified.identity) == payload["identity"]
+    assert verified.user_id == (UUID(operation["user_id"]) if operation["user_id"] else None)
+
+
+@pytest.mark.parametrize("invalid", ["unknown_action", "missing_action", "legacy_flags", "legacy_merge"])
+def test_identity_actions_reject_invalid_or_legacy_operation_fields(invalid):
+    access = SurveyAccess(SecretStr("s" * 32))
+    payload = msgspec.to_builtins(grant(UUID(int=6), None, False))
+    if invalid == "unknown_action":
+        payload["identity"]["operation"]["action"] = "merge"
+    elif invalid == "missing_action":
+        del payload["identity"]["operation"]["action"]
+    elif invalid == "legacy_flags":
+        payload["identity"].update(subject_user_id=None, create=True, bind=True)
+    else:
+        payload["identity"].update(merge=[], rotate_recognition=True)
+    token = access.sign(payload, expires_at=2**31)
+    with pytest.raises(InvalidSurveyAccessError):
+        access.verify(token)

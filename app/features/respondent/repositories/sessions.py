@@ -4,17 +4,22 @@ from datetime import timedelta
 
 from sqlalchemy import Row, Select, Uuid, and_, case, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.selectable import CTE
 
-from app.capabilities.survey_access.tokens import RECOGNITION_MAX_AGE, SurveyAccessGrant
+from app.capabilities.survey_access.tokens import RECOGNITION_MAX_AGE, BindSubject, CreateSubject, IdentityPlan, ReuseSubject, SurveyAccessGrant
+from app.database.integrity import constraint_errors
 from app.features.respondent.errors import LinkAlreadyUsedError, SubjectChangedError, SurveyUnavailableError
-from app.features.respondent.repositories.resolution import PUBLIC_KEYS, translate
+from app.features.respondent.repositories.resolution import PUBLIC_KEYS
 from app.models.orm import ProjectSubject, ProjectSubjectToken, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion
 from app.models.orm.survey_link import SurveyLink
-from app.models.schema.types import SubmissionSessionId, SurveyId, SurveyKeyVersionId, Timestamp
+from app.models.schema.types import SubmissionSessionId, SurveyId, SurveyKeyVersionId, Timestamp, UserId
+
+SUBJECT_CONSTRAINTS = dict.fromkeys(
+    ("fk_project_subjects_canonical_subject", "ck_project_subjects_alias_has_no_account", "uq_project_subjects_project_user"),
+    SubjectChangedError,
+)
 
 
 async def get_public_keys(session: AsyncSession, survey_id: SurveyId, version: SurveyKeyVersionId) -> SurveyKeyVersion | None:
@@ -44,6 +49,33 @@ def start_context(access: SurveyAccessGrant) -> CTE:
     )
 
 
+def target_precondition(plan: IdentityPlan, current: CTE) -> tuple[ColumnElement[bool], bool]:
+    """Whether the locked target still matches the plan, and whether it must
+    already exist: a restarted plan finds its subject created and bound."""
+    match plan.operation:
+        case CreateSubject(user_id=owner):
+            owned, required = current.c.user_id.is_not_distinct_from(owner), False
+        case ReuseSubject(expected_owner=owner):
+            owned, required = current.c.user_id.is_not_distinct_from(owner), True
+        case BindSubject(user_id=owner):
+            owned, required = or_(current.c.user_id.is_(None), current.c.user_id == owner), True
+    target = and_(current.c.id == plan.subject_id, current.c.canonical_subject_id.is_(None), current.c.subject_code == plan.subject_code, owned)
+    return target, required
+
+
+def source_precondition(plan: IdentityPlan, current: CTE) -> ColumnElement[bool]:
+    """Whether each locked merge source still has its expected owner, or is
+    already the target's alias. The anonymous source is unowned; the
+    transferred subject is the binding account's."""
+    unmerged: list[ColumnElement[bool]] = []
+    if plan.anonymous_source is not None:
+        unmerged.append(and_(current.c.id == plan.anonymous_source, current.c.user_id.is_(None)))
+    if isinstance(plan.operation, BindSubject) and plan.operation.transfer_from is not None:
+        unmerged.append(and_(current.c.id == plan.operation.transfer_from, current.c.user_id == plan.operation.user_id))
+    merged = and_(current.c.canonical_subject_id == plan.subject_id, current.c.user_id.is_(None))
+    return and_(current.c.id.in_(plan.merge_sources), or_(and_(current.c.canonical_subject_id.is_(None), or_(*unmerged)), merged))
+
+
 def identity_context(access: SurveyAccessGrant, context: CTE) -> tuple[CTE, CTE]:
     """Lock identity roots in UUID order and reject stale ownership or aliases.
 
@@ -51,55 +83,37 @@ def identity_context(access: SurveyAccessGrant, context: CTE) -> tuple[CTE, CTE]
     recreating its identity. SQL NULL must count as a failed precondition.
     """
     plan = access.identity
+    sources = plan.merge_sources
     current = (
         select(ProjectSubject.id, ProjectSubject.user_id, ProjectSubject.canonical_subject_id, ProjectSubject.subject_code)
-        .where(ProjectSubject.project_id == access.project_id, ProjectSubject.id.in_((access.subject_id, *plan.merge)), context.select().exists())
+        .where(ProjectSubject.project_id == access.project_id, ProjectSubject.id.in_((plan.subject_id, *sources)), context.select().exists())
         .order_by(ProjectSubject.id)
         .with_for_update()
         .cte("current_subjects")
     )
-    target = current.c.id == access.subject_id
-    owner = current.c.user_id.is_not_distinct_from(plan.subject_user_id)
-    if plan.bind:
-        owner = or_(owner, current.c.user_id == access.user_id)
-    expected = or_(
-        and_(target, current.c.canonical_subject_id.is_(None), current.c.subject_code == plan.subject_code, owner),
-        and_(
-            current.c.id.in_(plan.merge),
-            or_(
-                and_(
-                    current.c.canonical_subject_id.is_(None),
-                    current.c.user_id.is_not_distinct_from(
-                        case((current.c.id == plan.account_subject_id, literal(access.user_id, type_=Uuid)), else_=None)
-                    ),
-                ),
-                and_(current.c.canonical_subject_id == access.subject_id, current.c.user_id.is_(None)),
-            ),
-        ),
-    )
+    target, required = target_precondition(plan, current)
+    expected = or_(target, source_precondition(plan, current)) if sources else target
     count = select(func.count()).select_from(current)
     ready = (
         select(literal(1))
         .where(
             context.select().exists(),
             count.where(expected.is_not(True)).scalar_subquery() == 0,
-            count.where(current.c.id.in_(plan.merge)).scalar_subquery() == len(plan.merge),
-            literal(plan.create) | select(current.c.id).where(target).exists(),
+            count.where(current.c.id.in_(sources)).scalar_subquery() == len(sources),
+            literal(not required) | select(current.c.id).where(current.c.id == plan.subject_id).exists(),
         )
         .cte("ready")
     )
     return current, ready
 
 
-def create_subject(access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> CTE:
+def create_subject(owner: UserId | None, access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> CTE:
     plan = access.identity
     return (
         insert(ProjectSubject)
         .from_select(
             ["id", "project_id", "subject_code", "user_id"],
-            select(
-                literal(access.subject_id), literal(access.project_id), literal(plan.subject_code), literal(plan.subject_user_id, type_=Uuid)
-            ).where(admitted),
+            select(literal(plan.subject_id), literal(access.project_id), literal(plan.subject_code), literal(owner, type_=Uuid)).where(admitted),
         )
         .on_conflict_do_nothing(index_elements=[ProjectSubject.id])
         .returning(ProjectSubject.id)
@@ -107,22 +121,19 @@ def create_subject(access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> 
     )
 
 
-def merge_subjects(access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> CTE:
+def merge_subjects(bound: UserId | None, access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> CTE:
+    """Bind the target to ``bound``, if given, and make the sources and their aliases its aliases."""
     plan = access.identity
+    sources = plan.merge_sources
+    changed: list[ColumnElement[bool]] = [ProjectSubject.id.in_(sources), ProjectSubject.canonical_subject_id.in_(sources)]
+    if bound is not None:
+        changed.append(ProjectSubject.id == plan.subject_id)
     return (
         update(ProjectSubject)
-        .where(
-            ProjectSubject.project_id == access.project_id,
-            admitted,
-            or_(
-                and_(literal(plan.bind), ProjectSubject.id == access.subject_id),
-                ProjectSubject.id.in_(plan.merge),
-                ProjectSubject.canonical_subject_id.in_(plan.merge),
-            ),
-        )
+        .where(ProjectSubject.project_id == access.project_id, admitted, or_(*changed))
         .values(
-            user_id=case((ProjectSubject.id == access.subject_id, literal(access.user_id, type_=Uuid)), else_=None),
-            canonical_subject_id=case((ProjectSubject.id == access.subject_id, None), else_=literal(access.subject_id, type_=Uuid)),
+            user_id=case((ProjectSubject.id == plan.subject_id, literal(bound, type_=Uuid)), else_=None),
+            canonical_subject_id=case((ProjectSubject.id == plan.subject_id, None), else_=literal(plan.subject_id, type_=Uuid)),
         )
         .returning(ProjectSubject.id)
         .cte("changed_subjects")
@@ -132,28 +143,29 @@ def merge_subjects(access: SurveyAccessGrant, admitted: ColumnElement[bool]) -> 
 def recognition_changes(
     access: SurveyAccessGrant, record: SubmissionSession, admitted: ColumnElement[bool], recognition_hash: str | None
 ) -> list[CTE]:
-    plan = access.identity
+    rotation = access.identity.recognition
+    if rotation is None:
+        return []
     effects = []
-    if plan.revoke_token_hash is not None:
+    if rotation.revoke_token_hash is not None:
         effects.append(
             update(ProjectSubjectToken)
-            .where(ProjectSubjectToken.token_hash == plan.revoke_token_hash, admitted)
+            .where(ProjectSubjectToken.token_hash == rotation.revoke_token_hash, admitted)
             .values(revoked_at=func.now())
             .returning(ProjectSubjectToken.id)
             .cte("revoked_recognition")
         )
-    if plan.rotate_recognition:
-        effects.append(
-            insert(ProjectSubjectToken)
-            .from_select(
-                ["project_subject_id", "token_hash", "expires_at"],
-                select(
-                    literal(access.subject_id), literal(recognition_hash), literal(record.started_at + timedelta(seconds=RECOGNITION_MAX_AGE))
-                ).where(admitted),
-            )
-            .returning(ProjectSubjectToken.id)
-            .cte("recognition")
+    effects.append(
+        insert(ProjectSubjectToken)
+        .from_select(
+            ["project_subject_id", "token_hash", "expires_at"],
+            select(literal(access.subject_id), literal(recognition_hash), literal(record.started_at + timedelta(seconds=RECOGNITION_MAX_AGE))).where(
+                admitted
+            ),
         )
+        .returning(ProjectSubjectToken.id)
+        .cte("recognition")
+    )
     return effects
 
 
@@ -189,12 +201,18 @@ def start_statement(access: SurveyAccessGrant, record: SubmissionSession, recogn
     current, ready = identity_context(access, context)
     admitted = claim_link(access, ready.select().exists())
     effects = []
-    if plan.create:
-        created = create_subject(access, admitted)
-        effects.append(created)
-        admitted = and_(admitted, or_(created.select().exists(), select(current.c.id).where(current.c.id == access.subject_id).exists()))
-    if plan.bind or plan.merge:
-        effects.append(merge_subjects(access, admitted))
+    bound = None
+    match plan.operation:
+        case CreateSubject(user_id=owner):
+            created = create_subject(owner, access, admitted)
+            effects.append(created)
+            admitted = and_(admitted, or_(created.select().exists(), select(current.c.id).where(current.c.id == plan.subject_id).exists()))
+        case BindSubject(user_id=owner):
+            bound = owner
+        case ReuseSubject():
+            pass
+    if bound is not None or plan.merge_sources:
+        effects.append(merge_subjects(bound, access, admitted))
     effects.extend(recognition_changes(access, record, admitted, recognition_hash))
     values = {column.key: getattr(record, column.key) for column in SubmissionSession.__table__.columns}
     inserted = (
@@ -213,10 +231,8 @@ def start_statement(access: SurveyAccessGrant, record: SubmissionSession, recogn
 
 
 async def create_session(session: AsyncSession, access: SurveyAccessGrant, record: SubmissionSession, recognition_hash: str | None) -> None:
-    try:
+    with constraint_errors(SUBJECT_CONSTRAINTS):
         result = (await session.execute(start_statement(access, record, recognition_hash))).one()
-    except IntegrityError as error:
-        raise translate(error) from error
     if not result.available:
         raise SurveyUnavailableError
     if not result.ready:

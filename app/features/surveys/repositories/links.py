@@ -7,16 +7,19 @@ from typing import Any
 
 from sqlalchemy import Row, delete, func, insert, select, type_coerce, update
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.integrity import violated_foreign_key
-from app.features.surveys.errors import LinkTokenConflictError, SubjectNotFoundError
+from app.database.integrity import constraint_errors
+from app.features.surveys.errors import LinkAssignmentError, LinkTokenConflictError, SubjectNotFoundError
 from app.features.surveys.schemas import CreateLinkRequest
 from app.models.orm import ProjectSubject, Survey, SurveyLink, SurveyVersion
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
-ASSIGNED_SUBJECT_KEY = "fk_survey_links_assigned_subject_same_project"
+CONSTRAINT_ERRORS: dict[str, type[Exception]] = {
+    "ck_survey_links_assignment": LinkAssignmentError,
+    "fk_survey_links_assigned_subject_same_project": SubjectNotFoundError,
+    "survey_links_token_key": LinkTokenConflictError,
+}
 
 
 def listed(project_id: Any = SurveyLink.project_id, subject_id: Any = SurveyLink.assigned_subject_id):
@@ -57,13 +60,6 @@ def scoped(project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId):
     return (SurveyLink.project_id == project_id, SurveyLink.survey_id == survey_id, SurveyLink.id == link_id)
 
 
-def translate(error: IntegrityError) -> Exception:
-    """An assigned subject outside the project, or a token collision."""
-    if violated_foreign_key(error) == ASSIGNED_SUBJECT_KEY:
-        return SubjectNotFoundError()
-    return LinkTokenConflictError()
-
-
 async def list_links(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[Row]:
     statement = (
         select(*listed()).where(SurveyLink.project_id == project_id, SurveyLink.survey_id == survey_id).order_by(SurveyLink.created_at, SurveyLink.id)
@@ -81,17 +77,15 @@ async def insert_link(session: AsyncSession, project_id: ProjectId, survey_id: S
         .values(project_id=project_id, survey_id=survey_id, token=token, **data.model_dump())
         .returning(*returned(project_id, survey_id, data.assigned_subject_id))
     )
-    try:
+    with constraint_errors(CONSTRAINT_ERRORS):
         return (await session.execute(statement)).one()
-    except IntegrityError as error:
-        raise translate(error) from error
 
 
 async def update_link(
     session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, columns: dict[str, Any]
 ) -> Row | None:
     """The link as changed; None when the survey has no such link."""
-    try:
+    with constraint_errors(CONSTRAINT_ERRORS):
         return (
             await session.execute(
                 update(SurveyLink)
@@ -101,8 +95,6 @@ async def update_link(
                 .execution_options(populate_existing=True)
             )
         ).one_or_none()
-    except IntegrityError as error:
-        raise translate(error) from error
 
 
 async def mark_emailed(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> Row | None:

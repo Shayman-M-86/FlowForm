@@ -19,6 +19,7 @@ from app.features.subjects.schemas import (
     UpdateParticipantRequest,
     UpdateSubjectRequest,
 )
+from app.helpers import require
 from app.models.schema.enums import CanonicalSubjectFilter
 from app.models.schema.responses import from_row
 from app.models.schema.types import ProjectId, SubjectId
@@ -40,17 +41,13 @@ async def list_subjects(
 
 
 async def get_subject(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId) -> SubjectResponse:
-    subject = await repository.get_subject(session, project_id, subject_id)
-    if subject is None:
-        raise SubjectNotFoundError
+    subject = require(await repository.get_subject(session, project_id, subject_id), SubjectNotFoundError)
     return from_row(SubjectResponse, subject)
 
 
 async def update_subject(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, data: UpdateSubjectRequest) -> SubjectResponse:
     async with session.begin():
-        subject = await repository.update_subject(session, project_id, subject_id, data.model_dump(exclude_unset=True))
-    if subject is None:
-        raise SubjectNotFoundError
+        subject = require(await repository.update_subject(session, project_id, subject_id, data.model_dump(exclude_unset=True)), SubjectNotFoundError)
     return from_row(SubjectResponse, subject)
 
 
@@ -71,10 +68,10 @@ async def update_participant(
     session: AsyncSession, project_id: ProjectId, subject_id: SubjectId, data: UpdateParticipantRequest
 ) -> ParticipantResponse:
     async with session.begin():
-        participant = await repository.update_participant(session, project_id, subject_id, data.model_dump(exclude_unset=True, by_alias=True))
-    if participant is None:
-        raise ParticipantNotFoundError
-    return participant
+        return require(
+            await repository.update_participant(session, project_id, subject_id, data.model_dump(exclude_unset=True, by_alias=True)),
+            ParticipantNotFoundError,
+        )
 
 
 async def remove_participant(session: AsyncSession, project_id: ProjectId, subject_id: SubjectId) -> None:
