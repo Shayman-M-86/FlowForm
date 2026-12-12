@@ -20,6 +20,6 @@ uvx --with ziglang 'maturin>=1.9,<2' build \
 # The wheel filename is unchanged across rebuilds of 0.1.0, so force uv to
 # re-hash it and reinstall it.
 cd "$root"
-uv lock --refresh-package flowform-cache
+uv lock --upgrade-package flowform-cache --refresh-package flowform-cache
 uv sync --reinstall-package flowform-cache
 ls -l "$package"/wheels/*.whl

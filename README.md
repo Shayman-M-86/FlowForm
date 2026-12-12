@@ -83,9 +83,9 @@ launch script; extra arguments are passed to Uvicorn. Changing `PORT` also
 requires overriding the health probe's `--url`.
 
 Supply deployment settings through environment variables and `/run/secrets`.
-Docker's writable `/dev/shm` supplies the cache's private tmpfs directory, even
-with `--read-only`; workers in this container share it. Size shared memory for
-the configured cache capacity. Do not bake `.env` or secrets into the image.
+The Rust public-key cache uses System V shared memory, including with
+`--read-only`; workers in this container share its IPC namespace. No cache
+directory is required. Do not bake `.env` or secrets into the image.
 The probe accepts `--url` and `--timeout`, and returns 0 only for HTTP 200.
 The image performs no schema migrations or permission seeding on startup.
 
@@ -327,23 +327,11 @@ After a successful lookup, a dedicated HS256 secret signs a permission token val
 
 ## Shared key cache
 
-Every API worker on a host shares one in-memory cache for 32-byte keys, provided by the local [`flowform-cache`](packages/flowform-cache/README.md) package. Each worker opens its own handle during application startup, never in the app factory, so it is safe with `uvicorn --workers N`, gunicorn `--preload`, and `--reload`. A key set by one worker is readable by the others, for example after `uv run --env-file .env uvicorn app.core.app:create_app --factory --workers 4`.
+Every API worker in the same IPC namespace shares a Rust cache of survey encryption and linkage public keys, provided by [`flowform-cache`](packages/flowform-cache/README.md). Each entry is identified by the numeric survey ID and key version and holds both 1,216-byte profile-1 public keys. Rust owns shared memory, slot selection, TTL, eviction, integrity checks and process synchronization; Python only wires the dependency and retrieves database values on misses.
 
-Handlers receive the worker's handle as the `key_cache` dependency:
+Workers attach during application startup. `FLOWFORM_CACHE_NAME` and `FLOWFORM_CACHE_CAPACITY` must match across workers; no directory setting is used. The default 1,000 slots use about 2.5 MB. The cache uses Linux System V shared memory and creates no files. Workers in separate containers must share an IPC namespace to share it.
 
-```python
-from flowform_cache import SharedKeyCache
-from litestar import get
-from litestar.di import NamedDependency
-from litestar.params import SkipValidation
-
-
-@get("/example", sync_to_thread=False)
-def example(key_cache: NamedDependency[SkipValidation[SharedKeyCache]]) -> None:
-    key = key_cache.get(f"tenant/{tenant_id}/survey/{survey_id}/key/{version}")
-```
-
-`get`, `set`, and `delete` are synchronous and never wait for a lock, so call them directly from async handlers. A miss, a busy slot, or a failed `set` is normal; fall back to the source of truth. `FLOWFORM_CACHE_NAME`, `FLOWFORM_CACHE_CAPACITY`, and `FLOWFORM_CACHE_DIRECTORY` configure it; workers share it only when all three match. Startup fails if an existing mapping has a different capacity or the directory is not private tmpfs. The cache is per host: workers on different machines or containers without a shared `/dev/shm` do not share it. In Docker, run all workers in one container or share an IPC namespace.
+`get(survey_id, key_version, expected_digest=...)` returns both public keys and the protocol version, or a miss. `insert(...)` returns the public-key fingerprint for the access token, even if contention prevents insertion. Signed fingerprints are checked in Rust; a miss reads the pinned key version from the database. Slot operations never wait for a lock, and collisions replace an existing entry. Expiry is lazy, with no cleanup worker or scan. A worker shutdown only detaches its view. Remove the shared name with `unlink()` during deployment teardown, after workers stop opening it; changing capacity requires a fresh name or removal of the old segment.
 
 Survey and project contracts, the permission query, Auth0 Management API operations, Valkey wiring, speculative execution, and worker jobs are future feature work.
 

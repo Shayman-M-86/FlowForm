@@ -14,9 +14,9 @@ slice. The implementation follows these steps:
    as authority. Compile field definitions from the retained published document.
 2. Implement profile 1 key/locator protection, snapshot encryption and recovery.
    Use the existing hybrid key representation and the library's single-shot HPKE.
-3. Issue an independent asymmetric write JWT. Start a session and consume its
-   assigned link in one core transaction. Provision survey keys lazily while the
-   survey is locked, including for surveys published before this migration.
+3. Resolve access with one database read and sign its identity plan. Start
+   applies that plan, recognition rotation, assigned-link consumption and session
+   creation in one atomic SQL statement. Publishing provisions the survey keys.
 4. Implement complete-snapshot saves with one conditional PostgreSQL upsert.
    Keep Auth0, permissions, core access and KMS off this execution path.
 5. Implement completion as an idempotent lifecycle acknowledgement of an observed
@@ -28,8 +28,8 @@ slice. The implementation follows these steps:
 
 These steps are implemented. Verification includes signed credentials, actual
 hybrid encryption/decryption, negative contexts and service/HTTP tests with fake
-persistence. PostgreSQL concurrency and live KMS checks remain deployment checks;
-they have not been run against a database or AWS account.
+persistence. PostgreSQL tests also cover statement counts, rollback and racing
+identity changes/link consumption. Live AWS KMS checks remain deployment checks.
 
 ## HTTP contract
 
@@ -59,6 +59,36 @@ The response includes `status`, `started_at`, `expires_at`, `subject_code`,
 `submission_token` and `completion_token`. It does not repeat the survey
 document: render the one resolution returned. The access token pins that
 version, so the session is for it even if publishing changed after the resolve.
+It also carries what start needs from that version and the survey's active key:
+the compiled answer definitions, the key version and the SHA-256 digest of its
+two public keys. Resolution puts those public keys in the shared Rust public-key cache
+by survey ID and key version; start takes them from there, or reads them on a miss, and
+uses them only when their digest is the signed one. Start opens no secret and
+makes no KMS call. A version without compiled definitions, or a survey without
+an active key, is refused at resolution.
+Resolution writes no database state and sets no recognition cookie. Its JWT
+also carries a pregenerated subject ID when needed, the pinned response-store
+ID, subject code, expected ownership, account binding/merge instructions and
+browser-token rotation instructions. The browser credential itself is generated
+at start and never carried in the access JWT. Start checks current version, store and subject state
+inside the combined write; stale identity plans fail without partial changes.
+Foreign keys enforce resource ownership, one-hop aliases preserve histories,
+and statement-end uniqueness permits an atomic account transfer. Apply core
+migration `0004_subject_account_transfer.py` before enabling this workflow.
+
+| Phase | Cache hit | Cache miss |
+| --- | --- | --- |
+| Resolution | 1 read, 0 writes | 1 read, 0 writes |
+| Start | 0 standalone reads, 1 combined write | 1 key read, 1 combined write |
+
+These counts exclude transaction management. Public-key cache contention,
+eviction or substitution falls back to the pinned key version and signed hash.
+Neither phase calls KMS or an external cache service. General-access plans can
+start again using their pregenerated subject; rotation issues a fresh browser
+credential with each successful start. An
+assigned single-use link admits only one successful start.
+
+Start sets the recognition cookie only after its transaction commits.
 The recognition cookie is Secure, HttpOnly and SameSite=Lax, scoped to
 `/respondent`; its database form is a SHA-256 hash. Recognition associates a
 project subject, not an old attempt. Configured CORS origins allow credentials;
@@ -116,7 +146,8 @@ claims are `iss`, `aud`, `exp`, `jti`, `protocol_version`,
 `session_public_key`, `response_locator`, `store_namespace`, `answer_definitions`.
 `jti` is independent random credential identity, not a core session ID.
 `answer_definitions` is the version's compiled definitions string, stored when
-the version was published and copied unchanged; see profile 1 for its encoding.
+the version was published and copied unchanged through the survey access token;
+see profile 1 for its encoding.
 Binary claims use canonical unpadded base64url. PyJWT verifies the signature,
 configured algorithm, issuer, audience and expiry. Dedicated keys and audiences
 establish token purpose; header type is descriptive. Namespace selection and
@@ -127,7 +158,7 @@ the verifier and its public keys. The initial monolith still holds all roles
 in one process; this is logical separation, not process-compromise isolation.
 
 Initial bounds: 1,000 fields/answers, 100 options per choice field and a
-2 MiB save body. JWTs, snapshots and compiled definitions have no separate byte cap. Text and collection bounds also come
+2 MiB start/save body. JWTs, snapshots and compiled definitions have no separate byte cap. Text and collection bounds also come
 from the shared survey models. Integer answers are within JavaScript's exact
 signed integer range; finite floating-point numbers use the existing number
 specification, without invented decimal-step semantics. Dates use canonical

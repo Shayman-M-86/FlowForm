@@ -25,7 +25,7 @@ from app.models.schema.types import ProtocolVersion, SurveyId, SurveyKeyVersionI
 
 
 class SurveyKeyVersion(CoreBase, kw_only=True):
-    """One version of a survey's keys: its hybrid encryption pair and its linkage key.
+    """One version of a survey's keys: its hybrid encryption pair and its hybrid linkage pair.
 
     The two keys rotate together as one version but stay cryptographically
     independent, each with its own KMS key:
@@ -33,14 +33,17 @@ class SurveyKeyVersion(CoreBase, kw_only=True):
     - The hybrid post-quantum encryption pair (PK_survey, SK_survey; X-Wing
       preferred): the public key hybrid-HPKE-protects complete session private
       material; the KMS-wrapped private material recovers it.
-    - The linkage key (K_link): symmetric, KMS-wrapped, AES-256-GCM-protects
-      each session's random response locator.
+    - The hybrid linkage pair (PK_link, SK_link): the public key
+      hybrid-HPKE-protects each session's random response locator; the
+      KMS-wrapped private key recovers it.
+
+    Session start uses only the two public keys, so it needs no KMS call.
 
     Key and payload sizes come from the row's protocol profile; the old fixed
     32-byte classical sizes no longer apply, so only non-empty checks live here.
 
-    Rotating only one key still creates a new version, copying the other key's
-    wrapped value unchanged (11-key-lifecycle.md).
+    Rotating only one pair still creates a new version, copying the other
+    pair's public key and wrapped private key unchanged (11-key-lifecycle.md).
     """
 
     __tablename__ = "survey_key_versions"
@@ -54,7 +57,10 @@ class SurveyKeyVersion(CoreBase, kw_only=True):
     public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     # Complete hybrid private material (both components), as an unmodified KMS ciphertext blob.
     wrapped_private_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    wrapped_linkage_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # Complete hybrid PK_link, in the same representation as public_key.
+    linkage_public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # Complete hybrid SK_link material, as an unmodified KMS ciphertext blob.
+    wrapped_linkage_private_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     # Immutable KMS key references: a current alias cannot recover data after rotation.
     encryption_kms_key_arn: Mapped[str] = mapped_column(Text, nullable=False)
     linkage_kms_key_arn: Mapped[str] = mapped_column(Text, nullable=False)
@@ -71,7 +77,8 @@ class SurveyKeyVersion(CoreBase, kw_only=True):
         CheckConstraint("protocol_version > 0", name="ck_survey_key_versions_protocol_version_valid"),
         CheckConstraint("octet_length(public_key) > 0", name="ck_survey_key_versions_public_key_len"),
         CheckConstraint("octet_length(wrapped_private_key) > 0", name="ck_survey_key_versions_wrapped_private_key_len"),
-        CheckConstraint("octet_length(wrapped_linkage_key) > 0", name="ck_survey_key_versions_wrapped_linkage_key_len"),
+        CheckConstraint("octet_length(linkage_public_key) > 0", name="ck_survey_key_versions_linkage_public_key_len"),
+        CheckConstraint("octet_length(wrapped_linkage_private_key) > 0", name="ck_survey_key_versions_wrapped_linkage_private_key_len"),
         CheckConstraint(
             "char_length(btrim(encryption_kms_key_arn)) BETWEEN 1 AND 2048",
             name="ck_survey_key_versions_encryption_kms_key_arn_len",

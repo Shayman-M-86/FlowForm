@@ -414,7 +414,11 @@ def test_frozen_profile_fixture_recovers_with_exact_context_bytes():
     survey = HybridPrivateKey.from_private_bytes(binary("survey_private_key"))
     raw = suite(PROFILE).decrypt(binary("protected_session_private_key"), survey.hpke_private_key(), info=private_info)
     private = HybridPrivateKey.from_private_bytes(raw)
-    locator = open_locator(binary("protected_response_locator"), binary("linkage_key"), locator_info)
+    # SK_link in the FlowForm 96-byte representation, matching its stored public key.
+    linkage = HybridPrivateKey.from_private_bytes(binary("linkage_private_key"))
+    assert linkage.public_bytes() == binary("linkage_public_key")
+    assert len(binary("protected_response_locator")) == 1168
+    locator = open_locator(binary("protected_response_locator"), linkage, PROFILE, locator_info)
     assert locator == binary("response_locator")
     assert context("submission-snapshot", PROFILE, "response", locator, 12) == binary("snapshot_info")
     restored = decrypt_snapshot(binary("encrypted_snapshot"), private, PROFILE, "response", locator, 12)

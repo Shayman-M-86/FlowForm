@@ -213,13 +213,14 @@ survey_links
 ## Survey keys
 
 ```
-survey_key_versions                         -- both survey keys, rotated together
+survey_key_versions                         -- both survey key pairs, rotated together
   survey_id               bigint       pk  -> surveys.id            on delete cascade
   version                 smallint     pk
   protocol_version        smallint
   public_key              bytea               -- PK_survey, complete hybrid (X-Wing preferred)
   wrapped_private_key     bytea               -- SK_survey hybrid material, KMS-wrapped
-  wrapped_linkage_key     bytea               -- K_link, KMS-wrapped
+  linkage_public_key      bytea               -- PK_link, complete hybrid; seals response locators
+  wrapped_linkage_private_key bytea           -- SK_link hybrid material, KMS-wrapped
   encryption_kms_key_arn  text
   linkage_kms_key_arn     text
   created_at              timestamptz  = now()
@@ -293,7 +294,7 @@ submission_sessions                         -- one attempt at one pinned survey 
   protocol_version             smallint
   session_public_key           bytea        -- PK_session, complete hybrid; also in the JWT
   protected_private_key        bytea        -- SK_session hybrid material, hybrid-HPKE-sealed to PK_survey; includes its enc
-  protected_response_locator   bytea        -- random 32-byte locator, AES-GCM under K_link; includes its nonce
+  protected_response_locator   bytea        -- random 32-byte locator, hybrid-HPKE-sealed to PK_link (enc || ciphertext)
   (project_id, survey_id)          -> surveys.(project_id, id)                 on delete restrict
   (survey_id, survey_version_id)   -> survey_versions.(survey_id, id)          on delete restrict
   (survey_id, key_version)         -> survey_key_versions.(survey_id, version) on delete restrict

@@ -1,5 +1,5 @@
-"""A process-shared cache for fixed-size keys, independent of application code."""
+"""Rust shared-memory cache for survey encryption and linkage public keys."""
 
-from ._native import SharedKeyCache
+from ._native import SurveyPublicKeyCache, public_keys_digest
 
-__all__ = ["SharedKeyCache"]
+__all__ = ["SurveyPublicKeyCache", "public_keys_digest"]

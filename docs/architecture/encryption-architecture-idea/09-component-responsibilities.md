@@ -13,7 +13,7 @@
 | Sign submission JWT | Yes | No | No | No |
 | Verify using public signing keys | As needed | Yes | As needed | As needed |
 | Unwrap survey private encryption material | Not needed for normal issuance | No | Yes | No |
-| Unwrap survey linkage key | Yes under symmetric design | No | Yes | Yes |
+| Unwrap survey linkage private key | No: seals to `PK_link` | No | Yes | Yes |
 | New session private material/locator | Transient at generation | No private material; locator from JWT | Recovered when authorised | Locator only |
 | Plaintext answers | Not needed | Whole current snapshot transiently | Permitted historical snapshots | Not needed |
 | Response access | None at session creation | Conditional write; no historical answer reads | Bounded locator reads | Deletes by recovered locator |
@@ -60,7 +60,7 @@ invalidate existing save JWTs.
 
 Cleanup belongs in a background workflow. It reads session expiry/status,
 recovers locators, deletes responses and then removes core recovery material.
-It needs linkage-key access, not answer-decryption authority. It must settle
+It needs `SK_link` access, not answer-decryption authority. It must settle
 outstanding write authority before deletion to prevent recreation.
 
 ## Placement and isolation

@@ -1,7 +1,9 @@
 # Immutable submission profile 1
 
 Frozen 8 December 2026; redrafted in place 10 December 2026, before any real
-responses were stored, for integer keys, typed answers and compiled definitions.
+responses were stored, for integer keys, typed answers and compiled definitions;
+redrafted in place again 12 December 2026, still before any real responses, for
+an asymmetric linkage key pair in place of the symmetric linkage key.
 Source implementations are
 `app/capabilities/encryption/{keys,snapshots,survey_keys,tokens}.py` and the
 answer and definition models in `app/models/schema/survey_document/{answers,definitions}.py`. Stored recovery fixture:
@@ -19,22 +21,24 @@ Changes to these encodings/semantics require a new application profile number.
 
 ## Keys and framing
 
-- Survey and session pairs are independently generated ML-KEM-768 and X25519
+- Survey encryption, survey linkage and session pairs are independently generated ML-KEM-768 and X25519
   components. Private encoding: 64-byte ML-KEM seed followed by 32-byte X25519
   private scalar. This 96-byte application encoding is not the standard X-Wing
   32-byte seed representation. Public encoding: 1,184-byte ML-KEM public key
   followed by 32-byte X25519 public key.
-- Session-private-key protection and snapshot protection use the hybrid suite
-  above. A fresh encapsulation is generated on each call. Output is the library's
-  `enc || ciphertext`: 1,120-byte encapsulation and a 16-byte AEAD tag in addition
-  to plaintext. A protected 96-byte private key is 1,232 bytes.
-- Linkage keys and response locators are independently random 32-byte values.
-  AES-256-GCM locator protection uses a fresh random 12-byte nonce and stores
-  `nonce || ciphertext || tag`, 60 bytes total. The locator context below is AAD.
-- Survey private/linkage material is KMS symmetric-encrypted with the exact
-  context below. Store the unmodified ciphertext and the returned actual key ARN
-  for each secret. Each newly provisioned survey key version generates both
-  secrets afresh; copying ciphertext into another contextual version is forbidden.
+- Session-private-key protection, locator protection and snapshot protection
+  use the hybrid suite above. A fresh encapsulation is generated on each call.
+  Output is the library's `enc || ciphertext`: 1,120-byte encapsulation and a
+  16-byte AEAD tag in addition to plaintext. A protected 96-byte private key is
+  1,232 bytes.
+- Response locators are independently random 32-byte values, sealed to the
+  survey linkage public key (`PK_link`): 1,168 bytes. The locator context below is
+  the HPKE `info`.
+- Both survey private keys (encryption and linkage, 96 bytes each) are KMS
+  symmetric-encrypted with the exact context below, each under its own KMS key.
+  Store the unmodified ciphertext and the returned actual key ARN for each
+  secret. Each newly provisioned survey key version generates both pairs afresh;
+  copying ciphertext into another contextual version is forbidden.
 
 ## Authenticated contexts
 
@@ -52,7 +56,7 @@ session private HPKE info:
 CBOR(["flowform:session-private-key", 1, environment, survey_id,
       session_uuid_text, survey_key_version, session_public_key])
 
-locator AES-GCM AAD:
+locator HPKE info:
 CBOR(["flowform:response-locator", 1, environment, survey_id,
       session_uuid_text, survey_key_version])
 ```
@@ -62,7 +66,7 @@ AAD. KMS encryption context is an unordered string map with exactly these names:
 
 ```text
 environment = deployment identifier
-purpose = "flowform:survey-private-key" OR "flowform:survey-linkage-key"
+purpose = "flowform:survey-private-key" OR "flowform:survey-linkage-private-key"
 survey = decimal survey ID
 key_version = decimal survey key version
 protocol = "1"
@@ -117,8 +121,8 @@ definitions have no additional byte caps; recovery constructs the canonical snap
 
 The `answer_definitions` claim is a string: canonical unpadded base64url of one
 zstd frame containing JSON. Publication compiles it from the validated document
-and stores it in `survey_versions.answer_definitions`; session start copies it
-into the JWT. The JSON is an array of positional definitions. Each starts with
+and stores it in `survey_versions.answer_definitions`; resolution copies it into
+the survey access token and session start copies it from there into the JWT. The JSON is an array of positional definitions. Each starts with
 its type, then its fields in exactly this order:
 
 | Type | Positional fields after the type |

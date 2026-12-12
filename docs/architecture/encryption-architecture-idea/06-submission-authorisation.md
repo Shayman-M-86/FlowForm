@@ -43,15 +43,18 @@ the hybrid public key; the compiled definitions grow slowly with survey size.
 ## Compiled answer definitions
 
 A survey version's answer definitions are compiled once, when the version is
-published, and stored beside its content. Session start copies the stored
-string into the JWT unchanged; it neither reads nor validates the document.
+published, and stored beside its content. Resolution reads the stored string
+with the published version and signs it into the survey access token; session
+start copies it from that token into the JWT unchanged. Start neither reads the
+definitions from the database nor reads or validates the document.
 
 ```mermaid
 flowchart LR
     Publish["Publish: validated document"] --> Compile["Compile definitions"]
     Compile --> Encode["Positional JSON, zstd, base64url"]
     Encode --> Store["survey_versions.answer_definitions"]
-    Store --> Start["Session start copies it into the JWT"]
+    Store --> Resolve["Resolution signs it into the access token"]
+    Resolve --> Start["Session start copies it into the JWT"]
     Start --> Save["Save: verify JWT, then decode the claim"]
 ```
 

@@ -24,7 +24,7 @@ keys. Pure ML-KEM and classical X25519 alone are not the revised direction.
 | Concern | Mechanism |
 | --- | --- |
 | Who can read a submission? | Independent survey/session hybrid encryption keys; protected private keys in core |
-| Where is it stored? | One random 32-byte response locator, protected under the survey linkage key in core |
+| Where is it stored? | One random 32-byte response locator, sealed to the survey linkage public key in core |
 | What may this request write? | One signed JWT authenticating the public key, locator, destination and answer definitions |
 | Which snapshot wins? | Atomically accept only an incoming revision strictly greater than the stored revision |
 | How does a participant continue elsewhere? | They start a new session; participant resumption is not supported |
@@ -46,11 +46,12 @@ flowchart LR
 
 ## Lifecycle
 
-1. Create independent hybrid survey encryption keys and a separate symmetric
-   linkage protection key. Protect survey secrets using AWS KMS.
+1. Create independent hybrid survey encryption and linkage key pairs. Protect
+   both private keys using AWS KMS, each under its own KMS key.
 2. Start a session against an immutable survey definition. Generate independent
-   hybrid session keys and one random locator. Protect the session private key
-   with the survey public key, and the locator with the survey linkage key.
+   hybrid session keys and one random locator. Seal the session private key to
+   the survey public key, and the locator to the survey linkage public key.
+   Only public keys are used, so starting makes no KMS call.
 3. Commit the session and recovery material in core before returning one signed
    JWT carrying the session public key, locator, namespace, protocol, expiry
    and complete answer definitions/constraints.

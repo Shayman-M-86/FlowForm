@@ -6,9 +6,9 @@
 
 ## Survey creation and publication
 
-Generate independent hybrid survey encryption keys and a separate random
-symmetric linkage key. Protect survey secrets through KMS using distinct
-purposes and immutable version references.
+Generate an independent hybrid survey encryption pair and a separate hybrid
+linkage pair. Protect both private keys through KMS using distinct purposes,
+separate KMS keys and immutable version references.
 
 Retain an immutable published definition with stable question/instance
 identities and supported answer constraints. New publication must not mutate
@@ -21,19 +21,23 @@ lazy remains an implementation choice; material must exist before issuance.
 sequenceDiagram
     participant Browser
     participant Core as Core issuer
+    participant Cache as Rust public-key cache
     participant DB as Core database
-    participant KMS
+    Browser->>Core: Resolve link or public survey
+    Core->>DB: Entry access, published version, definitions, active key's public keys
+    Core->>Cache: Public keys by survey ID and key version
+    Core-->>Browser: Access token: pinned ids, identity plan, definitions, key version, digest
     Browser->>Core: Start new survey attempt
-    Core->>DB: Resolve entry access, pinned definition and key version
-    opt Linkage key needs unwrapping
-        Core->>KMS: Recover K_link
-        KMS-->>Core: Linkage key
+    Core->>Cache: Public keys by survey ID and key version; verify signed digest
+    opt Miss, or digest differs
+        Core->>DB: Pinned key version's public keys
+        Core->>Cache: Refill
     end
     Note over Core: Generate hybrid session pair + random response locator
-    Note over Core: Hybrid-wrap private material; protect locator with K_link
-    Core->>DB: Commit session + recovery material + link consumption
+    Note over Core: Seal private material to PK_survey and locator to PK_link
+    Core->>DB: One atomic statement: current checks + identity + recognition + link + session
     DB-->>Core: Committed
-    Core-->>Browser: One signed JWT with complete answer definitions
+    Core-->>Browser: Submission JWT + credentials + committed recognition cookie
 ```
 
 The browser receives no private material or symmetric encryption secret.
@@ -121,7 +125,7 @@ activity timestamp.
 1. Enforce current permission for plaintext results or export.
 2. Read core sessions, pinned definitions, namespaces and recovery material,
    grouped by immutable key versions.
-3. Unwrap required survey hybrid private material and linkage keys through KMS.
+3. Unwrap required survey hybrid encryption and linkage private material through KMS.
 4. Recover each session's complete hybrid private material and its random locator.
 5. Fetch one current response row per session, batching across sessions.
 6. Check protocol agreement, reconstruct context including stored revision,

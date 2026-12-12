@@ -1,12 +1,10 @@
 """Profile 1 framing and contextual protection. No database or HTTP dependencies."""
 
-from secrets import token_bytes
 from uuid import UUID
 
 import cbor2
 import msgspec
 from cryptography.hazmat.primitives import hpke
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.capabilities.encryption.keys import HybridPrivateKey, load_public_key
 from app.capabilities.encryption.protocol import get_profile
@@ -32,13 +30,13 @@ def locator_context(environment: str, survey_id: int, session_id: UUID, key_vers
     return context("response-locator", protocol, environment, survey_id, str(session_id), key_version)
 
 
-def protect_locator(locator: bytes, linkage_key: bytes, info: bytes) -> bytes:
-    nonce = token_bytes(12)
-    return nonce + AESGCM(linkage_key).encrypt(nonce, locator, info)
+def protect_locator(locator: bytes, linkage_public_key: bytes, protocol: ProtocolVersion, info: bytes) -> bytes:
+    """Seal the locator to PK_link: enc || ciphertext, like the session private key."""
+    return suite(protocol).encrypt(locator, load_public_key(linkage_public_key), info=info)
 
 
-def open_locator(protected: bytes, linkage_key: bytes, info: bytes) -> bytes:
-    return AESGCM(linkage_key).decrypt(protected[:12], protected[12:], info)
+def open_locator(protected: bytes, linkage_private_key: HybridPrivateKey, protocol: ProtocolVersion, info: bytes) -> bytes:
+    return suite(protocol).decrypt(protected, linkage_private_key.hpke_private_key(), info=info)
 
 
 def encode_snapshot(snapshot: SubmissionSnapshot) -> bytes:

@@ -6,8 +6,10 @@ profile 1 did not produce durable application data. Changes to ciphertext,
 contexts, validation or key representation require a new profile number.
 
 The hybrid construction uses cryptography 50.0.2's MLKEM768_X25519 /
-HKDF_SHA256 / AES_256_GCM single-shot API at both asymmetric layers.
-Survey KMS protection, locator AEAD, snapshot CBOR, key representation and
+HKDF_SHA256 / AES_256_GCM single-shot API at every asymmetric layer: session
+private keys and response locators sealed to the survey's two public keys, and
+snapshots sealed to the session's.
+Survey KMS protection, locator sealing, snapshot CBOR, key representation and
 validation contracts are all part of that profile. Keep old decoders and
 fixtures when adding a new profile; protocol_version never negotiates
 arbitrary algorithms from a request.
@@ -49,8 +51,9 @@ class ProtocolProfile:
     """
 
     version: ProtocolVersion
-    # Hybrid HPKE for both asymmetric layers: snapshots sealed to PK_session and
-    # SK_session sealed to PK_survey (03-key-hierarchy.md, 04-encryption-protocol.md).
+    # Hybrid HPKE for every asymmetric layer: snapshots sealed to PK_session,
+    # SK_session to PK_survey and locators to PK_link (03-key-hierarchy.md,
+    # 04-encryption-protocol.md).
     hpke_suite: HpkeSuite
 
 

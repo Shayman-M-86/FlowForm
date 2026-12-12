@@ -45,7 +45,7 @@ The JWT separately uses its JOSE transport encoding.
 | --- | --- |
 | Submission snapshot | `enc ‖ ciphertext`, including the AEAD tag |
 | Session hybrid private material | `enc ‖ ciphertext`, including both private components in the protected plaintext |
-| Response locator protected under `K_link` | `nonce (12) ‖ ciphertext (32 + 16)`, 60 bytes |
+| Response locator sealed to `PK_link` | `enc ‖ ciphertext (32 + 16)`, 1,168 bytes |
 | KMS-protected survey secrets | Unmodified KMS ciphertext blobs; secret representation must be specified |
 
 For X-Wing, `enc` is 1,120 bytes; AES-GCM adds a 16-byte tag. Snapshot
@@ -122,12 +122,12 @@ ID, JWT identifier or public-key fingerprint as response metadata.
 | Protected material | Protection | Contextual binding |
 | --- | --- | --- |
 | Survey hybrid private material | KMS symmetric encryption | Environment, purpose, survey, immutable key version and format |
-| Survey linkage key | KMS symmetric encryption | Environment, distinct purpose, survey, immutable key version and format |
+| Survey linkage private material | KMS symmetric encryption | Environment, distinct purpose, survey, immutable key version and format |
 | Session hybrid private material | Hybrid HPKE to `PK_survey` | Distinct purpose, environment, survey/session, survey key version, session public key and format |
-| Response locator | AES-256-GCM under `K_link` | Distinct locator-protection purpose, environment, survey/session, survey key version and format |
+| Response locator | Hybrid HPKE to `PK_link` | Distinct locator-protection purpose, environment, survey/session, survey key version and format |
 
-Use fresh 96-bit nonces for locator protection and enforce the chosen
-per-key usage/rotation budget. Bind the new protected-locator purpose
+Locator protection uses a fresh encapsulation per session, like every HPKE
+seal, so it needs no nonce budget. Bind the protected-locator purpose
 explicitly; it is not an HMAC addressing-secret payload.
 Keep secrets and personal information out of visible KMS contexts.
 

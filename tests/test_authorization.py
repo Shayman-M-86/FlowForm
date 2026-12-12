@@ -272,7 +272,21 @@ def test_application_error_does_not_issue_token(configured_client, key):
         (tokens.PermissionTokens, {"user_id": str(ACTOR), "project_id": 1, "survey_id": None, "permissions": ["survey:view"]}),
         (
             SurveyAccess,
-            {"project_id": 1, "survey_id": 2, "version_id": 3, "subject_id": str(ACTOR), "user_id": None, "link_id": None, "single_use": False},
+            {
+                "project_id": 1,
+                "survey_id": 2,
+                "version_id": 3,
+                "subject_id": str(ACTOR),
+                "identity": {"subject_code": "subject", "subject_user_id": None},
+                "response_store_id": 4,
+                "assigned_subject_id": None,
+                "user_id": None,
+                "link_id": None,
+                "single_use": False,
+                "key_version": 1,
+                "public_keys_digest": "digest",
+                "answer_definitions": "compiled",
+            },
         ),
         (
             SurveyInvitations,
@@ -539,7 +553,7 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
     client, lookup, _ = configured_client
     reached = []
 
-    async def resolve_link(self, session, user_id, invitation, recognition_token):
+    async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
         reached.append(user_id)
         raise LinkNotFoundError
 

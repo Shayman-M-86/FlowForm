@@ -1,23 +1,14 @@
-"""Core-database queries for respondent resolution, account binding, browser
-recognition and the public survey catalogue.
-
-Nothing here takes a lock. Concurrent changes to the same subjects are refused
-by project_subjects' constraints: one-hop aliases, no account on an alias, one
-subject per account. They are also refused by attach_account's check that the
-subject still has no account. Each refusal is a SubjectChangedError, and the
-transaction rolls back.
-"""
+"""Read-only respondent context and catalogue queries; one read per resolution."""
 
 from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, UniqueViolationError
-from sqlalchemy import Row, Select, case, func, insert, literal, or_, select, update
+from sqlalchemy import Row, Select, case, func, literal, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute, aliased, defer
+from sqlalchemy.orm import InstrumentedAttribute, aliased, defer, load_only
 
 from app.features.respondent.errors import SubjectChangedError
-from app.features.respondent.schemas import Recognition
-from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyLink, SurveyVersion, User, document_json
-from app.models.schema.types import ProjectId, Slug, SubjectCode, SubjectId, SurveyLinkId, Timestamp, UserId
+from app.models.orm import ProjectSubject, ProjectSubjectToken, Survey, SurveyKeyVersion, SurveyLink, SurveyVersion, User, document_json
+from app.models.schema.types import ProjectId, Slug, SurveyLinkId, UserId
 
 SUBJECT_RULES = {
     "fk_project_subjects_canonical_subject",
@@ -29,6 +20,25 @@ SUBJECT_RULES = {
 # An entry reads its published document as JSON text (``content_json``) to send
 # it on unparsed; the parsed ``content`` is never loaded, and touching it raises.
 SENT_DOCUMENT = defer(SurveyVersion.content, raiseload=True)
+# An entry reads its survey's active key for the access token, public keys
+# only; touching a wrapped private key raises.
+PUBLIC_KEYS = load_only(
+    SurveyKeyVersion.survey_id,
+    SurveyKeyVersion.version,
+    SurveyKeyVersion.protocol_version,
+    SurveyKeyVersion.public_key,
+    SurveyKeyVersion.linkage_public_key,
+    raiseload=True,
+)
+
+
+def with_active_key(statement: Select) -> Select:
+    """Add the survey's active key version (``SurveyKeyVersion``), or None without one."""
+    return (
+        statement.add_columns(SurveyKeyVersion)
+        .outerjoin(SurveyKeyVersion, (SurveyKeyVersion.survey_id == Survey.id) & SurveyKeyVersion.retired_at.is_(None))
+        .options(PUBLIC_KEYS)
+    )
 
 
 def with_identity(user_id: UserId | None, project_id: InstrumentedAttribute[ProjectId], statement: Select, token_hash: str | None) -> Select:
@@ -68,87 +78,11 @@ def translate(error: IntegrityError) -> Exception:
     return error
 
 
-async def attach_account(session: AsyncSession, user_id: UserId, subject_id: SubjectId) -> None:
-    """Bind the account to a subject that still has none. A concurrent bind
-    that got there first leaves no row to update, so it is not overwritten."""
-    try:
-        attached = await session.scalar(
-            update(ProjectSubject)
-            .where(ProjectSubject.id == subject_id, ProjectSubject.user_id.is_(None))
-            .values(user_id=user_id)
-            .returning(ProjectSubject.id)
-        )
-    except IntegrityError as error:
-        raise translate(error) from error
-    if attached is None:
-        raise SubjectChangedError
-
-
-async def release_account(session: AsyncSession, subject_id: SubjectId) -> None:
-    """Free the subject's account, so it can merge and the account can move."""
-    await session.execute(update(ProjectSubject).where(ProjectSubject.id == subject_id).values(user_id=None))
-
-
-async def merge_subject(session: AsyncSession, project_id: ProjectId, source_id: SubjectId, target_id: SubjectId) -> None:
-    """Preserve histories through aliases, flattening existing aliases to one hop.
-    The source must hold no account. If it gains one concurrently, the merge
-    is refused, so the account is never dropped."""
-    try:
-        await session.execute(
-            update(ProjectSubject)
-            .where(ProjectSubject.project_id == project_id, or_(ProjectSubject.id == source_id, ProjectSubject.canonical_subject_id == source_id))
-            .values(canonical_subject_id=target_id)
-        )
-    except IntegrityError as error:
-        raise translate(error) from error
-
-
-async def get_recognition(session: AsyncSession, project_id: ProjectId, token_hash: str) -> Recognition | None:
-    subject = aliased(ProjectSubject, name="subject")
-    canonical = aliased(ProjectSubject, name="canonical")
-    statement = (
-        select(ProjectSubjectToken.token_hash, subject, canonical)
-        .join(subject, subject.id == ProjectSubjectToken.project_subject_id)
-        .outerjoin(canonical, canonical.id == subject.canonical_subject_id)
-        .where(
-            subject.project_id == project_id,
-            ProjectSubjectToken.token_hash == token_hash,
-            ProjectSubjectToken.revoked_at.is_(None),
-            ProjectSubjectToken.expires_at > func.now(),
-        )
-    )
-    row = (await session.execute(statement)).one_or_none()
-    return Recognition(row.token_hash, row.subject, row.canonical) if row is not None else None
-
-
-async def revoke_recognition(session: AsyncSession, token_hash: str) -> None:
-    await session.execute(update(ProjectSubjectToken).where(ProjectSubjectToken.token_hash == token_hash).values(revoked_at=func.now()))
-
-
-async def insert_recognition(session: AsyncSession, subject_id: SubjectId, token_hash: str, expires_at: Timestamp) -> None:
-    await session.execute(insert(ProjectSubjectToken).values(project_subject_id=subject_id, token_hash=token_hash, expires_at=expires_at))
-
-
-async def create_recognized_subject(
-    session: AsyncSession, user_id: UserId | None, project_id: ProjectId, code: SubjectCode, token_hash: str, expires_at: Timestamp
-) -> ProjectSubject:
-    """Create a subject and its first browser token in one PostgreSQL statement."""
-    created = insert(ProjectSubject).values(project_id=project_id, user_id=user_id, subject_code=code).returning(ProjectSubject).cte("new_subject")
-    token = (
-        insert(ProjectSubjectToken)
-        .from_select(["project_subject_id", "token_hash", "expires_at"], select(created.c.id, literal(token_hash), literal(expires_at)))
-        .cte("new_recognition")
-    )
-    try:
-        return (await session.scalars(select(aliased(ProjectSubject, created)).add_cte(token))).one()
-    except IntegrityError as error:
-        raise translate(error) from error
-
-
 async def get_entry(session: AsyncSession, user_id: UserId | None, link_id: SurveyLinkId, token_hash: str | None) -> Row | None:
-    """The invitation's link, read by its key, with its survey and published version, its assigned subject and
-    that subject's canonical subject (``target``), the caller's account email,
-    and the account and browser identity in the link's project."""
+    """The invitation's link, read by its key, with its survey, published
+    version and active key, its assigned subject and that subject's canonical
+    subject (``target``), the caller's account email, and the account and
+    browser identity in the link's project."""
     assigned = aliased(ProjectSubject, name="assigned")
     target = aliased(ProjectSubject, name="target")
     statement = (
@@ -168,18 +102,20 @@ async def get_entry(session: AsyncSession, user_id: UserId | None, link_id: Surv
         .outerjoin(target, target.id == func.coalesce(assigned.canonical_subject_id, assigned.id))
         .where(SurveyLink.id == link_id)
     )
+    statement = with_active_key(statement)
     return (await session.execute(with_identity(user_id, SurveyLink.project_id, statement, token_hash))).one_or_none()
 
 
 async def get_public_entry(session: AsyncSession, user_id: UserId | None, public_slug: Slug, token_hash: str | None) -> Row | None:
-    """The public survey named by its slug, with its published version and the
-    account and browser identity in its project."""
+    """The public survey named by its slug, with its published version and
+    active key, and the account and browser identity in its project."""
     statement = (
         select(Survey, SurveyVersion, document_json(SurveyVersion.content).label("content_json"))
         .options(SENT_DOCUMENT)
         .outerjoin(SurveyVersion, SurveyVersion.id == Survey.published_version_id)
         .where(Survey.public_slug == public_slug)
     )
+    statement = with_active_key(statement)
     return (await session.execute(with_identity(user_id, Survey.project_id, statement, token_hash))).one_or_none()
 
 

@@ -20,13 +20,13 @@ class ResponseRecovery:
     def __init__(self, keys: SurveyKeys, namespace: str) -> None:
         self.keys, self.namespace = keys, namespace
 
-    async def locator(self, record: SubmissionSession, key: SurveyKeyVersion, *, linkage: bytes | None = None) -> ResponseLocator:
+    async def locator(self, record: SubmissionSession, key: SurveyKeyVersion, *, linkage: HybridPrivateKey | None = None) -> ResponseLocator:
         if record.store_namespace != self.namespace:
             raise SubmissionUnavailable("Historical response namespace is not configured")
         linkage = await self.keys.linkage(key) if linkage is None else linkage
         info = locator_context(self.keys.environment, record.survey_id, record.id, record.key_version, record.protocol_version)
         try:
-            locator = open_locator(record.protected_response_locator, linkage, info)
+            locator = open_locator(record.protected_response_locator, linkage, record.protocol_version, info)
         except (InvalidTag, ValueError) as error:
             raise InvalidProtectedMaterialError from error
         return ResponseLocator(locator)

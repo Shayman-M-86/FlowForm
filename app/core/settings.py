@@ -183,14 +183,12 @@ class Submission(BaseModel):
 
 
 class KeyCache(BaseModel):
-    """Host-wide key cache shared by all workers (app/integrations/key_cache.py).
-    Workers share it only when name, capacity and directory match; use a distinct
-    name per deployment on a shared host. A directory override must be a private
-    (0700) tmpfs directory; the default is /dev/shm."""
+    """Rust survey public-key cache in shared memory. Workers in the same IPC
+    namespace share name and capacity. No directory or filesystem is involved.
+    Each slot holds both profile-1 public keys, so 1,000 slots use about 2.5 MB."""
 
     name: str = Field(default="flowform-api", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-    capacity: int = Field(default=10_000, ge=1, le=1_000_000)
-    directory: Path | None = None
+    capacity: int = Field(default=1_000, ge=1, le=100_000)
 
 
 class FlowForm(BaseModel):

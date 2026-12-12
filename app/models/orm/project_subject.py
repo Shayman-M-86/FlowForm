@@ -65,10 +65,12 @@ class ProjectSubject(CoreBase, kw_only=True):
         UniqueConstraint("project_id", "id", name="uq_project_subjects_project_id_id"),
         UniqueConstraint("project_id", "subject_code", name="uq_project_subjects_project_subject_code"),
         # One subject per account in a project (several NULLs are distinct).
-        UniqueConstraint("project_id", "user_id", name="uq_project_subjects_project_user"),
+        # A single start statement can move an account between two subjects.
+        # Check uniqueness at statement end, regardless of UPDATE row order.
+        UniqueConstraint("project_id", "user_id", name="uq_project_subjects_project_user", deferrable=True),
         # Aliases are one hop deep, so no chain or cycle can form. The database
-        # refuses a merge that races another merge of the same subjects; there are
-        # no locks. Re-pointing a subject and its aliases in one statement passes,
+        # refuses inconsistent merges; start also locks their roots in UUID order.
+        # Re-pointing a subject and its aliases in one statement passes,
         # because the key is checked when the statement ends.
         UniqueConstraint("project_id", "id", "is_canonical", name="uq_project_subjects_project_id_id_canonical"),
         ForeignKeyConstraint(

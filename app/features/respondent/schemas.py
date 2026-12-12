@@ -96,8 +96,8 @@ class StartSessionResponse(msgspec.Struct, kw_only=True):
     started_at: Timestamp
     expires_at: Timestamp
     subject_code: str
-    submission_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
-    completion_token: str  # flowcheck: ignore[FF-R5-010] issuing the session's credentials to the respondent is this endpoint's purpose
+    submission_token: str
+    completion_token: str
 
 
 def revision_value(value: str) -> int:

@@ -9,7 +9,7 @@ remain open. Participant resumption is excluded.**
 
 Record immutable survey key versions, protocol profiles and signing-key
 identifiers. Survey versions hold the hybrid encryption pair and independent
-linkage key with separate KMS references. New sessions use active material;
+hybrid linkage pair with separate KMS references. New sessions use active material;
 historical recovery uses recorded versions.
 
 The protocol covers the hybrid KEM/KDF/AEAD, complete private/public key
@@ -29,7 +29,7 @@ scheme.
 | --- | --- |
 | KMS wrapping root | Preserve decryption access or reprotect survey secrets; automatic root rotation does not rewrite application data |
 | Survey hybrid encryption pair | Keep old protected private material, or hybrid-rewrap the same session private material with an explicit context/version transition |
-| Survey linkage key | Keep old protected key, or open and reprotect the same locator so its response address stays stable |
+| Survey linkage pair | Keep old protected private key, or open and reseal the same locator to the new `PK_link` so its response address stays stable |
 | Session hybrid private material | Retain for the session; replacing either required component needs explicit snapshot re-encryption and write-authority transition |
 | Response locator | Preserve; replacing it means moving the response row and transitioning credentials |
 | JWT signing key | Distribute new trusted verification keys; retain old ones through the allowed validity/skew window unless revoking |
@@ -62,7 +62,7 @@ that accounts for every issued token, clock skew and in-flight writes.
 1. Prevent further credential issuance for the target session.
 2. Wait until outstanding write authority expires, including skew/in-flight
    handling, or apply an explicit invalidation gate.
-3. Recover and retain the locator using the linkage key.
+3. Recover and retain the locator using `SK_link`.
 4. Delete the response row; retry failures or an already-missing row safely.
 5. Remove core recovery material only after required response deletion.
 6. Apply the separate backup/replica/export retention policy.

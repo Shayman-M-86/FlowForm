@@ -11,14 +11,16 @@ when creating the session. It is the address of that session's one current
 encrypted snapshot. It is not derived from a session UUID, participant,
 question identity or revision.
 
-Protect the locator with the survey's independent symmetric `K_link` using
-the contextual AEAD contract in [protocol](04-encryption-protocol.md). Store
-only the protected locator with the core session, and sign its plaintext
-value into the single submission JWT.
+Seal the locator to the survey's independent hybrid linkage public key
+`PK_link`, with the contextual HPKE contract in
+[protocol](04-encryption-protocol.md). Store only the protected locator with
+the core session, and sign its plaintext value into the single submission JWT.
+Sealing needs only the public key, so issuance holds no linkage secret; only
+`SK_link`, protected by its own KMS key, opens the locator.
 
 ```mermaid
 flowchart LR
-    Random["CSPRNG: 32-byte locator"] --> Protect["Protect under survey K_link"]
+    Random["CSPRNG: 32-byte locator"] --> Protect["Seal to survey PK_link"]
     Protect --> Core[("Protected locator in core session")]
     Random --> JWT["Signed JWT: authorised locator"]
     JWT --> Save["Save endpoint"]
@@ -38,7 +40,7 @@ decrypts the protected core locator nor checks how the issuer generated it.
 The revision changes on accepted saves; the locator remains the same for the
 lifetime of that session.
 
-Authorised result recovery opens the protected locator using `K_link` and
+Authorised result recovery opens the protected locator using `SK_link` and
 fetches one response record. It does not enumerate question UUIDs or derive
 answer addresses. The pinned immutable definition is still needed to interpret
 and validate the decrypted answers.
@@ -53,7 +55,8 @@ The locator is an address, not a credential. Possession of it or of a public
 encryption key does not grant write authority; the signed JWT does.
 Participants and services capturing the JWT learn the locator directly.
 Protecting it in core only conceals linkage from a core-only observer without
-access to the linkage key or captured credentials.
+access to `SK_link` or captured credentials. A process that can start
+sessions holds only `PK_link`, so it cannot open other sessions' locators.
 
 All answers in a response row are intentionally grouped into one opaque
 submission. The row still contains no identity, survey ID, core session UUID
@@ -65,7 +68,7 @@ Authenticate a logical response-store namespace in the JWT and retain it in
 core. Resolve it through local configuration, never a request-provided DSN,
 URL, schema or table name. Locator uniqueness is scoped to that namespace.
 
-Reprotecting the same locator under a rotated `K_link` keeps its address
+Reprotecting the same locator to a rotated `PK_link` keeps its address
 stable. Replacing the locator requires moving the response and transitioning
 write credentials, so it is not ordinary rotation.
 

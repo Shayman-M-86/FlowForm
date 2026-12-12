@@ -76,7 +76,7 @@ async def batch_snapshots(
     Key maps live only for this invocation; missing responses never open a
     survey private key. They are never retained on the shared capability.
     """
-    linkage_keys: dict[tuple[SurveyId, SurveyKeyVersionId], bytes] = {}
+    linkage_keys: dict[tuple[SurveyId, SurveyKeyVersionId], HybridPrivateKey] = {}
     private_keys: dict[tuple[SurveyId, SurveyKeyVersionId], HybridPrivateKey] = {}
     locators = {}
     for row in batch:

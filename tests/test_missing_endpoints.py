@@ -316,7 +316,7 @@ def test_export_explicitly_includes_decrypted_answers(monkeypatch):
     recovery: Any = SimpleNamespace(
         locator=AsyncMock(return_value=b"L" * 32),
         decrypt=AsyncMock(return_value=snapshot),
-        keys=SimpleNamespace(linkage=AsyncMock(return_value=b"K" * 32), private=AsyncMock(return_value=object())),
+        keys=SimpleNamespace(linkage=AsyncMock(return_value=object()), private=AsyncMock(return_value=object())),
     )
     exported = asyncio.run(
         ResultService(recovery).export(

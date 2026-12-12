@@ -1,66 +1,52 @@
-"""Independent-process test worker. Values are synthetic, never real keys."""
+"""Independent cache workers, supervised by the parent test's watchdog."""
 
-import hashlib
 import json
 import os
 import resource
-import signal
 import sys
 import time
 
-from flowform_cache import SharedKeyCache
+from flowform_cache import SurveyPublicKeyCache
 
-mode, directory, raw_options = sys.argv[1:]
-options = json.loads(raw_options)
+mode, name, encoded = sys.argv[1:]
+options = json.loads(encoded)
 while time.monotonic() < options.get("start_at", 0):
     time.sleep(0.001)
 
-if mode == "allocation_failure":
-    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
-    try:
-        SharedKeyCache("shared", 128, directory=directory)
-    except OSError:
-        print(json.dumps({"ok": True}))
-        sys.exit(0)
-    raise AssertionError("allocation above the file-size limit unexpectedly succeeded")
-
-cache = SharedKeyCache("shared", options.get("capacity", 128), directory=directory)
-
+if mode == "no_files":
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+cache = SurveyPublicKeyCache(name, options.get("capacity", 128))
 if mode == "cold":
-    # Contention is intentionally a miss; startup itself must succeed in all
-    # workers without requiring competing writes to win the same slot.
-    assert cache.get("missing") is None
-    print(json.dumps({"ok": True, "pid": os.getpid()}))
+    assert cache.get(42, 1) is None
 elif mode == "read":
-    expected = options.get("value")
-    actual = cache.get(options.get("identifier", "probe"))
-    assert actual == (bytes.fromhex(expected) if expected is not None else None)
-    print(json.dumps({"ok": True}))
+    assert cache.get(42, 1) == (1, b"a" * 1216, b"b" * 1216)
+elif mode in ("no_files", "fork"):
+    digest = cache.insert(42, 1, 1, b"a" * 1216, b"b" * 1216)
+    if mode == "fork":
+        child = os.fork()
+        if child == 0:
+            # One single-threaded worker before fork; inherited shared-memory
+            # mutexes and memory remain usable, without reopening file handles.
+            assert cache.get(42, 1, expected_digest=digest) == (1, b"a" * 1216, b"b" * 1216)
+            cache.insert(42, 2, 1, b"c" * 1216, b"d" * 1216)
+            os._exit(0)
+        _, status = os.waitpid(child, 0)
+        assert os.waitstatus_to_exitcode(status) == 0
+        assert cache.get(42, 2) == (1, b"c" * 1216, b"d" * 1216)
+    else:
+        assert cache.get(42, 1, expected_digest=digest) is not None
 elif mode == "stress":
-    keys = [(f"tenant/7/survey/{i}/key/3", hashlib.sha256(str(i).encode()).digest()) for i in range(32)]
-    hits = writes = 0
-    for i in range(10_000):
-        name, value = keys[i % len(keys)]
+    hits = 0
+    for i in range(5000):
+        survey, version = i % 16 + 1, i % 3 + 1
+        byte = (survey + version) % 250
+        encryption, linkage = bytes([byte]) * 1216, bytes([byte + 1]) * 1216
         if options.get("writer"):
-            writes += cache.set(name, value)
-        result = cache.get(name)
-        assert result is None or result == value
+            cache.insert(survey, version, 1, encryption, linkage)
+        result = cache.get(survey, version)
+        assert result is None or result == (1, encryption, linkage)
         hits += result is not None
     assert hits > 0
-    print(json.dumps({"ok": True, "hits": hits, "writes": writes, "iterations": 10_000}))
-elif mode == "fork":
-    # This worker is single threaded before fork; the outer pytest process uses
-    # exec-based children and a watchdog rather than forking its own test runtime.
-    child = os.fork()
-    if child == 0:
-        try:
-            cache.get("probe")
-        except ValueError as error:
-            os._exit(0 if "after fork" in str(error) else 2)
-        os._exit(3)
-    _, status = os.waitpid(child, 0)
-    assert os.waitstatus_to_exitcode(status) == 0
-    print(json.dumps({"ok": True}))
 else:
     raise ValueError(mode)
+print(json.dumps({"ok": True, "pid": os.getpid()}))

@@ -19,7 +19,8 @@ rationale; earlier "not implemented"/"still needed" notes are historical.
 | Preferred concrete suite | X-Wing / HKDF-SHA256 / AES-256-GCM, pending exact profile/library/encoding freeze | [Protocol](04-encryption-protocol.md) |
 | Hybrid key representation | FlowForm-specific, not standard X-Wing: private = ML-KEM-768 seed (64) ‖ X25519 scalar (32), 96 bytes; public = ML-KEM-768 key (1,184) ‖ X25519 key (32), 1,216 bytes; both survey and session keys | [Protocol](04-encryption-protocol.md) |
 | Survey hierarchy | Independent hybrid survey pair protects complete independent hybrid session private material; KMS protects survey secrets | [Keys](03-key-hierarchy.md) |
-| Linkage | One independently random 32-byte response locator per session, protected under symmetric K_link in core | [Linkage](05-cryptographic-linkage.md) |
+| Linkage | One independently random 32-byte response locator per session, sealed in core to the survey's hybrid linkage public key `PK_link`; `SK_link` is KMS-protected under its own key (12 December 2026, replacing symmetric `K_link`) | [Linkage](05-cryptographic-linkage.md) |
+| Session start inputs | Resolution signs the version's compiled definitions, the key version and the SHA-256 digest of both public keys into the survey access token, and caches both public keys in the shared Rust cache by survey ID and key version; start uses the cache, reads the key version only on a miss, and accepts only keys matching the signed digest. No KMS call at start (12 December 2026) | [Lifecycle](10-execution-lifecycle.md) |
 | JWT | One asymmetrically signed JWT containing key, locator, namespace, protocol, expiry and all answer definitions; the definitions are one compressed claim compiled at publish (10 December 2026) | [Authorisation](06-submission-authorisation.md) |
 | Answer identities | Integer keys scoped to one survey version: fields 1..65535, options/prompts/matches 0..255 within their field; readable field ids compare across versions | [Authorisation](06-submission-authorisation.md) |
 | Requiredness | Respondent client only; not in definitions, not checked on save or completion | [Validation](07-answer-validation.md) |
@@ -66,8 +67,8 @@ The save endpoint needs neither core reads nor historical decryption, signing
 secrets, KMS calls, per-session caches or synchronous core activity writes.
 A conditional database revision comparison is compatible with that contract.
 
-Survey key versions remain append-only with independent encryption/linkage
-secrets and immutable KMS references. Restrictive ownership/deletion
+Survey key versions remain append-only with independent hybrid encryption and
+linkage pairs and immutable KMS references. Restrictive ownership/deletion
 relationships preserve recovery material until response deletion finishes.
 Each namespace resolves through configured routing. Durable protocol versions
 remain immutable.

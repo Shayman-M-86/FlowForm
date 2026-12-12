@@ -101,8 +101,8 @@ class SubmissionSession(CoreBase, kw_only=True):
     session_public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     # Complete hybrid SK_session material, hybrid-HPKE-sealed to PK_survey: enc || ciphertext.
     protected_private_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    # The random 32-byte response locator, AES-256-GCM-sealed under K_link:
-    # nonce (12) || ciphertext (32 + 16). Core never stores it in plaintext.
+    # The random 32-byte response locator, hybrid-HPKE-sealed to PK_link:
+    # enc (1,120) || ciphertext (32 + 16). Core never stores it in plaintext.
     protected_response_locator: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.

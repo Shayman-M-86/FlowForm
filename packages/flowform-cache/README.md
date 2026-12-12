@@ -1,183 +1,109 @@
-# FlowForm shared key cache
+# FlowForm survey public-key cache
 
-A standalone Rust/PyO3 package for sharing 32-byte keys between independent
-Python workers on the same Linux host. It uses private tmpfs mappings, fixed-size
-records, per-slot locks, atomic publication, and TTL. It has no Litestar or
-application dependencies.
+A Linux Rust/PyO3 cache used only for the survey's encryption and linkage public
+keys. One fixed record holds both 1,216-byte profile-1 keys, their protocol
+version, expiry and integrity fingerprint. The lookup identity is the numeric
+`(survey_id, key_version)` pair, so rotating a survey's keys cannot make an old
+access token select a different version.
 
-The API installs it as a runtime dependency from the prebuilt wheel in `wheels/`
-(manylinux_2_28, x86_64, CPython 3.15), so installing the API needs no Rust
-toolchain. After changing the Rust or Python sources, run `./build-wheel.sh`
-(needs `cargo` and `uv`) to rebuild the wheel and refresh the API's lock file.
-Other platforms, such as ARM64 or free-threaded Python, need their own wheel.
+Rust owns allocation, lookup, eviction, TTL and process synchronization. The
+Python application supplies database values and performs database fallback on
+misses. There are no key/blob variants or generic byte-value cache APIs.
 
 ```python
-from flowform_cache import SharedKeyCache
+from flowform_cache import SurveyPublicKeyCache
 
-cache = SharedKeyCache(name="flowform_keys", capacity=10_000)
-
-# Include the tenant, resource, and authoritative key version.
-identifier = f"tenant/{tenant_id}/survey/{survey_id}/key/{key_version}"
-key = cache.get(identifier)
-if key is None:
-    key = await key_service.get_key(survey_id, key_version)
-    cache.set(identifier, key, ttl=300)
+cache = SurveyPublicKeyCache("flowform-api", capacity=1_000)
+digest = cache.insert(survey_id, key_version, 1, encryption_public_key, linkage_public_key)
+keys = cache.get(survey_id, key_version, expected_digest=digest)
+# keys is None, or (protocol_version, encryption_public_key, linkage_public_key).
 ```
 
-The source service in this example belongs to the application. A failed cache
-insertion does not prevent the application from returning the key it just fetched.
-There is no built-in source client, retry loop, or single-flight coordination.
+## Operations
 
-**API**
+- `insert(survey_id, key_version, protocol_version, encryption_public_key,
+  linkage_public_key, ttl=300.0) -> bytes`: return the 32-byte integrity
+  fingerprint. If the slot is busy, skip caching but still return the caller's
+  fingerprint, allowing access-token issuance to continue.
+- `get(survey_id, key_version, *, expected_digest=None)`: return a copied pair
+  and protocol version. Absence, expiry, contention, interrupted writes,
+  corruption and an unexpected signed fingerprint are misses. Production
+  session start always supplies the fingerprint from its verified access token.
+- `delete(survey_id, key_version) -> bool`: invalidate and wipe a matching record;
+  false means absent or busy.
+- `unlink()`: remove this shared-memory name during deployment teardown. Existing
+  handles remain valid until detached; subsequent opens create an empty segment.
+  Do not unlink on individual worker shutdown, since newly started workers would
+  otherwise attach to a separate cache.
+- `public_keys_digest(survey_id, key_version, protocol_version,
+  encryption_public_key, linkage_public_key) -> bytes`: the same fingerprint
+  without needing a cache handle.
 
-| Operation | Contract |
-| --- | --- |
-| `SharedKeyCache(name, capacity=10_000, *, directory=None)` | Open or create a named mapping. Same-name workers must use the same directory and capacity. Initialize once per worker after any fork. |
-| `get(identifier: str) -> bytes \| None` | Copy an intact unexpired key, or return `None` for an empty, busy, invalid, corrupted, or colliding slot. |
-| `set(identifier: str, key: bytes, ttl=300.0) -> bool` | Store exactly 32 bytes; return `False` if the slot is busy. A collision replaces the existing entry. |
-| `delete(identifier: str) -> bool` | Invalidate and zero the matching payload; return `False` if busy or absent. It does not delete a colliding identifier. |
-| `name`, `capacity` | Read-only properties. Capacity is the number of slots. |
+Identifiers follow the database's positive BIGINT/SMALLINT bounds. Only protocol
+1 and its exact public-key sizes are supported. TTL must be finite, positive
+and at most one year. Invalid input or OS errors raise exceptions; they are not
+silently treated as misses. Capacity is 1–1,000,000, with a 1 GiB segment limit.
 
-Identifiers contain 1–4096 UTF-8 bytes. Names contain 1–64 ASCII letters, digits,
-underscores, or hyphens, starting with a letter or digit. Capacity is 1–1,000,000;
-TTL must be finite, positive, and no more than 31,536,000 seconds. Invalid input or
-an incompatible existing format raises `ValueError` (negative integer capacity
-may raise `OverflowError`). OS and permission failures raise `OSError` subclasses.
-Applications can handle those errors when treating an unavailable cache as optional.
+## Shared memory and concurrency
 
-Calls are synchronous, with no `await` on `get`, `set`, or `delete`. Slot operations
-make one nonblocking lock attempt and never spin waiting for an owner. Native work
-releases the GIL using [PyO3's `Python::detach`](https://pyo3.rs/v0.29.3/parallelism).
-It still occupies the calling thread while hashing, copying, and making syscalls;
-this is not an asynchronous I/O API. Constructor lock acquisition retries for at
-most one second, then raises `BlockingIOError`; construct at worker startup.
+The package uses **System V shared memory**, not mapped files. It creates no
+files, directories or filesystem locks. Workers must use the same name,
+capacity, effective UID and Linux IPC namespace. A SHA-256-derived IPC name is
+used only when attaching; table operations select a slot using integer
+arithmetic on survey ID and key version, then compare both identifiers exactly.
+The complete name and layout are validated on attachment, so an IPC-name hash
+collision fails startup rather than sharing another cache.
 
-**Concurrency and interrupted writes**
+The segment is fixed at 256 header bytes plus 1,000 × 2,560-byte slots by default
+(on Linux x86-64). A collision replaces one slot; expired slots are wiped when
+read or overwritten. Each operation visits one slot, with no scan, background
+cleanup, heap or expiration index. Memory stays bounded even for entries never
+read again. Expired bytes can remain until that slot is reused or read.
 
-Each slot has a process-local `try_lock` mutex and a Linux
-[open-file-description byte-range lock](https://man7.org/linux/man-pages/man2/F_OFD_SETLK.2const.html).
-The mutex coordinates threads using the same object. OFD locks also coordinate
-independent objects in one process and independent worker processes. Readers take
-a shared OS lock; writers take an exclusive one. Different slots remain usable
-when one is busy. Only initialization uses a cache-wide lock.
+Each slot has a nonblocking, process-shared robust pthread mutex. Contention is
+a miss. A writer invalidates the record, copies both keys, then publishes it
+before unlocking. If a process dies holding a slot, the next owner discards its
+record and repairs the mutex. No spinning or blocking lock acquisition occurs
+on the request path. Threads and independently spawned workers use the same
+protocol; inherited handles also work after fork.
 
-A writer builds its new payload privately, acquires the slot, stores an invalid
-atomic flag and a full fence, copies the payload, then stores a committed flag
-with release ordering. Every ordinary payload read and write is protected by slot
-locks. There is no speculative seqlock read of concurrently mutated bytes.
+The creator initializes all mutexes before atomically publishing the header.
+Other initializers wait at most one second. A creator killed before publication
+can leave an incomplete segment; startup fails explicitly rather than hanging.
+Remove that segment during deployment recovery (for example with Linux `ipcs`
+and `ipcrm`) before restarting. An ordinary worker restart preserves the shared
+cache. A segment persists until explicitly unlinked, its IPC namespace is
+removed or the host reboots; dropping a handle only detaches it.
 
-If a writer dies before invalidation, the old complete entry remains. If it dies
-during the copy, the entry stays invalid and readers miss. After publication,
-readers can copy the complete new entry. The kernel releases the dead process's
-OFD locks once the final reference to its open description closes. The next
-worker can overwrite an invalid slot without recovering a user-space owner flag.
-A live paused writer causes misses rather than waiting readers.
+## Integrity boundary
 
-SHA-256 checksums detect accidental payload damage, and the full 256-bit identifier
-digest is compared on every hit. The checksum is not authentication against a
-process allowed to write the mapping. Format and geometry are validated before
-mapping; runtime offsets come from validated local state, not mutable shared
-header fields.
+SHA-256 is used for the **signed-token fingerprint**, not for table lookup. Rust
+preserves the existing fingerprint: SHA-256 of the canonical MessagePack
+five-item array `[survey_id, key_version, protocol_version, encryption_key,
+linkage_key]`. It feeds that representation directly into SHA-256 without a
+Python serialization or an intermediate encoded allocation. Reads verify the
+stored keys and the expected fingerprint before returning either key.
 
-**Storage and lifecycle**
+Segments have owner-only (0600) permissions and contain public keys only. Other
+same-UID processes and privileged processes remain inside the shared-memory
+trust boundary. The cache never grants access: Python verifies access tokens,
+checks account binding and performs the authoritative database/session work.
+An eviction or miss adds a database read and cannot skip those checks.
 
-The default directory is `/dev/shm/flowform-keys-<effective-uid>` with mode `0700`.
-Each name uses a `0600` mapping file and a `0600` lock file. Symlinks, hard-linked
-files, foreign ownership, and broader permissions are rejected. A directory
-override must also be private and on tmpfs, so this API does not silently place
-plaintext keys on a persistent filesystem.
+## Build and validation
 
-Initialization allocates a temporary inode, reserves its pages, writes its header,
-and atomically renames it into place under the initialization lock. An interrupted
-initializer may leave a temporary file but cannot expose a partially initialized
-mapping. Existing published files are never truncated or resized, including on a
-capacity mismatch. Allocation failure raises before publication. Header metadata
-includes a schema version, slot geometry, and host boot identity. TTL uses Linux
-`CLOCK_BOOTTIME`, shared across processes and including suspend time.
-
-| Per-slot field | Bytes |
-| --- | --- |
-| Atomic publication flag | 8 |
-| SHA-256 identifier digest | 32 |
-| Key | 32 |
-| Expiry in nanoseconds | 8 |
-| Payload checksum | 32 |
-| Padding | 16 |
-| Total | 128 |
-
-The mapping is `4096 + capacity * 128` bytes: approximately 1.225 MiB for 10,000
-slots, plus per-worker mutexes and small Python/Rust handle overhead. This is a
-direct-mapped disposable cache: different identifiers may evict each other, so
-10,000 slots do not promise retention of 10,000 distinct keys. No allocator,
-linked list, or Python object serialization is shared between workers.
-
-Dropping a cache object unmaps its memory and closes its descriptors. Named files
-remain for other workers and restarts; destruction does not unlink them. Use names
-scoped to the application and deployment. Remove obsolete mappings, lock files,
-and abandoned temporary files only after every worker using that name has stopped.
-Use a new name to change capacity or format while another deployment is active.
-
-Open a fresh cache in every worker after fork. An inherited object is rejected
-before accessing its inherited mutexes. Do not fork while a cache operation is
-running: inherited OFD references can retain a parent's locks. Workers must share
-the same tmpfs directory/inodes and effective user to share this cache; this is
-not a distributed cache.
-
-Plaintext keys are accessible to trusted processes under that user. All users of
-these files must follow the locking protocol and must not truncate or replace
-files while mappings are live. The package does not defend against a same-user
-process deliberately altering memory or bypassing locks. Mapping pages are marked
-`MADV_DONTDUMP`; Python byte copies have separate lifetimes. Expiry makes a key
-unreadable through the API but does not immediately wipe its physical bytes.
-Deletion and overwrite clear or replace the slot; neither can erase copies already
-returned to Python. Tmpfs may swap according to host policy.
-
-**Build and test**
-
-Requires Linux with native 64-bit atomics, OFD locks, tmpfs, Python 3.15+, and a Rust
-toolchain on `PATH`. From the repository root:
+The API installs the checked-in CPython 3.15 Linux x86-64 wheel. After Rust
+changes, run `./packages/flowform-cache/build-wheel.sh` from the repository root;
+it rebuilds the wheel and refreshes the root lock and environment.
 
 ```sh
-uv sync --project packages/flowform-cache --group dev
-uv run --project packages/flowform-cache python -m pytest
-PYO3_PYTHON="$(pwd)/packages/flowform-cache/.venv/bin/python" \
-  cargo test --manifest-path packages/flowform-cache/Cargo.toml --release
-cargo fmt --manifest-path packages/flowform-cache/Cargo.toml --check
+cargo test --manifest-path packages/flowform-cache/Cargo.toml --release
 cargo clippy --manifest-path packages/flowform-cache/Cargo.toml --all-targets -- -D warnings
-uv build --project packages/flowform-cache --wheel
+uv run python -m pytest packages/flowform-cache/tests tests/test_key_cache.py
 ```
 
-The package has its own `uv.lock`, `Cargo.lock`, and virtual environment. The
-repository's development dependency group also installs it editably into the root
-`.venv`, which VS Code uses. Run `uv sync` at the repository root to install that
-development environment; the Rust toolchain must be on `PATH` when building.
-Select `.venv/bin/python` as the VS Code interpreter. The package remains an
-independent project referenced through a local path source.
-[uv cache keys](https://docs.astral.sh/uv/concepts/cache/)
-include the Rust source so an editable install rebuilds when native code changes.
-Build wheels on the deployment target or in a suitable wheel-building environment;
-the local Linux wheel does not establish compatibility with every Linux distribution.
-
-**Validation on 23 November 2026**
-
-On Python 3.14.1 and Linux x86_64 under WSL2:
-
-- 37 Python tests passed, covering normal use, expiry, restarts, collisions,
-  private files, symlink rejection, allocation failure, initialization deadlines,
-  format corruption, invalid settings, fork
-  rejection, threaded access, three fresh eight-worker startups, and 80,000
-  concurrent workload iterations across eight processes.
-- Three Rust tests passed, including deterministic process termination before
-  invalidation, after invalidation, midway through a 32-byte key's record copy,
-  and after publication. Each trial verified a complete key or miss and successful
-  subsequent insertion. Panic unwinding also released the OS lock and left an
-  invalid partial record. One ignored Rust test is the child-process helper
-  explicitly invoked by the writer-death test, not an omitted scenario.
-- Rust Clippy and Python lint checks passed. A CPython 3.14 Linux wheel built.
-
-These checks establish the observed behavior on this platform, not a formal proof
-or a performance benchmark. ARM64 and free-threaded Python have not been tested.
-Application-level key fetching, authorization, source failures, and deployment
-integration remain with FlowForm. The API's pre-existing test results remain
-37 passed and two failures: Auth0 outage status and missing authorization trace
-attributes. No application code was changed by this package.
+Rust fault tests kill independent writers while locked, invalidated, half-copied
+and published, and verify recovery. Python tests exercise spawned workers,
+concurrent startup, contention, collisions, expiry, fixed record validation,
+thread safety, fork inheritance and lifecycle teardown. Application tests check
+signed-fingerprint compatibility and database fallback.

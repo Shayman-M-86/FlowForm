@@ -28,7 +28,7 @@ erDiagram
 
 | Core record | Revised contents |
 | --- | --- |
-| Survey key version | Survey/version ownership, immutable protocol, hybrid public key, protected complete hybrid private material, protected independent linkage key, separate immutable KMS references, creation/retirement metadata |
+| Survey key version | Survey/version ownership, immutable protocol, hybrid public key, protected complete hybrid private material, independent hybrid linkage public key and protected linkage private material, separate immutable KMS references, creation/retirement metadata |
 | Submission session | Identity/ownership and pinned survey version, status/timestamps/expiry, response-store namespace, survey key-version reference, protocol, hybrid session public key, protected complete session private material, protected random response locator |
 
 Write the core session and its recovery material atomically before returning

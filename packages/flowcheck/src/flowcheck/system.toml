@@ -96,25 +96,22 @@ requires = []
 effects = ["read:database"]  # a ping of each database
 
 [operations."POST /respondent/links/resolve"]
-# Anonymous for general/private links; authenticated links require the assigned
-# account, which the first resolution binds. Establishes the subject and browser
-# recognition, then issues a survey access token; never consumes the link.
+# One read authorises the entry and signs an identity plan; no mutations.
 requires = []
-effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:users", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
+effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:survey_key_versions", "read:users", "read:project_subjects", "read:project_subject_tokens"]
 produces = ["SurveyId", "SurveyVersionId"]
 
 [operations."POST /respondent/public-surveys/resolve"]
-# Anonymous or signed in. Establishes the subject and browser recognition, then
-# issues a survey access token.
+# The same read-only planning for a public survey.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "read:project_subjects", "write:project_subjects", "read:project_subject_tokens", "write:project_subject_tokens"]
+effects = ["read:surveys", "read:survey_versions", "read:survey_key_versions", "read:project_subjects", "read:project_subject_tokens"]
 produces = ["SurveyId", "SurveyVersionId"]
 
 [operations."POST /respondent/submission-sessions"]
-# Survey access token authority: resolution checked access and established the
-# subject. Start consumes a single-use link after creating the session.
+# One atomic SQL statement applies the signed plan and current-state checks.
+# Only a public-key cache miss adds a standalone read.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "write:survey_links", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:submission_sessions"]
+effects = ["read:surveys", "read:survey_versions", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:project_subjects", "write:project_subject_tokens", "write:survey_links", "write:submission_sessions"]
 produces = ["SubjectCode"]
 
 [operations."PUT /respondent/submission-sessions/current/snapshot"]

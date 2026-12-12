@@ -28,6 +28,7 @@ from app.features.respondent.services.identity import COOKIE_MAX_AGE, COOKIE_NAM
 from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
 from app.features.respondent.services.snapshots import SnapshotService
+from app.integrations.key_cache import KeyCacheHandle
 from app.models.schema.limits import MAX_REQUEST_BYTES
 from app.models.schema.types import UserId
 
@@ -42,40 +43,33 @@ RESOLUTION = {
 ROUTE = "/respondent"
 
 
-# flowcheck: ignore[FF-C-004, FF-C-007] the one authorisation step for links: link checks, account binding and browser recognition, so submission start need not repeat them
+# flowcheck: ignore[FF-C-007] the one authorisation step for links: link checks and identity planning, so submission start need not repeat them
 @post(ROUTE + "/links/resolve", **RESOLUTION)
 async def resolve_link(
     data: JSONBody[ResolveLinkRequest],
     request: Request[UserId | None, dict, State],
     core_session: DbSession,
+    key_cache: KeyCacheHandle,
     respondent_link_service: Service[RespondentLinkService],
 ) -> Response[ResolvedSurveyResponse]:
     """The survey, published document and access token, when the caller
-    may use the link. An authenticated link needs its assigned account, which
-    the first resolution binds."""
-    resolved, recognition = await respondent_link_service.resolve_link(core_session, request.user, data.invitation, request.cookies.get(COOKIE_NAME))
-    response = Response(resolved)
-    if recognition is not None:
-        response.set_cookie(COOKIE_NAME, recognition, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=COOKIE_MAX_AGE)
-    return response
+    may use the link. An authenticated link needs its assigned account; start executes the signed identity plan."""
+    resolved = await respondent_link_service.resolve_link(core_session, request.user, key_cache, data.invitation, request.cookies.get(COOKIE_NAME))
+    return Response(resolved)
 
 
-# flowcheck: ignore[FF-C-004, FF-C-007] the one authorisation step for public surveys: access checks and browser recognition, so submission start need not repeat them
+# flowcheck: ignore[FF-C-007] the one authorisation step for public surveys: access checks and identity planning, so submission start need not repeat them
 @post(ROUTE + "/public-surveys/resolve", **RESOLUTION)
 async def resolve_public_survey(
     data: JSONBody[ResolvePublicSurveyRequest],
     request: Request[UserId | None, dict, State],
     core_session: DbSession,
+    key_cache: KeyCacheHandle,
     respondent_link_service: Service[RespondentLinkService],
 ) -> Response[ResolvedSurveyResponse]:
     """A public survey's published document and access token."""
-    resolved, recognition = await respondent_link_service.resolve_public(
-        core_session, request.user, data.public_slug, request.cookies.get(COOKIE_NAME)
-    )
-    response = Response(resolved)
-    if recognition is not None:
-        response.set_cookie(COOKIE_NAME, recognition, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=COOKIE_MAX_AGE)
-    return response
+    resolved = await respondent_link_service.resolve_public(core_session, request.user, key_cache, data.public_slug, request.cookies.get(COOKIE_NAME))
+    return Response(resolved)
 
 
 resolution_router = Router(path="", route_handlers=[resolve_link, resolve_public_survey], tags=["Respondent links"])
@@ -89,23 +83,28 @@ async def list_surveys(core_session: DbSession, page: PageNumber = 1, page_size:
 catalogue_router = Router(path="", route_handlers=[list_surveys], opt={"exclude_from_auth": True}, tags=["Public surveys"])
 
 
-# flowcheck: ignore[FF-C-007] access verification, session key material and credential issuance are required parts of the same atomic session start
+# flowcheck: ignore[FF-C-007, FF-R3-014] one atomic start includes credentials and CTE identity/link mutations; PostgreSQL tests verify effects the builder analysis misses
 @post(
     ROUTE + "/submission-sessions",
     opt={"optional_auth": True},
     guards=[require_optional_user],
     cache_control=CacheControlHeader(no_store=True),
-    request_max_body_size=4096,
+    request_max_body_size=MAX_REQUEST_BYTES,
 )
 async def start_session(
     data: JSONBody[StartSessionRequest],
     request: Request[UserId | None, dict, State],
     core_session: DbSession,
+    key_cache: KeyCacheHandle,
     submission_session_service: Service[SessionService],
-) -> StartSessionResponse:
+) -> Response[StartSessionResponse]:
     """Start a session from a survey access token. Access bound to an account
     needs that account signed in."""
-    return await submission_session_service.start(core_session, request.user, data)
+    started, recognition = await submission_session_service.start(core_session, request.user, key_cache, data)
+    response = Response(started)
+    if recognition is not None:
+        response.set_cookie(COOKIE_NAME, recognition, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=COOKIE_MAX_AGE)
+    return response
 
 
 @post(

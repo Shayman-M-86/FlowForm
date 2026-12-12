@@ -12,6 +12,3 @@ crate-type = ["cdylib", "rlib"]
 libc = "0.2"
 pyo3 = "0.29"
 sha2 = "0.10"
-
-[dev-dependencies]
-tempfile = "3"

@@ -5,7 +5,6 @@ Repositories are faked; database integration remains deferred.
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from types import SimpleNamespace
 from typing import cast
 from uuid import UUID
@@ -13,6 +12,7 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr
 
+from app.capabilities.encryption.errors import SubmissionUnavailable, UnsupportedDefinitionError
 from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.capabilities.survey_invitations.welcome import SurveyIntro
@@ -27,6 +27,7 @@ from app.features.respondent.schemas import (
 from app.features.respondent.services import resolution as service
 from app.features.respondent.services.identity import COOKIE_NAME
 from app.features.surveys.services.links import link_url
+from app.helpers import decode_base64url
 from app.models.schema.responses import from_row, stored_document
 from app.models.schema.types import SubjectId, UserId
 
@@ -69,9 +70,12 @@ def data():
         created_at=NOW,
         updated_at=NOW,
     )
-    version = SimpleNamespace(id=4, status="published", deleted_at=None)
+    version = SimpleNamespace(id=4, status="published", deleted_at=None, answer_definitions="compiled-definitions")
+    key = SimpleNamespace(survey_id=2, version=1, protocol_version=1, public_key=b"E" * 1216, linkage_public_key=b"L" * 1216)
     # The published document as Postgres returns jsonb text: read without the parsed column.
-    return SimpleNamespace(SurveyLink=link, Survey=survey, SurveyVersion=version, content_json=STORED_DOCUMENT, assigned_user_id=None)
+    return SimpleNamespace(
+        SurveyLink=link, Survey=survey, SurveyVersion=version, SurveyKeyVersion=key, content_json=STORED_DOCUMENT, assigned_user_id=None
+    )
 
 
 def resolved(data):
@@ -86,9 +90,9 @@ def resolved(data):
 def http_calls(monkeypatch, data):
     calls: list[tuple] = []
 
-    async def resolve_link(self, session, user_id, invitation, recognition_token):
+    async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
         calls.append(("resolve", user_id, invitation, recognition_token))
-        return resolved(data), None
+        return resolved(data)
 
     monkeypatch.setattr(service.RespondentLinkService, "resolve_link", resolve_link)
     return calls
@@ -120,28 +124,10 @@ def test_requests_are_validated_before_the_service(feature_client, http_calls, p
     assert http_calls == []
 
 
-def test_resolution_sets_a_secure_scoped_cookie(feature_client, http_calls, monkeypatch, data):
-    async def resolve_link(self, session, user_id, invitation, recognition_token):
-        http_calls.append(("resolve", user_id, invitation, recognition_token))
-        return resolved(data), "new-recognition"
-
-    monkeypatch.setattr(service.RespondentLinkService, "resolve_link", resolve_link)
+def test_resolution_never_sets_a_recognition_cookie(feature_client, http_calls):
     response = feature_client.post(PATH, json={"invitation": TOKEN}, headers={**HEADERS, "Cookie": f"{COOKIE_NAME}=existing"})
-    assert response.status_code == 200
-    assert http_calls == [("resolve", USER, TOKEN, "existing")]
-    cookie = response.headers["set-cookie"]
-    for attribute in (f"{COOKIE_NAME}=new-recognition", "HttpOnly", "Secure", "SameSite=lax", "Path=/respondent", "Max-Age=31536000"):
-        assert attribute in cookie
-    assert "recognition" not in response.json()
-
-
-def test_a_matching_cookie_is_not_reissued(feature_client, http_calls, monkeypatch, data):
-    async def resolve_link(*args):
-        return resolved(data), None
-
-    monkeypatch.setattr(service.RespondentLinkService, "resolve_link", resolve_link)
-    response = feature_client.post(PATH, json={"invitation": TOKEN}, headers=HEADERS)
     assert response.status_code == 200 and "set-cookie" not in response.headers
+    assert http_calls == [("resolve", USER, TOKEN, "existing")]
 
 
 @pytest.mark.parametrize(
@@ -171,12 +157,15 @@ def test_access_failures_use_problem_responses(feature_client, http_calls, monke
 
 
 @pytest.fixture
-def stored(monkeypatch, data):
+def stored(monkeypatch, data, survey_key_cache):
     state = {
+        "cache": survey_key_cache,
         "row": data,
         "data": data,
         "service": service.RespondentLinkService(SurveyInvitations(SECRET), SurveyAccess(SECRET)),
-        "subject": SimpleNamespace(id=SUBJECT, project_id=1, user_id=None, contact_email="ann@x.io", canonical_subject_id=None),
+        "subject": SimpleNamespace(
+            id=SUBJECT, project_id=1, user_id=None, contact_email="ann@x.io", canonical_subject_id=None, subject_code="subject"
+        ),
         "previous": None,
         "recognition": None,
         "writes": cast(list[tuple], []),
@@ -191,6 +180,7 @@ def stored(monkeypatch, data):
             SurveyLink=state["row"].SurveyLink,
             Survey=state["row"].Survey,
             SurveyVersion=state["row"].SurveyVersion,
+            SurveyKeyVersion=state["row"].SurveyKeyVersion,
             content_json=state["row"].content_json,
             assigned=state.get("assigned", state["subject"]),
             target=state["subject"],
@@ -201,40 +191,7 @@ def stored(monkeypatch, data):
             token_hash=recognition.token_hash if recognition is not None else None,
         )
 
-    async def create_recognized_subject(session, user_id, project_id, code, token_hash, expires_at):
-        state["writes"].append(("create", user_id, token_hash, expires_at))
-        return state["subject"]
-
-    async def attach_account(session, user_id, subject_id):
-        state["writes"].append(("attach", user_id, subject_id))
-        state["subject"].user_id = user_id
-
-    async def release_account(session, subject_id):
-        state["writes"].append(("release", subject_id))
-
-    async def merge_subject(session, project_id, source_id, target_id):
-        state["writes"].append(("merge", source_id, target_id))
-
-    async def get_recognition(session, project_id, token_hash):
-        return state["recognition"]
-
-    async def revoke_recognition(session, token_hash):
-        state["writes"].append(("revoke", token_hash))
-
-    async def insert_recognition(session, subject_id, token_hash, expires_at):
-        state["writes"].append(("issue", subject_id, token_hash, expires_at))
-
-    for fn in (
-        get_entry,
-        create_recognized_subject,
-        attach_account,
-        release_account,
-        merge_subject,
-        get_recognition,
-        revoke_recognition,
-        insert_recognition,
-    ):
-        monkeypatch.setattr(repository, fn.__name__, fn)
+    monkeypatch.setattr(repository, "get_entry", get_entry)
     return state
 
 
@@ -245,7 +202,7 @@ def run(coroutine):
 def resolve(stored, transaction, user_id=None, recognition_token=None):
     url = link_url(stored["data"].SurveyLink, "https://example.test/respond", SurveyIntro("Study", None), stored["service"].invitations)
     invitation = url.split("#invitation=", 1)[1].split("&", 1)[0]
-    return run(stored["service"].resolve_link(transaction, user_id, invitation, recognition_token))
+    return run(stored["service"].resolve_link(transaction, user_id, stored["cache"], invitation, recognition_token))
 
 
 @pytest.mark.parametrize(
@@ -257,12 +214,35 @@ def test_allowed_links_return_the_published_document_and_access(stored, data, tr
     data.SurveyLink.assigned_subject_id = SUBJECT if link_type != "general" else None
     data.Survey.visibility = visibility
     data.assigned_user_id = USER if link_type == "authenticated" else None
-    result, recognition = resolve(stored, transaction, user_id)
+    result = resolve(stored, transaction, user_id)
     assert result.published_version.version_id == 4 and result.survey.title == "Study"
     claims = stored["service"].access.verify(result.access.token)
-    assert claims.subject_id == SUBJECT and claims.single_use == (link_type != "general")
-    assert recognition is not None and transaction.outcome == "committed"
+    assert claims.single_use == (link_type != "general")
+    assert (claims.subject_id == SUBJECT) == (link_type != "general")
+    assert claims.identity.create == (link_type == "general")
+    assert claims.identity.rotate_recognition and transaction.outcome == "committed"
     assert data.SurveyLink.used_at is None
+
+
+def test_access_carries_definitions_and_the_cached_public_keys_digest(stored, data, transaction):
+    result = resolve(stored, transaction)
+    claims = stored["service"].access.verify(result.access.token)
+    assert claims.answer_definitions == "compiled-definitions" and claims.key_version == 1
+    keys = stored["cache"].get(claims.survey_id, claims.key_version, expected_digest=decode_base64url(claims.public_keys_digest))
+    key = data.SurveyKeyVersion
+    assert keys == (key.protocol_version, key.public_key, key.linkage_public_key)
+    assert (claims.survey_id, claims.key_version) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    "target,field,error",
+    [("SurveyVersion", "answer_definitions", UnsupportedDefinitionError), ("", "SurveyKeyVersion", SubmissionUnavailable)],
+)
+def test_resolution_refuses_a_version_that_cannot_be_submitted(stored, data, transaction, target, field, error):
+    setattr(getattr(data, target) if target else data, field, None)
+    with pytest.raises(error):
+        resolve(stored, transaction)
+    assert transaction.outcome == "rolled back"
 
 
 @pytest.mark.parametrize(
@@ -316,7 +296,7 @@ def test_only_assigned_links_are_single_use(stored, data, transaction, link_type
         with pytest.raises(error):
             resolve(stored, transaction, USER)
     else:
-        assert resolve(stored, transaction)[0].survey.id == 2
+        assert resolve(stored, transaction).survey.id == 2
 
 
 @pytest.fixture
@@ -325,13 +305,17 @@ def assigned(stored, data):
     return stored
 
 
-def test_resolution_binds_account_and_only_stores_a_recognition_hash(assigned, transaction):
-    link, token = resolve(assigned, transaction, USER)
-    assert link.survey.id == assigned["row"].Survey.id and transaction.outcome == "committed"
-    assert assigned["writes"][0] == ("attach", USER, SUBJECT)
-    issued = assigned["writes"][1]
-    assert issued[:3] == ("issue", SUBJECT, sha256(token.encode()).hexdigest())
-    assert issued[3] > datetime.now(UTC) + timedelta(days=364)
+def planned(stored, transaction, user_id=USER, recognition_token=None):
+    result = resolve(stored, transaction, user_id, recognition_token)
+    assert stored["writes"] == []
+    return stored["service"].access.verify(result.access.token).identity
+
+
+def test_resolution_plans_account_binding_and_browser_recognition_without_writing(assigned, transaction):
+    plan = planned(assigned, transaction)
+    assert plan.bind and not plan.create
+    assert plan.rotate_recognition
+    assert assigned["subject"].user_id is None
     assert assigned["row"].SurveyLink.used_at is None
 
 
@@ -353,14 +337,14 @@ def test_wrong_account_cannot_bind_an_assigned_subject(assigned, transaction, fi
 def test_an_existing_account_subject_releases_its_account_and_merges_before_binding(assigned, transaction):
     previous_id = SubjectId(UUID(int=30))
     assigned["previous"] = SimpleNamespace(id=previous_id)
-    resolve(assigned, transaction, USER)
-    assert assigned["writes"][:3] == [("release", previous_id), ("merge", previous_id, SUBJECT), ("attach", USER, SUBJECT)]
+    plan = planned(assigned, transaction)
+    assert plan.bind and plan.merge == (previous_id,) and plan.account_subject_id == previous_id
 
 
 def test_already_bound_accounts_do_not_need_the_old_contact_email(assigned, transaction):
     assigned["subject"].user_id, assigned["subject"].contact_email = USER, None
-    resolve(assigned, transaction, USER)
-    assert [write[0] for write in assigned["writes"]] == ["issue"]
+    plan = planned(assigned, transaction)
+    assert not plan.bind and plan.rotate_recognition
 
 
 @pytest.mark.parametrize("kind", ["matching", "alias", "anonymous", "another_account", "invalid"])
@@ -378,34 +362,19 @@ def test_recognition_keeps_or_rotates_with_safe_subject_merging(assigned, transa
             token_hash="old-hash",
         )
     )
-    _, token = resolve(assigned, transaction, USER, "old-token")
+    plan = planned(assigned, transaction, USER, "old-token")
     if kind == "matching":
-        assert token is None and assigned["writes"] == []
+        assert not plan.rotate_recognition and plan.revoke_token_hash is None
     else:
-        assert token is not None
-        assert [write[0] for write in assigned["writes"]] == {
-            "alias": ["revoke", "issue"],
-            "anonymous": ["merge", "revoke", "issue"],
-            "another_account": ["revoke", "issue"],
-            "invalid": ["issue"],
-        }[kind]
-
-
-def test_a_token_write_failure_rolls_the_whole_resolution_back(assigned, transaction, monkeypatch):
-    async def fail(*args):
-        raise RuntimeError("database failure")
-
-    monkeypatch.setattr(repository, "insert_recognition", fail)
-    with pytest.raises(RuntimeError, match="database failure"):
-        resolve(assigned, transaction, USER)
-    assert transaction.outcome == "rolled back"
+        assert plan.rotate_recognition
+        assert plan.revoke_token_hash == (None if kind == "invalid" else "old-hash")
+    assert plan.merge == ((source_id,) if kind == "anonymous" else ())
 
 
 def test_canonical_alias_binding_preserves_the_original_email_check(assigned, transaction):
     alias = SimpleNamespace(user_id=None, contact_email="ann@x.io", canonical_subject_id=SUBJECT)
     assigned["assigned"] = alias
-    resolve(assigned, transaction, USER)
-    assert assigned["writes"][0] == ("attach", USER, SUBJECT)
+    assert planned(assigned, transaction).bind
     assert transaction.outcome == "committed"
 
 

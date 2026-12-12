@@ -52,7 +52,7 @@ does not encrypt the token or automatically upgrade JWT signatures or TLS.
 ## Database separation
 
 Neither store contains a shared plaintext core session identifier joining the
-two. Core keeps the locator protected under the linkage key. Response rows
+two. Core keeps the locator sealed to the linkage public key; only `SK_link` opens it. Response rows
 exclude identity, survey/question IDs, JWTs, public keys and fingerprints.
 
 This separation protects a specific storage boundary, not complete anonymity.

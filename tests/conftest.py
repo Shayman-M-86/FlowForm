@@ -1,13 +1,12 @@
-import os
-import tempfile
 import time
-from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from auth0_api_python.errors import MissingAuthorizationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from flowform_cache import SurveyPublicKeyCache
 from litestar.testing import TestClient
 
 from app.api.guards.permissions.tokens import Grant
@@ -29,12 +28,19 @@ def tracing_disabled_by_default(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def private_key_cache_directory(monkeypatch):
-    """Each test gets its own tmpfs cache directory instead of the shared default."""
-    with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
-        os.chmod(directory, 0o700)
-        monkeypatch.setenv("FLOWFORM_CACHE_DIRECTORY", directory)
-        yield Path(directory)
+def key_cache_namespace(monkeypatch):
+    """Each test gets a private shared-memory name, inherited by spawned workers."""
+    name = f"api-test-{uuid4().hex}"
+    monkeypatch.setenv("FLOWFORM_CACHE_NAME", name)
+    yield name
+    SurveyPublicKeyCache(name).unlink()
+
+
+@pytest.fixture
+def survey_key_cache():
+    cache = SurveyPublicKeyCache(f"keys-test-{uuid4().hex}", 16)
+    yield cache
+    cache.unlink()
 
 
 @pytest.fixture

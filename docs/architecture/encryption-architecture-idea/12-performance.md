@@ -9,7 +9,9 @@
 For n answerable slots in one session:
 
 - Issuance generates one independent hybrid session pair and random locator,
-  hybrid-wraps private material, protects the locator and signs one JWT.
+  seals the private material to `PK_survey` and the locator to `PK_link`, and
+  signs one JWT. It uses public keys only: from the shared Rust public-key cache, or one
+  key read on a miss, with no KMS call.
 
 - The JWT contains O(n) answer definitions. It is sent on every save.
 - Each save verifies one signature, validates the complete current snapshot,
@@ -19,7 +21,7 @@ For n answerable slots in one session:
   decrypts the whole answer set. Multiple sessions can be fetched in batches.
 
 There are no per-question HMACs, question-segment signatures or historical
-key-recovery calls on the save path. A cold issuer/recovery path can still need
+key-recovery calls on the save or issuance path. Only recovery and cleanup need
 KMS. Stateless handlers still consume signature CPU, database connections and
 storage bandwidth.
 
@@ -84,7 +86,7 @@ task uses its own session.
 
 | Measure | Cases |
 | --- | --- |
-| Issuance | Hybrid generation/wrap, cold/warm K_link, small/large JWT definitions |
+| Issuance | Hybrid generation, two public-key seals, public-key cache hit and miss, small/large JWT definitions |
 | Request cost | Repeated JWT plus growing snapshots, typing, debounce and large choice lists |
 | Verification/validation CPU | One JWT, invalid signatures, complete-snapshot constraints and worst-case bounded inputs |
 | Hybrid encryption | Typical/max snapshots, fresh context per save, private-key wrapping and restoration |

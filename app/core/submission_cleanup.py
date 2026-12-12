@@ -53,6 +53,7 @@ async def run(retention_days: int, batch_size: int) -> int:
     return total
 
 
+# flowcheck: ignore[FF-C-004] the CLI entry point: its reach is the one cleanup drain, which opens each locator under SK_link
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retention-days", type=int, required=True)

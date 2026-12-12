@@ -8,9 +8,9 @@
 
 | Material | Scope and purpose | Durable location |
 | --- | --- | --- |
-| KMS wrapping roots | Symmetric protection of survey encryption/linkage secrets | AWS KMS; immutable references in core |
+| KMS wrapping roots | Symmetric protection of the survey encryption and linkage private keys | AWS KMS; immutable references in core |
 | `PK_survey`, `SK_survey` | Independent hybrid encryption key pair per survey key version; protects session private keys | Public key and KMS-protected private material in core |
-| `K_link` | Independent random 256-bit symmetric survey linkage key; protects response locators | KMS-protected in core |
+| `PK_link`, `SK_link` | Independent hybrid linkage key pair per survey key version; protects response locators | Public key and KMS-protected private material in core |
 | `PK_session`, `SK_session` | Independent hybrid key pair per submission session; encrypts snapshots | Public key in core/JWT; survey-public-key-protected private material in core |
 | Issuer signing keys | Authenticate the single submission JWT | Trusted signing facility; save roles hold public verification keys |
 | HPKE ephemeral material | Fresh encapsulation and derived symmetric encryption material for each snapshot or private-key wrap | Only public encapsulation and ciphertext retained |
@@ -20,18 +20,27 @@ X-Wing combines ML-KEM-768 with X25519. Generate both through the selected
 library's supported operations; use its defined combiner rather than
 inventing an application-level combination.
 
-The survey and session pairs are independently generated. Session keys are not
-derived from survey public keys, participant identity or response locators.
-Use the hybrid construction at both asymmetric layers.
+The survey encryption, survey linkage and session pairs are independently
+generated. Session keys are not derived from survey public keys, participant
+identity or response locators. Use the hybrid construction at every asymmetric
+layer.
+
+Linkage was symmetric (`K_link`, AES-256-GCM) until 12 December 2026. With one
+protected locator per session rather than per answer, the larger hybrid
+ciphertext (1,168 rather than 60 bytes per session) buys two things: session
+start needs only public keys, so it makes no KMS call and holds no persistent
+secret, and the right to protect a locator is separated from the right to open
+one. Linkage also gets the same post-quantum protection as the answers.
 
 ## Protection relationships
 
 ```mermaid
 flowchart TD
     KMS["AWS KMS symmetric wrapping"] --> SurveySecret["Survey hybrid private key material"]
-    KMS --> Link["Survey linkage key K_link"]
+    KMS --> LinkSecret["Survey linkage private key SK_link"]
     SurveyPublic["Survey hybrid public key"] -->|"Hybrid HPKE protects"| SessionSecret["Session hybrid private key material"]
-    Link -->|"AES-256-GCM protects"| Locator["Random 32-byte response locator"]
+    LinkPublic["Survey linkage public key PK_link"] -->|"Hybrid HPKE protects"| Locator["Random 32-byte response locator"]
+    LinkSecret -->|"Authorised recovery, cleanup"| Locator
     SessionPublic["Session hybrid public key"] -->|"Fresh hybrid HPKE each save"| Snapshot["Complete answer snapshot"]
     SurveySecret -->|"Authorised recovery"| SessionSecret
     SessionSecret -->|"Decrypt"| Snapshot
@@ -48,7 +57,8 @@ version and protection format. Session-private-key protection also binds the
 session public key. Exact encodings belong to [protocol](04-encryption-protocol.md).
 
 Keep survey key versions append-only. Each version holds the survey hybrid
-pair and independent linkage key, with separate KMS references. They can rotate
+encryption pair and the independent hybrid linkage pair, with separate KMS
+references. They can rotate
 under one version record without reusing the same secret for both purposes.
 A current alias alone is insufficient for historical recovery.
 
@@ -63,10 +73,13 @@ Issuance temporarily holds newly generated session private material and the
 new locator. Protect them before committing core; release transient secrets
 after issuance rather than maintaining a save-side session cache.
 
-The symmetric linkage design can require a cold KMS unwrap of `K_link` during
-issuance. This is compatible with the no-decryption rule for saving.
+Issuance uses only the two survey public keys. Resolution caches them in the
+shared Rust cache by survey ID and key version, and signs their integrity
+fingerprint into the survey access token. Rust checks the fingerprint on a hit;
+start reads the pinned database row on a miss. No KMS call, private key or
+server-side secret cache is involved.
 
 Recovery temporarily holds survey and session secrets. Minimise their lifetime;
-Python object deletion does not guarantee zeroisation. Cleanup needs the
-linkage key and locator, not the session decryption key. No symmetric answer
+Python object deletion does not guarantee zeroisation. Cleanup needs
+`SK_link` and the locator, not the session decryption key. No symmetric answer
 encryption secret or private encryption key is distributed to participants.

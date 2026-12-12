@@ -164,6 +164,12 @@ files = { cross_domain = 8 }
 # and both stores. Those imports are the workflow's inputs, not feature sprawl.
 # Keep distance, size, decisions and all other measurements graded.
 "app/features/respondent/services/sessions.py" = ["imports", "cross_domain"]
+# Resolution coordinates invitations, access tokens, subject identity and the
+# survey public-key cache that submission start reads: the same inputs, not sprawl.
+"app/features/respondent/services/resolution.py" = ["imports"]
+# The respondent routes declare every respondent dependency, now including the
+# survey public-key cache that resolution fills and start reads.
+"app/features/respondent/routes.py" = ["imports"]
 
 # Respondent routes are public by design: the signed invitation, the survey
 # access token, the submission JWT or the completion token is the authority,
