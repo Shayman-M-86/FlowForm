@@ -217,6 +217,9 @@ required by default, optional with `optional_auth`, and absent with
 To measure the latency of the whole survey lifecycle (editing, publishing,
 links, respondent resolution, sessions and saves, results and export) against
 disposable Docker PostgreSQL, use the [API latency benchmark](docs/testing/api-latency.md).
+For repeatable concurrent load, per-worker Tachyon profiles, allocation diagnostics
+and offline reports, run `bash scripts/profile-api.sh run`; see the
+[performance and profiling guide](docs/testing/api-performance.md).
 
 Submission session/snapshot endpoints, signing and KMS configuration, response
 recovery and retention are documented in
