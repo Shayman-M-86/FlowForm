@@ -86,18 +86,10 @@ def test_another_survey_key_cannot_recover_the_session_key() -> None:
         SUITE.decrypt(protected, HybridPrivateKey.generate().hpke_private_key(), info=KEY_INFO)
 
 
-@pytest.mark.parametrize("length", [0, PRIVATE_KEY_LENGTH - 1, PRIVATE_KEY_LENGTH + 1, 32])
-def test_wrong_length_private_key_is_refused(length: int) -> None:
-    with pytest.raises(MalformedKeyMaterialError):
-        HybridPrivateKey.from_private_bytes(bytes(length))
-
-
-@pytest.mark.parametrize("length", [0, PUBLIC_KEY_LENGTH - 1, PUBLIC_KEY_LENGTH + 1, 1184])
-def test_wrong_length_public_key_is_refused(length: int) -> None:
-    with pytest.raises(MalformedKeyMaterialError):
-        load_public_key(bytes(length))
-
-
-def test_invalid_mlkem_public_component_is_refused() -> None:
-    with pytest.raises(MalformedKeyMaterialError):
-        load_public_key(b"\xff" * PUBLIC_KEY_LENGTH)
+def test_malformed_keys_are_refused() -> None:
+    for length in [0, PRIVATE_KEY_LENGTH - 1, PRIVATE_KEY_LENGTH + 1, 32]:
+        with pytest.raises(MalformedKeyMaterialError):
+            HybridPrivateKey.from_private_bytes(bytes(length))
+    for public in [*(bytes(length) for length in [0, PUBLIC_KEY_LENGTH - 1, PUBLIC_KEY_LENGTH + 1, 1184]), b"\xff" * PUBLIC_KEY_LENGTH]:
+        with pytest.raises(MalformedKeyMaterialError):
+            load_public_key(public)

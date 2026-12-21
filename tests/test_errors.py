@@ -49,34 +49,25 @@ def client(tmp_path):
         yield client
 
 
-@pytest.mark.parametrize(
-    ("name", "status", "title", "detail"),
-    [
+def test_every_error_is_problem_details_by_category_and_framework_errors_share_the_format(client):
+    for name, status, title, detail in [
         ("SurveyNotFoundError", 404, "Not Found", "The survey does not exist."),
         ("ConflictError", 409, "Conflict", ConflictError.detail),
         ("RejectedError", 422, "Unprocessable Content", RejectedError.detail),
         ("UnavailableError", 503, "Service Unavailable", UnavailableError.detail),
         ("ApplicationError", 500, "Internal Server Error", ApplicationError.detail),
         ("ValueError", 500, "Internal Server Error", "An unexpected error occurred."),
-    ],
-)
-def test_every_error_is_problem_details_by_category(client, name, status, title, detail):
-    response = client.get(f"/probe/{name}")
-    assert response.status_code == status
-    assert response.headers["content-type"] == "application/problem+json"
-    assert response.json() == {"status": status, "title": title, "detail": detail}
-    # The exception's own message is for logs only.
-    assert "secret" not in response.text and "table" not in response.text
-
-
-def test_framework_errors_share_the_format(client):
+    ]:
+        response = client.get(f"/probe/{name}")
+        assert response.status_code == status
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json() == {"status": status, "title": title, "detail": detail}
+        # The exception's own message is for logs only.
+        assert "secret" not in response.text and "table" not in response.text
     for path, status in (("/nowhere", 404), ("/projects/1/surveys/1", 401)):
         response = client.get(path)
         assert response.status_code == status
         assert response.headers["content-type"] == "application/problem+json"
-
-
-def test_a_framework_error_titles_its_status_and_details_the_occurrence(client):
     response = client.post("/respondent/links/resolve", json={"unexpected": 1})
     body = response.json()
     assert response.status_code == 400
@@ -112,9 +103,10 @@ SNAPSHOT = "/respondent/submission-sessions/current/snapshot"
 USER = {"Authorization": "Bearer 00000000-0000-0000-0000-000000000001"}
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body", "failures"),
-    [
+def test_invalid_input_is_one_shape_wherever_it_fails(feature_client, granted):
+    # Granted, so the permission guard passes and validation decides.
+    granted.update({"submission:view"})
+    for method, path, body, failures in [
         ("GET", "/projects/1/surveys/1/submissions?page=abc", None, [("page", "query")]),
         ("GET", "/projects/1/surveys/0/submissions", None, [("survey_id", "path")]),
         ("POST", "/projects", b'{"name": "Project", "slug": 5}', [("slug", "body")]),
@@ -128,23 +120,15 @@ USER = {"Authorization": "Bearer 00000000-0000-0000-0000-000000000001"}
             # msgspec stops at the first error, which Litestar reports without a path.
             [(None, "body")],
         ),
-    ],
-    ids=["query", "path", "body field", "body not an object", "no body", "malformed body", "msgspec body"],
-)
-def test_invalid_input_is_one_shape_wherever_it_fails(feature_client, granted, method, path, body, failures):
-    # Granted, so the permission guard passes and validation decides.
-    granted.update({"submission:view"})
-    response = feature_client.request(method, path, content=body, headers={**USER, "Content-Type": "application/json"})
-    assert response.status_code == 400
-    assert response.headers["content-type"] == "application/problem+json"
-    problem = response.json()
-    assert set(problem) == set(ValidationProblem.model_fields)
-    ValidationProblem.model_validate(problem)
-    # Each failure names its source, and a body key is a path into the body (no union member).
-    assert [(field.get("key"), field.get("source")) for field in problem["extra"]] == failures
-    assert all(field["message"] for field in problem["extra"])
-
-
-def test_a_missing_body_is_explained(feature_client):
+    ]:
+        response = feature_client.request(method, path, content=body, headers={**USER, "Content-Type": "application/json"})
+        assert response.status_code == 400
+        assert response.headers["content-type"] == "application/problem+json"
+        problem = response.json()
+        assert set(problem) == set(ValidationProblem.model_fields)
+        ValidationProblem.model_validate(problem)
+        # Each failure names its source, and a body key is a path into the body (no union member).
+        assert [(field.get("key"), field.get("source")) for field in problem["extra"]] == failures, (path, body)
+        assert all(field["message"] for field in problem["extra"])
     response = feature_client.post("/projects", headers=USER)
-    assert response.json()["extra"] == [{"message": "A request body is required.", "source": "body"}]
+    assert response.json()["extra"] == [{"message": "A request body is required.", "source": "body"}], "a missing body is explained"

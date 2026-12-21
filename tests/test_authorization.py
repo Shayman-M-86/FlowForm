@@ -255,80 +255,81 @@ def test_request_authentication_and_permission_cache(configured_client, key):
     assert len(calls) == 2
 
 
-def test_application_error_does_not_issue_token(configured_client, key):
+def test_guard_behaviour_on_errors_project_routes_and_undeclared_permissions(configured_client, key):
     client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}/failure",
-        headers={"Authorization": "Bearer " + access_token(key)},
-    )
-    assert response.status_code == 400
+    auth = {"Authorization": "Bearer " + access_token(key)}
+    response = client.get(f"/probe/projects/{next_id()}/surveys/{next_id()}/failure", headers=auth)
+    assert response.status_code == 400 and HEADER not in response.headers, "an application error issues no token"
     assert lookup.calls == 1
-    assert HEADER not in response.headers
+
+    project_id = next_id()
+    response = client.get(f"/probe/projects/{project_id}", headers=auth)
+    assert response.status_code == 200
+    assert response.json() == {"project_id": str(project_id), "survey_id": None}
+    assert lookup.calls == 2
+
+    assert client.get(f"/probe/projects/{next_id()}/undeclared", headers=auth).status_code == 500, "fails closed"
+    assert lookup.calls == 2 and not calls
 
 
-@pytest.mark.parametrize(
-    "profile_type,payload",
-    [
-        (tokens.PermissionTokens, {"user_id": str(ACTOR), "project_id": 1, "survey_id": None, "permissions": ["survey:view"]}),
-        (
-            SurveyAccess,
-            {
-                "project_id": 1,
-                "survey_id": 2,
-                "version_id": 3,
-                "identity": {
-                    "subject_id": str(ACTOR),
-                    "subject_code": "subject",
-                    "operation": {"action": "reuse", "user_id": None, "expected_owner": None},
-                },
-                "response_store_id": 4,
-                "assigned_subject_id": None,
-                "link_id": None,
-                "single_use": False,
-                "key_version": 1,
-                "public_keys_digest": "digest",
-                "answer_definitions": "compiled",
+PROFILES = [
+    (tokens.PermissionTokens, {"user_id": str(ACTOR), "project_id": 1, "survey_id": None, "permissions": ["survey:view"]}),
+    (
+        SurveyAccess,
+        {
+            "project_id": 1,
+            "survey_id": 2,
+            "version_id": 3,
+            "identity": {
+                "subject_id": str(ACTOR),
+                "subject_code": "subject",
+                "operation": {"action": "reuse", "user_id": None, "expected_owner": None},
             },
-        ),
-        (
-            SurveyInvitations,
-            {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "link_type": "general", "subject_id": None, "welcome": "digest"},
-        ),
-    ],
-)
-def test_local_jwt_profiles_enforce_the_same_boundary(profile_type, payload):
-    profile = profile_type(SecretStr(SECRET))
-    assert isinstance(profile.key, bytes)
-    token = profile.sign(payload, expires_at=int(time()) + 300)
-    assert profile.verify(token)
-    for other in (tokens.PermissionTokens, SurveyAccess, SurveyInvitations):
-        if other is not profile_type:
-            with pytest.raises(other.invalid_error):
-                other(SecretStr(SECRET)).verify(token)
-    claims = jwt.decode(token, profile.key, algorithms=["HS256"], audience=profile.audience)
-    headers = {"typ": profile.media_type}
-    changes = [
-        {"iss": "wrong"},
-        {"aud": "other"},
-    ]
-    if isinstance(profile, tokens.PermissionTokens):
-        assert profile.read(token) == profile.verify(token)
-        assert profile.read(None) is None and profile.read(token + "corrupt") is None
-        changes += [{"permissions": value} for value in ("survey:view", ["survey:unknown"], [123], None, {"survey:view": True})]
-        changes += [{"user_id": value} for value in ("invalid", "1", 1, True)]
-        changes += [{"project_id": None}, {"survey_id": "invalid"}, {"survey_id": False}]
-    changes += [{"exp": 1}]
-    for change in changes:
-        with pytest.raises(profile.invalid_error):
-            profile.verify(jwt.encode(claims | change, profile.key, algorithm="HS256", headers=headers))
-    for name in claims:
-        with pytest.raises(profile.invalid_error):
-            profile.verify(jwt.encode({k: v for k, v in claims.items() if k != name}, profile.key, algorithm="HS256", headers=headers))
-    for header in ({"typ": "JWT"}, {"typ": "other"}):
-        assert profile.verify(jwt.encode(claims, profile.key, algorithm="HS256", headers=header))
-    for invalid in (token + "corrupt", "malformed"):
-        with pytest.raises(profile.invalid_error):
-            profile.verify(invalid)
+            "response_store_id": 4,
+            "assigned_subject_id": None,
+            "link_id": None,
+            "single_use": False,
+            "key_version": 1,
+            "public_keys_digest": "digest",
+            "answer_definitions": "compiled",
+        },
+    ),
+    (
+        SurveyInvitations,
+        {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "link_type": "general", "subject_id": None, "welcome": "digest"},
+    ),
+]
+
+
+def test_local_jwt_profiles_enforce_the_same_boundary():
+    for profile_type, payload in PROFILES:
+        profile = profile_type(SecretStr(SECRET))
+        assert isinstance(profile.key, bytes)
+        token = profile.sign(payload, expires_at=int(time()) + 300)
+        assert profile.verify(token)
+        for other in (tokens.PermissionTokens, SurveyAccess, SurveyInvitations):
+            if other is not profile_type:
+                with pytest.raises(other.invalid_error):
+                    other(SecretStr(SECRET)).verify(token)
+        claims = jwt.decode(token, profile.key, algorithms=["HS256"], audience=profile.audience)
+        headers = {"typ": profile.media_type}
+        changes: list[dict[str, Any]] = [{"iss": "wrong"}, {"aud": "other"}, {"exp": 1}]
+        if isinstance(profile, tokens.PermissionTokens):
+            assert profile.read(token) == profile.verify(token)
+            assert profile.read(None) is None and profile.read(token + "corrupt") is None
+            changes += [{"permissions": value} for value in ("survey:view", ["survey:unknown"], [123], None, {"survey:view": True})]
+            changes += [{"user_id": value} for value in ("invalid", "1", 1, True)]
+            changes += [{"project_id": None}, {"survey_id": "invalid"}, {"survey_id": False}]
+        changed = [claims | change for change in changes]
+        changed += [{k: v for k, v in claims.items() if k != name} for name in claims]
+        for invalid_claims in changed:
+            with pytest.raises(profile.invalid_error):
+                profile.verify(jwt.encode(invalid_claims, profile.key, algorithm="HS256", headers=headers))
+        for header in ({"typ": "JWT"}, {"typ": "other"}):
+            assert profile.verify(jwt.encode(claims, profile.key, algorithm="HS256", headers=header))
+        for invalid in (token + "corrupt", "malformed"):
+            with pytest.raises(profile.invalid_error):
+                profile.verify(invalid)
 
 
 def test_token_bound_to_another_subject_or_resource_is_not_reused(configured_client, key):
@@ -358,41 +359,24 @@ def test_token_bound_to_another_subject_or_resource_is_not_reused(configured_cli
     assert lookup.calls == 4
 
 
-def test_provider_outage_does_not_execute_handler(configured_client, key):
+def test_provider_outage_does_not_execute_handlers(configured_client, key, monkeypatch):
     client, lookup, calls = configured_client
+    reached = []
 
+    async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
+        reached.append(user_id)
+        raise LinkNotFoundError
+
+    monkeypatch.setattr(respondent_links.RespondentLinkService, "resolve_link", resolve_link)
     lookup.provider["available"] = False
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}",
-        headers={"Authorization": "Bearer " + access_token(key)},
-    )
-    assert response.status_code == 503
-    assert HEADER not in response.headers
-    assert not calls
-    assert lookup.calls == 0
-
-
-def test_project_guard_uses_typed_path_and_request_state(configured_client, key):
-    client, lookup, calls = configured_client
-    project_id = next_id()
-    response = client.get(
-        f"/probe/projects/{project_id}",
-        headers={"Authorization": "Bearer " + access_token(key)},
-    )
-    assert response.status_code == 200
-    assert response.json() == {"project_id": str(project_id), "survey_id": None}
-    assert lookup.calls == 1
-
-
-def test_guarded_route_without_permission_declaration_fails_closed(configured_client, key):
-    client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/undeclared",
-        headers={"Authorization": "Bearer " + access_token(key)},
-    )
-    assert response.status_code == 500
-    assert lookup.calls == 0
-    assert not calls
+    auth = {"Authorization": "Bearer " + access_token(key)}
+    for response in (
+        client.get(f"/probe/projects/{next_id()}/surveys/{next_id()}", headers=auth),
+        client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=auth),
+    ):
+        assert response.status_code == 503
+        assert HEADER not in response.headers
+    assert not calls and not reached and lookup.calls == 0
 
 
 def test_survey_route_is_guarded(configured_client, key, monkeypatch):
@@ -417,35 +401,22 @@ def test_survey_route_is_guarded(configured_client, key, monkeypatch):
     assert client.get(path, headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("subject", ["", None, 123, ["auth0|actor"]])
-def test_invalid_subject_is_rejected_before_authorization(configured_client, key, subject):
+def test_credentials_without_a_valid_user_never_reach_authorization(configured_client, key):
     client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}",
-        headers={"Authorization": "Bearer " + access_token(key, sub=subject)},
-    )
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert HEADER not in response.headers
-    assert lookup.calls == 0
-    assert not calls
+    path = f"/probe/projects/{next_id()}/surveys/{next_id()}"
+    unauthenticated = [None, "", "Basic token", "Bearer ", "Bearer " + "x" * 16_385]
+    unauthenticated += ["Bearer " + access_token(key, sub=subject) for subject in ["", None, 123, ["auth0|actor"]]]
+    unauthenticated += ["Bearer " + access_token(key, **{USER_CLAIM: value}) for value in [None, "", "not-a-uuid", 123, [str(ACTOR)]]]
+    for header in unauthenticated:
+        response = client.get(path, headers={"Authorization": header} if header is not None else {})
+        assert response.status_code == 401, header
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert HEADER not in response.headers
+    assert client.get(path, headers={"Authorization": "Bearer " + machine_token(key)}).status_code == 403, "a machine has no user"
+    assert lookup.calls == 0 and not calls
 
 
-@pytest.mark.parametrize("header", [None, "", "Basic token", "Bearer ", "Bearer " + "x" * 16_385])
-def test_sdk_rejects_invalid_credentials(configured_client, header):
-    client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}",
-        headers={"Authorization": header} if header is not None else {},
-    )
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert lookup.calls == 0
-    assert not calls
-
-
-@pytest.mark.parametrize("prefix", ["bEaReR ", "Bearer   ", "Bearer\t"])
-def test_sdk_parses_bearer_headers_and_exposes_identity(configured_client, key, prefix):
+def test_sdk_parses_bearer_headers_and_exposes_identity(configured_client, key):
     client, lookup, calls = configured_client
 
     @get("/identity")
@@ -453,37 +424,11 @@ def test_sdk_parses_bearer_headers_and_exposes_identity(configured_client, key, 
         return {"user": str(request.user), "subject": request.auth["sub"]}
 
     client.app.register(identity)
-    response = client.get(
-        "/identity",
-        headers={"Authorization": prefix + access_token(key)},
-    )
-    assert response.status_code == 200
-    assert response.json() == {"user": str(ACTOR), "subject": "auth0|actor"}
+    for prefix in ["bEaReR ", "Bearer   ", "Bearer\t"]:
+        response = client.get("/identity", headers={"Authorization": prefix + access_token(key)})
+        assert response.status_code == 200, prefix
+        assert response.json() == {"user": str(ACTOR), "subject": "auth0|actor"}
     assert lookup.calls == 0
-
-
-@pytest.mark.parametrize("value", [None, "", "not-a-uuid", 123, [str(ACTOR)]])
-def test_user_token_without_a_valid_user_claim_is_rejected(configured_client, key, value):
-    client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}",
-        headers={"Authorization": "Bearer " + access_token(key, **{USER_CLAIM: value})},
-    )
-    assert response.status_code == 401
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert lookup.calls == 0
-    assert not calls
-
-
-def test_machine_token_has_no_user_and_is_refused_by_the_permission_guard(configured_client, key):
-    client, lookup, calls = configured_client
-    response = client.get(
-        f"/probe/projects/{next_id()}/surveys/{next_id()}",
-        headers={"Authorization": "Bearer " + machine_token(key)},
-    )
-    assert response.status_code == 403
-    assert lookup.calls == 0
-    assert not calls
 
 
 def test_machine_client_guard_admits_only_the_configured_client_with_the_scope(configured_client, key):
@@ -550,9 +495,8 @@ def test_provisioning_returns_the_user_id_for_the_action(configured_client, key,
     assert len(users) == 1
 
 
-@pytest.mark.parametrize("credentials", ["anonymous", "user", "expired", "wrong_audience", "bad_signature", "machine", "outage"])
-def test_optional_respondent_authentication_still_validates_supplied_tokens(configured_client, key, monkeypatch, credentials):
-    client, lookup, _ = configured_client
+def test_optional_respondent_authentication_still_validates_supplied_tokens(configured_client, key, monkeypatch):
+    client, _, _ = configured_client
     reached = []
 
     async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
@@ -560,19 +504,14 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
         raise LinkNotFoundError
 
     monkeypatch.setattr(respondent_links.RespondentLinkService, "resolve_link", resolve_link)
-    token = access_token(key)
-    expected = 404
-    if credentials == "expired":
-        token, expected = access_token(key, exp=int(time()) - 1), 401
-    elif credentials == "wrong_audience":
-        token, expected = access_token(key, aud="other-api"), 401
-    elif credentials == "bad_signature":
-        token, expected = access_token(rsa.generate_private_key(public_exponent=65537, key_size=2048)), 401
-    elif credentials == "machine":
-        token, expected = machine_token(key), 403
-    elif credentials == "outage":
-        lookup.provider["available"], expected = False, 503
-    headers = {} if credentials == "anonymous" else {"Authorization": "Bearer " + token}
-    response = client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers)
-    assert response.status_code == expected
-    assert reached == ([None if credentials == "anonymous" else ACTOR] if expected == 404 else [])
+    for token, expected in [
+        (None, 404),
+        (access_token(key), 404),
+        (access_token(key, exp=int(time()) - 1), 401),
+        (access_token(key, aud="other-api"), 401),
+        (access_token(rsa.generate_private_key(public_exponent=65537, key_size=2048)), 401),
+        (machine_token(key), 403),
+    ]:
+        headers = {} if token is None else {"Authorization": "Bearer " + token}
+        assert client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers).status_code == expected
+    assert reached == [None, ACTOR]

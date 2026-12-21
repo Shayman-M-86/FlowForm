@@ -146,39 +146,24 @@ def run_with_session(monkeypatch):
     return run
 
 
-def test_project_grant_comes_from_the_project_role(run_with_session):
+def test_grants_combine_project_and_survey_roles_for_active_members_only(run_with_session):
     async def check(session):
         grant = await get_grant(session, ALICE_ID, PROJECT, None)
         assert grant is not None
-        assert grant.user_id == ALICE_ID
-        assert (grant.project_id, grant.survey_id) == (PROJECT, None)
+        assert (grant.user_id, grant.project_id, grant.survey_id) == (ALICE_ID, PROJECT, None)
         assert grant.permissions == {"project:edit", "survey:view"}
 
-    run_with_session(check)
-
-
-def test_survey_grant_adds_the_survey_role(run_with_session):
-    async def check(session):
         grant = await get_grant(session, ALICE_ID, PROJECT, SURVEY)
-        assert grant is not None
-        assert grant.survey_id == SURVEY
+        assert grant is not None and grant.survey_id == SURVEY
         assert grant.permissions == {"project:edit", "survey:view", "survey:publish"}
 
-    run_with_session(check)
-
-
-@pytest.mark.parametrize(
-    ("user_id", "project_id", "survey_id"),
-    [
-        (ALICE_ID, PROJECT, OTHER_PROJECT_SURVEY),  # survey belongs to another project
-        (ALICE_ID, OTHER_PROJECT, None),  # not a member
-        (BOB_ID, PROJECT, None),  # suspended membership
-        (CAROL_ID, PROJECT, None),  # user with no membership
-        (UserId(UUID(int=99)), PROJECT, None),  # no such user
-    ],
-)
-def test_no_grant(run_with_session, user_id, project_id, survey_id):
-    async def check(session):
-        assert await get_grant(session, user_id, project_id, survey_id) is None
+        for user_id, project_id, survey_id in [
+            (ALICE_ID, PROJECT, OTHER_PROJECT_SURVEY),  # survey belongs to another project
+            (ALICE_ID, OTHER_PROJECT, None),  # not a member
+            (BOB_ID, PROJECT, None),  # suspended membership
+            (CAROL_ID, PROJECT, None),  # user with no membership
+            (UserId(UUID(int=99)), PROJECT, None),  # no such user
+        ]:
+            assert await get_grant(session, user_id, project_id, survey_id) is None, (user_id, project_id, survey_id)
 
     run_with_session(check)

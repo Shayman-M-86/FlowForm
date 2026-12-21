@@ -95,50 +95,42 @@ def test_operations_send_the_management_api_requests(auth0):
     assert {request.headers["authorization"] for request in requests} == {"Bearer m2m-token"}
 
 
-def test_the_email_is_read_with_its_verification(auth0):
+def test_the_email_is_read_and_a_proof_only_verifies_the_same_unverified_address(auth0):
     management, requests, respond = auth0
     respond(lambda request: httpx.Response(200, json={"email": "Ann@X.io", "email_verified": True}))
     assert asyncio.run(management.get_email(USER)) == IdentityEmail("Ann@X.io", verified=True)
     assert requests[0].url.params["fields"] == "email,email_verified"
+    for email, verified, updated in [("ANN@x.io", False, True), ("ann@x.io", True, False), ("another@x.io", False, False), (None, False, False)]:
+        requests.clear()
+        respond(lambda request, email=email, verified=verified: httpx.Response(200, json={"email": email, "email_verified": verified}))
+        asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
+        assert [request.method for request in requests] == (["GET", "PATCH"] if updated else ["GET"]), email
+        if updated:
+            assert body(requests[-1]) == {"email_verified": True}
 
 
-@pytest.mark.parametrize(
-    "email,verified,updated",
-    [("ANN@x.io", False, True), ("ann@x.io", True, False), ("another@x.io", False, False), (None, False, False)],
-)
-def test_a_proof_only_verifies_the_same_unverified_address(auth0, email, verified, updated):
+def test_mirroring_a_proof_logs_provider_failures(auth0, caplog):
     management, requests, respond = auth0
-    respond(lambda request: httpx.Response(200, json={"email": email, "email_verified": verified}))
-    asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
-    assert [request.method for request in requests] == (["GET", "PATCH"] if updated else ["GET"])
-    if updated:
-        assert body(requests[-1]) == {"email_verified": True}
+    for failure in ["GET", "PATCH"]:
+
+        def answer(request, failure=failure):
+            if request.method == failure:
+                return httpx.Response(503, json={"message": "Unavailable"})
+            return httpx.Response(200, json={"email": "ann@x.io", "email_verified": False})
+
+        respond(answer)
+        caplog.clear()
+        asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
+        assert requests[-1].method == failure
+        assert "FlowForm's record stands" in caplog.text
+    caplog.clear()
+    asyncio.run(create_auth0_management(settings(), httpx.AsyncClient()).mark_email_verified(USER, "ann@x.io"))
+    assert "FlowForm's record stands" in caplog.text, "without credentials it only logs"
 
 
-@pytest.mark.parametrize("failure", ["GET", "PATCH"])
-def test_mirroring_a_proof_logs_provider_failures(auth0, caplog, failure):
+def test_provider_failures_are_application_errors_without_retrying(auth0):
     management, requests, respond = auth0
-
-    def answer(request):
-        if request.method == failure:
-            return httpx.Response(503, json={"message": "Unavailable"})
-        return httpx.Response(200, json={"email": "ann@x.io", "email_verified": False})
-
-    respond(answer)
-    asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
-    assert requests[-1].method == failure
-    assert "FlowForm's record stands" in caplog.text
-
-
-def test_mirroring_a_proof_without_credentials_only_logs(caplog):
-    management = create_auth0_management(settings(), httpx.AsyncClient())
-    asyncio.run(management.mark_email_verified(USER, "ann@x.io"))
-    assert "FlowForm's record stands" in caplog.text
-
-
-@pytest.mark.parametrize(
-    "status,payload,error",
-    [
+    for status, payload, error in [
         (400, {"message": "The user's main connection does not support this operation."}, AccountChangeUnsupportedError),
         (400, {"message": "Cannot update email for non-database user"}, AccountChangeUnsupportedError),
         (400, {"message": "Payload validation error"}, AccountChangeRejectedError),
@@ -149,40 +141,33 @@ def test_mirroring_a_proof_without_credentials_only_logs(caplog):
         (429, {"message": "Too Many Requests"}, IdentityProviderBusyError),
         (503, {"message": "Service unavailable"}, IdentityProviderUnavailableError),
         (500, "not json", IdentityProviderUnavailableError),
-    ],
-)
-def test_provider_failures_are_application_errors_without_retrying(auth0, status, payload, error):
-    management, requests, respond = auth0
-    respond(lambda request: httpx.Response(status, json=payload, headers={"Retry-After": "60"}))
-    with pytest.raises(error):
-        asyncio.run(management.change_email(USER, "new@x.io"))
-    assert len(requests) == 1
-
-
-def test_an_unreachable_provider_is_unavailable(auth0):
-    management, _, respond = auth0
+    ]:
+        requests.clear()
+        respond(lambda request, status=status, payload=payload: httpx.Response(status, json=payload, headers={"Retry-After": "60"}))
+        with pytest.raises(error):
+            asyncio.run(management.change_email(USER, "new@x.io"))
+        assert len(requests) == 1
 
     def refuse(request):
         raise httpx.ConnectError("refused")
 
-    respond(refuse)
-    with pytest.raises(IdentityProviderUnavailableError):
-        asyncio.run(management.send_verification_email(USER))
+    for unreadable in [refuse, lambda request: httpx.Response(200, json={})]:  # a job response lacks its id, status and type
+        respond(unreadable)
+        with pytest.raises(IdentityProviderUnavailableError):
+            asyncio.run(management.send_verification_email(USER))
 
 
-@pytest.mark.parametrize(
-    "status,error", [(401, AccountManagementMisconfiguredError), (429, IdentityProviderBusyError), (502, IdentityProviderUnavailableError)]
-)
-def test_a_refused_token_request_is_an_application_error(auth0, status, error):
+def test_a_refused_token_request_is_an_application_error(auth0):
     management, requests, respond = auth0
+    for status, error in [(401, AccountManagementMisconfiguredError), (429, IdentityProviderBusyError), (502, IdentityProviderUnavailableError)]:
 
-    async def refuse():
-        request = httpx.Request("POST", "https://tenant.au.auth0.com/oauth/token")
-        raise httpx.HTTPStatusError("token", request=request, response=httpx.Response(status, request=request))
+        async def refuse(status=status):
+            request = httpx.Request("POST", "https://tenant.au.auth0.com/oauth/token")
+            raise httpx.HTTPStatusError("token", request=request, response=httpx.Response(status, request=request))
 
-    respond(token=refuse)
-    with pytest.raises(error):
-        asyncio.run(management.get_email(USER))
+        respond(token=refuse)
+        with pytest.raises(error):
+            asyncio.run(management.get_email(USER))
     assert requests == []
 
 
@@ -212,14 +197,7 @@ def test_the_login_domain_is_the_default_management_domain(monkeypatch):
     assert seen == ["tenant.auth0.com"]
 
 
-@pytest.mark.parametrize("credentials", [{"mgmt_id": "client"}, {"mgmt_secret": "secret"}])
-def test_management_credentials_come_in_pairs(credentials):
-    with pytest.raises(ValueError, match="both"):
-        settings(**credentials)
-
-
-def test_an_unreadable_answer_is_unavailable(auth0):
-    management, _, respond = auth0
-    respond(lambda request: httpx.Response(200, json={}))  # a job response lacks its id, status and type
-    with pytest.raises(IdentityProviderUnavailableError):
-        asyncio.run(management.send_verification_email(USER))
+def test_management_credentials_come_in_pairs():
+    for credentials in [{"mgmt_id": "client"}, {"mgmt_secret": "secret"}]:
+        with pytest.raises(ValueError, match="both"):
+            settings(**credentials)

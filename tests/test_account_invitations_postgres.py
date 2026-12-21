@@ -9,18 +9,16 @@ create and drop the tables they use there.
 import asyncio
 import os
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from auth0.management import AsyncAuth0
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.features.account.errors import (
-    AlreadyMemberError,
-    EmailNotVerifiedError,
-    InvitationNotFoundError,
-    InvitationNotPendingError,
-)
+from app.capabilities.email.service import EmailService
+from app.features.account.errors import AlreadyMemberError, EmailNotVerifiedError, InvitationUnavailableError
 from app.features.account.schemas import MembershipResponse
 from app.features.account.services import invitations as service
 from app.features.account.services.invitations import AccountInvitationService
@@ -64,7 +62,7 @@ class Auth0(Auth0Management):
     """Stands in for the Management API: the address and verification Auth0 holds per user."""
 
     def __init__(self) -> None:
-        super().__init__(SimpleNamespace(users=SimpleNamespace(update=self.update)))  # type: ignore[arg-type]
+        super().__init__(cast(AsyncAuth0, SimpleNamespace(users=SimpleNamespace(update=self.update))))
         self.identities = {"auth0|bob": IdentityEmail("bob@x.io", verified=False)}
         self.marked: list[str] = []
         self.down = False
@@ -94,9 +92,9 @@ def run(test):
                 await connection.execute(text(statement), {"owner": OWNER, "ann": ANN, "bob": BOB, "member": MEMBER})
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         email = Email()
-        sender = InvitationService(email, "https://app.flowform.test")  # type: ignore[arg-type]
+        sender = InvitationService(cast(EmailService, email), "https://app.flowform.test")
         auth0 = Auth0()
-        invitations = AccountInvitationService(auth0)  # type: ignore[arg-type]
+        invitations = AccountInvitationService(auth0)
 
         class Db:
             auth0: Auth0
@@ -139,7 +137,7 @@ def test_a_user_lists_the_pending_invitations_addressed_to_their_email_in_any_ca
     run(test)
 
 
-def test_accepting_makes_the_user_a_member_with_the_invitations_role():
+def test_accepting_or_declining_settles_the_invitation_once():
     async def test(db):
         invitation_id, _ = await db.invite("ann@x.io")
         membership = await db.call(db.invitations.accept_invitation, ANN, invitation_id)
@@ -147,41 +145,35 @@ def test_accepting_makes_the_user_a_member_with_the_invitations_role():
         assert await db.sql("select status from project_invitations where id = :id", id=invitation_id) == "accepted"
         assert await db.sql("select accepted_by_user_id from project_invitations where id = :id", id=invitation_id) == ANN
         assert await db.call(db.invitations.list_invitations, ANN) == []
-        with pytest.raises(InvitationNotPendingError):
+        with pytest.raises(InvitationUnavailableError):
             await db.call(db.invitations.decline_invitation, ANN, invitation_id)
 
-    run(test)
-
-
-def test_declining_keeps_the_invitation_as_declined():
-    async def test(db):
         invitation_id, _ = await db.invite("ann@x.io")
         await db.call(db.invitations.decline_invitation, ANN, invitation_id)
         assert await db.sql("select status from project_invitations where id = :id", id=invitation_id) == "declined"
-        with pytest.raises(InvitationNotPendingError):
+        with pytest.raises(InvitationUnavailableError):
             await db.call(db.invitations.accept_invitation, ANN, invitation_id)
 
     run(test)
 
 
-@pytest.mark.parametrize("operation", ["accept_invitation", "decline_invitation"])
-def test_another_users_invitation_or_a_missing_one_is_not_found(operation):
+def test_another_users_invitation_or_a_missing_one_is_unavailable_and_the_inbox_needs_a_verified_email():
     async def test(db):
         invitation_id, _ = await db.invite("someone@x.io")
-        for missing in (invitation_id, InvitationId(999)):
-            with pytest.raises(InvitationNotFoundError):
-                await db.call(getattr(db.invitations, operation), ANN, missing)
+        for operation in (db.invitations.accept_invitation, db.invitations.decline_invitation):
+            for missing in (invitation_id, InvitationId(999)):
+                with pytest.raises(InvitationUnavailableError):
+                    await db.call(operation, ANN, missing)
         assert await db.sql("select status from project_invitations where id = :id", id=invitation_id) == "pending"
 
-    run(test)
-
-
-@pytest.mark.parametrize("operation", ["list_invitations", "accept_invitation", "decline_invitation"])
-def test_the_inbox_needs_an_email_verified_here_or_in_auth0(operation):
-    async def test(db):
         invitation_id, _ = await db.invite("bob@x.io")
-        with pytest.raises(EmailNotVerifiedError):
-            await db.call(getattr(db.invitations, operation), BOB, *([] if operation == "list_invitations" else [invitation_id]))
+        for operation, args in [
+            (db.invitations.list_invitations, []),
+            (db.invitations.accept_invitation, [invitation_id]),
+            (db.invitations.decline_invitation, [invitation_id]),
+        ]:
+            with pytest.raises(EmailNotVerifiedError):
+                await db.call(operation, BOB, *args)
         assert await db.sql("select status from project_invitations where id = :id", id=invitation_id) == "pending"
 
     run(test)
@@ -204,7 +196,9 @@ def test_concurrent_accepts_make_one_membership():
     async def test(db):
         invitation_id, _ = await db.invite("ann@x.io")
         results = await asyncio.gather(*(db.call(db.invitations.accept_invitation, ANN, invitation_id) for _ in range(3)), return_exceptions=True)
-        assert sorted(type(result).__name__ for result in results) == sorted([InvitationNotPendingError.__name__] * 2 + [MembershipResponse.__name__])
+        assert sorted(type(result).__name__ for result in results) == sorted(
+            [InvitationUnavailableError.__name__] * 2 + [MembershipResponse.__name__]
+        )
         assert await db.sql("select count(*) from project_memberships where user_id = :ann", ann=ANN) == 1
 
     run(test)
@@ -221,42 +215,35 @@ def test_the_token_previews_the_invitation_and_accepts_it_for_an_unverified_user
         assert db.auth0.marked == ["auth0|bob"]
         assert (await db.call(service.preview_invitation, token)).status == "accepted"
         assert [invitation.id for invitation in await db.call(db.invitations.list_invitations, BOB)] == []
-        with pytest.raises(InvitationNotPendingError):
+        with pytest.raises(InvitationUnavailableError):
             await db.call(db.invitations.decline_invitation, BOB, invitation_id)
 
     run(test)
 
 
-def test_a_token_is_not_found_when_unknown_or_addressed_to_someone_else():
+def test_a_token_is_unavailable_when_unknown_or_addressed_to_someone_else():
     async def test(db):
         _, token = await db.invite("bob@x.io")
-        with pytest.raises(InvitationNotFoundError):
+        with pytest.raises(InvitationUnavailableError):
             await db.call(service.preview_invitation, "unknown-token")
         for user, attempt in ((ANN, token), (BOB, "unknown-token")):
-            with pytest.raises(InvitationNotFoundError):
+            with pytest.raises(InvitationUnavailableError):
                 await db.call(db.invitations.accept_invitation_by_token, user, attempt)
         assert await db.sql("select email_verified from users where id = :bob", bob=BOB) is False
 
     run(test)
 
 
-def test_auth0_vouching_for_the_same_address_verifies_the_inbox_and_is_recorded():
+def test_auth0_verifies_the_inbox_only_for_the_same_address():
     async def test(db):
         invitation_id, _ = await db.invite("bob@x.io")
-        db.auth0.identities["auth0|bob"] = IdentityEmail("BOB@x.io", verified=True)
-        assert [invitation.id for invitation in await db.call(db.invitations.list_invitations, BOB)] == [invitation_id]
-        assert await db.sql("select email_verified from users where id = :bob", bob=BOB) is True
-
-    run(test)
-
-
-def test_auth0_verifying_another_address_confirms_nothing():
-    async def test(db):
-        await db.invite("bob@x.io")
         db.auth0.identities["auth0|bob"] = IdentityEmail("bob@elsewhere.io", verified=True)
         with pytest.raises(EmailNotVerifiedError):
             await db.call(db.invitations.list_invitations, BOB)
         assert await db.sql("select email_verified from users where id = :bob", bob=BOB) is False
+        db.auth0.identities["auth0|bob"] = IdentityEmail("BOB@x.io", verified=True)
+        assert [invitation.id for invitation in await db.call(db.invitations.list_invitations, BOB)] == [invitation_id]
+        assert await db.sql("select email_verified from users where id = :bob", bob=BOB) is True
 
     run(test)
 

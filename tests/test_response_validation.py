@@ -54,9 +54,8 @@ def snapshot(*answers: dict) -> SubmissionSnapshot:
     return SNAPSHOT.decode(json.dumps({"answers": list(answers)}))
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [
+def test_platform_limits_apply_without_a_survey_and_accept_their_boundaries():
+    for raw in [
         answer("x" * (LONG_STRING_MAX + 1), "string"),
         answer([OPTION] * (COLLECTION_MAX + 1), "choice_set"),
         answer(MAX_SAFE_INTEGER + 1),
@@ -70,16 +69,10 @@ def snapshot(*answers: dict) -> SubmissionSnapshot:
         answer(-1, "choice"),
         answer(1, field=0),
         answer(1, field=65_536),
-    ],
-)
-def test_platform_limits_apply_without_a_survey(raw):
-    with pytest.raises(msgspec.DecodeError):
-        decode(raw)
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
+    ]:
+        with pytest.raises(msgspec.DecodeError):
+            decode(raw)
+    for raw in [
         answer("x" * LONG_STRING_MAX, "string"),
         answer(list(range(COLLECTION_MAX)), "choice_set"),
         answer(MAX_SAFE_INTEGER),
@@ -91,10 +84,8 @@ def test_platform_limits_apply_without_a_survey(raw):
         answer(255, "choice"),
         answer(1, field=65_535),
         cleared(),
-    ],
-)
-def test_platform_limits_accept_their_boundaries_and_preserve_values(raw):
-    assert json.loads(msgspec.json.encode(decode(raw))) == raw
+    ]:
+        assert json.loads(msgspec.json.encode(decode(raw))) == raw
 
 
 def test_the_declared_type_selects_how_the_value_decodes():
@@ -125,28 +116,23 @@ def test_matching_values_have_platform_limits_without_a_survey():
             decode(answer(bad, "matching"))
 
 
-def test_answers_do_not_apply_the_survey_bounds_until_validation():
+def test_survey_bounds_and_types_apply_only_at_validation():
     given = snapshot(answer("longer than the author's limit", "string"))
     validate_snapshot(given, (StringDefinition(field_key=FIELD, max=100),))
     with pytest.raises(ValueError, match="longer than max"):
         validate_snapshot(given, (StringDefinition(field_key=FIELD, max=3),))
     with pytest.raises(ValueError, match="type"):
         validate_snapshot(given, (IntegerDefinition(field_key=FIELD),))
+    for raw, definition in [(answer(3, "number"), IntegerDefinition(field_key=FIELD)), (answer(3), NumberDefinition(field_key=FIELD))]:
+        with pytest.raises(ValueError, match="does not match definition"):
+            validate_answer(decode(raw), definition)
 
 
-@pytest.mark.parametrize("answers", [[], [cleared()]])
-def test_requiredness_is_never_checked_on_save(answers):
+def test_requiredness_is_never_checked_on_save():
     """Requiredness is the respondent client's concern: definitions do not carry it."""
     assert "required" not in IntegerDefinition.__struct_fields__
-    validate_snapshot(snapshot(*answers), (IntegerDefinition(field_key=FIELD, min=1),))
-
-
-@pytest.mark.parametrize(
-    "raw,definition", [(answer(3, "number"), IntegerDefinition(field_key=FIELD)), (answer(3), NumberDefinition(field_key=FIELD))]
-)
-def test_the_answer_type_must_be_the_definitions(raw, definition):
-    with pytest.raises(ValueError, match="does not match definition"):
-        validate_answer(decode(raw), definition)
+    for answers in [[], [cleared()]]:
+        validate_snapshot(snapshot(*answers), (IntegerDefinition(field_key=FIELD, min=1),))
 
 
 def test_duplicate_and_unknown_keys_are_rejected_for_both_states():
@@ -158,18 +144,15 @@ def test_duplicate_and_unknown_keys_are_rejected_for_both_states():
             validate_snapshot(snapshot(raw | {"field_key": OTHER_FIELD}), (definition,))
 
 
-@pytest.mark.parametrize(
-    "raw,definition",
-    [
+def test_option_membership_requires_a_trusted_definition():
+    for raw, definition in [
         (answer(OPTION, "choice"), ChoiceDefinition(field_key=FIELD, allowed_options=options(OPTION))),
         (answer([OPTION], "choice_set"), ChoiceSetDefinition(field_key=FIELD, allowed_options=options(OPTION))),
-    ],
-)
-def test_option_membership_requires_a_trusted_definition(raw, definition):
-    parsed = decode(raw)
-    validate_answer(parsed, definition)
-    with pytest.raises(ValueError, match="(?i)unknown choice"):
-        validate_answer(parsed, msgspec.structs.replace(definition, allowed_options=options()))
+    ]:
+        parsed = decode(raw)
+        validate_answer(parsed, definition)
+        with pytest.raises(ValueError, match="(?i)unknown choice"):
+            validate_answer(parsed, msgspec.structs.replace(definition, allowed_options=options()))
 
 
 def test_selection_bounds_and_duplicates():

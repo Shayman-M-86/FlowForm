@@ -3,7 +3,7 @@ service's consistency rule: the local write, then Auth0, then the commit."""
 
 import asyncio
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import msgspec
@@ -27,7 +27,9 @@ from app.integrations.auth0.errors import (
     IdentityProviderBusyError,
     IdentityProviderUnavailableError,
 )
+from app.integrations.auth0.management import Auth0Management
 from app.models.schema.types import UserId
+from tests.conftest import Transaction, session
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -66,26 +68,20 @@ def calls(monkeypatch):
     return recorded
 
 
-@pytest.mark.parametrize("method,path,body,name,status", OPERATIONS)
-def test_each_route_reaches_its_service_method_as_the_acting_user(feature_client, calls, method, path, body, name, status):
-    response = feature_client.request(method, path, headers=HEADERS, json=body)
-    assert response.status_code == status
-    assert calls[0][:2] == (name, ACTOR)
-    if name in RESULTS:
-        assert response.json() == msgspec.to_builtins(RESULTS[name])
+def test_each_route_reaches_its_service_method_only_as_a_user(feature_client, calls):
+    for method, path, body, name, status in OPERATIONS:
+        assert feature_client.request(method, path, json=body).status_code == 401, path
+        assert feature_client.request(method, path, headers={"Authorization": "Bearer machine"}, json=body).status_code == 403, path
+        assert calls == []
+        response = feature_client.request(method, path, headers=HEADERS, json=body)
+        assert response.status_code == status, path
+        assert calls.pop()[:2] == (name, ACTOR)
+        if name in RESULTS:
+            assert response.json() == msgspec.to_builtins(RESULTS[name])
 
 
-@pytest.mark.parametrize("method,path,body,name,status", OPERATIONS)
-@pytest.mark.parametrize("authorization,expected", [(None, 401), ("Bearer machine", 403)])
-def test_every_route_requires_a_user(feature_client, calls, method, path, body, name, status, authorization, expected):
-    headers = {"Authorization": authorization} if authorization else {}
-    assert feature_client.request(method, path, headers=headers, json=body).status_code == expected
-    assert calls == []
-
-
-@pytest.mark.parametrize(
-    "method,path,body",
-    [
+def test_inputs_are_validated_at_the_boundary(feature_client, calls):
+    for method, path, body in [
         ("PATCH", "/account/profile", {}),
         ("PATCH", "/account/profile", {"display_name": None}),
         ("PATCH", "/account/profile", {"picture": "http://insecure.example/a.png"}),
@@ -93,16 +89,13 @@ def test_every_route_requires_a_user(feature_client, calls, method, path, body, 
         ("POST", "/account/change-email", {"email": "not-an-email"}),
         ("POST", "/account/change-username", {"username": "has space"}),
         ("POST", "/account/change-username", {"username": "x" * 129}),
-    ],
-)
-def test_inputs_are_validated_at_the_boundary(feature_client, calls, method, path, body):
-    assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 400
+    ]:
+        assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 400, body
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "error,status",
-    [
+def test_failures_map_to_problem_responses(feature_client, monkeypatch):
+    for error, status in [
         (AccountNotFoundError, 404),
         (AccountOwnsProjectsError, 409),
         (IdentityConflictError, 409),
@@ -110,15 +103,14 @@ def test_inputs_are_validated_at_the_boundary(feature_client, calls, method, pat
         (IdentityProviderBusyError, 503),
         (IdentityProviderUnavailableError, 503),
         (AccountManagementNotConfiguredError, 503),
-    ],
-)
-def test_failures_map_to_problem_responses(feature_client, monkeypatch, error, status):
-    async def fail(*args):
-        raise error
+    ]:
 
-    monkeypatch.setattr(AccountService, "change_email", fail)
-    response = feature_client.post("/account/change-email", headers=HEADERS, json={"email": "new@x.io"})
-    assert (response.status_code, response.json()["detail"]) == (status, error.detail)
+        async def fail(*args, error=error):
+            raise error
+
+        monkeypatch.setattr(AccountService, "change_email", fail)
+        response = feature_client.post("/account/change-email", headers=HEADERS, json={"email": "new@x.io"})
+        assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 
 # Service --------------------------------------------------------------------------
@@ -170,71 +162,71 @@ def account(monkeypatch):
 
 
 def service(state, fail: Exception | None = None) -> AccountService:
-    return AccountService(Auth0(state["log"], fail))  # type: ignore[arg-type]
+    return AccountService(cast(Auth0Management, Auth0(state["log"], fail)))
 
 
 def run(coroutine):
     return asyncio.run(coroutine)
 
 
-def test_an_email_change_writes_locally_then_in_auth0_inside_the_transaction(account, transaction):
-    run(service(account).change_email(transaction, ACTOR, ChangeEmailRequest(email="New@X.io")))  # type: ignore[arg-type]
+def test_an_email_change_writes_locally_then_in_auth0_inside_the_transaction(account):
+    transaction = Transaction()
+    run(service(account).change_email(session(transaction), ACTOR, ChangeEmailRequest(email="New@X.io")))
     assert account["log"] == ["db.change_email", "auth0.change_email"]
     assert transaction.outcome == "committed"
 
-
-def test_an_auth0_failure_rolls_the_local_write_back(account, transaction):
+    account["log"].clear()
+    transaction = Transaction()
     with pytest.raises(IdentityConflictError):
-        run(service(account, IdentityConflictError()).change_email(transaction, ACTOR, ChangeEmailRequest(email="new@x.io")))  # type: ignore[arg-type]
+        run(service(account, IdentityConflictError()).change_email(session(transaction), ACTOR, ChangeEmailRequest(email="new@x.io")))
     assert account["log"] == ["db.change_email", "auth0.change_email"]
     assert transaction.outcome == "rolled back"
 
-
-def test_the_current_address_in_any_case_changes_nothing(account, transaction):
-    run(service(account).change_email(transaction, ACTOR, ChangeEmailRequest(email="ANN@x.io")))  # type: ignore[arg-type]
-    assert account["log"] == []
+    account["log"].clear()
+    run(service(account).change_email(session(Transaction()), ACTOR, ChangeEmailRequest(email="ANN@x.io")))
+    assert account["log"] == [], "the current address in any case changes nothing"
 
 
 def test_a_profile_update_mirrors_only_the_display_name(account, transaction):
-    run(service(account).update_profile(transaction, ACTOR, UpdateProfileRequest(nickname="annie")))  # type: ignore[arg-type]
+    run(service(account).update_profile(session(transaction), ACTOR, UpdateProfileRequest(nickname="annie")))
     assert account["log"] == ["auth0.update_profile"]
     account["log"].clear()
-    run(service(account).update_profile(transaction, ACTOR, UpdateProfileRequest(display_name="Ann B")))  # type: ignore[arg-type]
+    run(service(account).update_profile(session(transaction), ACTOR, UpdateProfileRequest(display_name="Ann B")))
     assert account["log"] == ["db.set_display_name", "auth0.update_profile"]
 
 
-def test_an_owner_of_a_project_cannot_delete_their_account(account, transaction):
+def test_deletion_removes_the_row_then_the_identity_before_committing(account):
+    transaction = Transaction()
+    run(service(account).delete_account(session(transaction), ACTOR))
+    assert account["log"] == ["db.delete_user", "auth0.delete_user"]
+    assert transaction.outcome == "committed"
+
+    account["log"].clear()
+    transaction = Transaction()
+    with pytest.raises(IdentityProviderUnavailableError):
+        run(service(account, IdentityProviderUnavailableError()).delete_account(session(transaction), ACTOR))
+    assert transaction.outcome == "rolled back"
+
+    account["log"].clear()
     account["owns_projects"] = True
     with pytest.raises(AccountOwnsProjectsError):
-        run(service(account).delete_account(transaction, ACTOR))  # type: ignore[arg-type]
+        run(service(account).delete_account(session(Transaction()), ACTOR))
     assert account["log"] == []
 
 
-def test_deletion_removes_the_row_then_the_identity_before_committing(account, transaction):
-    run(service(account).delete_account(transaction, ACTOR))  # type: ignore[arg-type]
-    assert account["log"] == ["db.delete_user", "auth0.delete_user"]
-    assert transaction.outcome == "committed"
-    account["log"].clear()
-    with pytest.raises(IdentityProviderUnavailableError):
-        run(service(account, IdentityProviderUnavailableError()).delete_account(transaction, ACTOR))  # type: ignore[arg-type]
-    assert transaction.outcome == "rolled back"
-
-
-@pytest.mark.parametrize(
-    "operation,expected",
-    [
+def test_auth0_only_operations_touch_nothing_local(account):
+    for operation, expected in [
         (lambda s, t: s.change_username(t, ACTOR, ChangeUsernameRequest(username="ann")), "auth0.change_username"),
         (lambda s, t: s.change_password(t, ACTOR), "auth0.password_change_url"),
         (lambda s, t: s.clear_mfa(t, ACTOR), "auth0.remove_mfa_authenticators"),
         (lambda s, t: s.resend_verification(t, ACTOR), "auth0.send_verification_email"),
-    ],
-)
-def test_auth0_only_operations_touch_nothing_local(account, transaction, operation, expected):
-    run(operation(service(account), transaction))
-    assert account["log"] == [expected]
+    ]:
+        account["log"].clear()
+        run(operation(service(account), session(Transaction())))
+        assert account["log"] == [expected]
 
 
 def test_a_deleted_user_has_no_account(account, transaction):
     account["row"] = None
     with pytest.raises(AccountNotFoundError):
-        run(service(account).get_profile(transaction, ACTOR))  # type: ignore[arg-type]
+        run(service(account).get_profile(session(transaction), ACTOR))

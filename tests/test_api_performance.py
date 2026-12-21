@@ -11,19 +11,15 @@ from scripts.api_performance.profiles import sampler_command, sampler_diagnostic
 from scripts.api_performance.runner import cleanup_run
 
 
-def test_empty_profile_is_rejected_despite_successful_sampler_reads(tmp_path):
-    path = tmp_path / "empty.collapsed"
-    path.write_text("")
+def test_empty_or_corrupt_profiles_are_rejected_despite_successful_sampler_reads(tmp_path):
     diagnostics = sampler_diagnostics("Captured 900 samples in 9.00 seconds\nError rate: 0.00\n")
     assert diagnostics == {"reported_samples": 900, "error_rate_percent": 0.0}
-    assert validate_collapsed(path)["valid"] is False
-
-
-@pytest.mark.parametrize("record", ["broken", "root;leaf -1", "root;;leaf 100", "root;bad\x00name 100", "root;bad\ufffdname 100"])
-def test_corrupt_stack_records_are_rejected(tmp_path, record):
-    path = tmp_path / "corrupt.collapsed"
-    path.write_text(record + "\n")
-    assert not validate_collapsed(path)["valid"]
+    # The error rate is a percentage, not a fraction.
+    assert sampler_diagnostics("\x1b[32mCaptured 1,234 samples\x1b[0m\nError rate: 0.50")["error_rate_percent"] == 0.5
+    path = tmp_path / "profile.collapsed"
+    for record in ["", "broken\n", "root;leaf -1\n", "root;;leaf 100\n", "root;bad\x00name 100\n", "root;bad\ufffdname 100\n"]:
+        path.write_text(record)
+        assert validate_collapsed(path)["valid"] is False, record
 
 
 def test_self_samples_are_exclusive_and_inclusive_samples_overlap(tmp_path):
@@ -36,17 +32,10 @@ def test_self_samples_are_exclusive_and_inclusive_samples_overlap(tmp_path):
     assert next(row for row in result["top_inclusive_samples"] if row["frame"] == "root")["percent"] == 100
 
 
-def test_sampler_error_rate_is_a_percentage_not_a_fraction():
-    assert sampler_diagnostics("\x1b[32mCaptured 1,234 samples\x1b[0m\nError rate: 0.50")["error_rate_percent"] == 0.5
-
-
-def test_tachyon_cpu_filter_is_not_combined_with_pausing_the_cpu(tmp_path):
+def test_tachyon_flags_respect_documented_cli_incompatibilities(tmp_path):
     command = sampler_command(123, tmp_path / "capture", 10, 100, "cpu")
     assert command[command.index("--mode") + 1] == "cpu"
-    assert "--blocking" not in command
-
-
-def test_tachyon_async_flags_respect_documented_cli_incompatibilities(tmp_path):
+    assert "--blocking" not in command, "the CPU filter is not combined with pausing the CPU"
     command = sampler_command(123, tmp_path / "capture", 10, 100, "async")
     assert "--blocking" in command and "--async-aware" in command
     assert command[command.index("--async-mode") + 1] == "running"

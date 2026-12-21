@@ -8,6 +8,7 @@ create and drop the tables they use there.
 
 import asyncio
 import os
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.capabilities.email.errors import EmailSendError
+from app.capabilities.email.service import EmailService
 from app.features.projects.errors import (
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
@@ -75,7 +77,7 @@ def run(test):
                 await connection.execute(text(statement), {"actor": ACTOR, "member": MEMBER})
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         email = Email()
-        service = InvitationService(email, "https://app.flowform.test")  # type: ignore[arg-type]
+        service = InvitationService(cast(EmailService, email), "https://app.flowform.test")
 
         async def send(project_id: int = 1, **fields):
             async with sessions() as session:

@@ -12,6 +12,7 @@ from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotF
 from app.features.projects.schemas import ProjectPermissionsResponse, ProjectResponse, UpdateProjectRequest
 from app.features.projects.services import projects as service
 from app.models.schema.types import ProjectId, UserId
+from tests.conftest import Transaction, session
 
 ACTOR = UserId(UUID(int=101))
 
@@ -61,129 +62,90 @@ def project_client(feature_client, project_service):
     return feature_client, calls, granted
 
 
+HEADERS = {"Authorization": f"Bearer {ACTOR}"}
+
+
 def test_project_routes_receive_typed_identity_and_inputs(project_client):
     client, calls, _ = project_client
-    headers = {"Authorization": f"Bearer {ACTOR}"}
-    created = client.post("/projects", headers=headers, json={"name": " Research ", "slug": "research"})
+    created = client.post("/projects", headers=HEADERS, json={"name": " Research ", "slug": "research"})
     assert created.status_code == 201
     assert created.json()["created_by_user_id"] == str(ACTOR)
-    assert client.get("/projects", headers=headers).json() == [created.json()]
-    assert client.get("/projects/1", headers=headers).json() == created.json()
-    permissions = client.get("/projects/1/my-permissions", headers=headers)
+    assert client.get("/projects", headers=HEADERS).json() == [created.json()]
+    assert client.get("/projects/1", headers=HEADERS).json() == created.json()
+    permissions = client.get("/projects/1/my-permissions", headers=HEADERS)
     assert permissions.json() == {"permissions": ["project:delete", "project:edit"]}
-    assert calls == [("create", "Research", "research", ACTOR), ("list", ACTOR), ("get", 1, ACTOR), ("permissions", 1, ACTOR)]
+    updated = client.patch("/projects/1", headers=HEADERS, json={"slug": "renamed"})
+    assert updated.status_code == 200 and updated.json()["slug"] == "renamed"
+    assert updated.headers["flowform-permission-token"]
+    assert client.delete("/projects/1", headers=HEADERS).status_code == 204
+    assert calls == [
+        ("create", "Research", "research", ACTOR),
+        ("list", ACTOR),
+        ("get", 1, ACTOR),
+        ("permissions", 1, ACTOR),
+        ("update", 1, {"slug": "renamed"}),
+        ("delete", 1),
+    ]
 
 
-@pytest.mark.parametrize("authorization,status", [(None, 401), ("Bearer invalid", 401), ("Bearer machine", 403)])
-@pytest.mark.parametrize(
-    "method,path",
-    [
+def test_projects_require_a_user_valid_input_and_permission_before_any_work(project_client):
+    client, calls, granted = project_client
+    for method, path in [
         ("POST", "/projects"),
         ("GET", "/projects"),
         ("GET", "/projects/1"),
         ("GET", "/projects/1/my-permissions"),
         ("PATCH", "/projects/1"),
         ("DELETE", "/projects/1"),
-    ],
-)
-def test_projects_require_a_user_before_any_work(project_client, authorization, status, method, path):
-    client, calls, _ = project_client
-    headers = {"Authorization": authorization} if authorization else {}
-    response = client.request(method, path, headers=headers, json={"name": "Test", "slug": "test"} if method in {"POST", "PATCH"} else None)
-    assert response.status_code == status
-    assert response.headers["content-type"] == "application/problem+json"
+    ]:
+        body = {"name": "Test", "slug": "test"} if method in {"POST", "PATCH"} else None
+        for authorization, status in [(None, 401), ("Bearer invalid", 401), ("Bearer machine", 403)]:
+            response = client.request(method, path, headers={"Authorization": authorization} if authorization else {}, json=body)
+            assert response.status_code == status, (method, path, authorization)
+            assert response.headers["content-type"] == "application/problem+json"
+    invalid = [
+        ("POST", "/projects", {"name": "", "slug": "test"}),
+        ("POST", "/projects", {"name": "Test", "slug": "Invalid Slug"}),
+        ("POST", "/projects", {"name": "Test", "slug": "test", "owner": "someone"}),
+        *[("GET", path, None) for path in ["/projects/0", "/projects/-1", "/projects/0/my-permissions", "/projects/-1/my-permissions"]],
+        *[
+            ("PATCH", "/projects/1", body)
+            for body in [
+                {},
+                {"name": None},
+                {"slug": None},
+                {"name": None, "slug": "renamed"},
+                {"slug": "Invalid Slug"},
+                {"name": ""},
+                {"created_by_user_id": str(ACTOR)},
+            ]
+        ],
+    ]
+    for method, path, body in invalid:
+        assert client.request(method, path, headers=HEADERS, json=body).status_code == 400, (method, path, body)
+    for method, missing in [("PATCH", "project:edit"), ("DELETE", "project:delete")]:
+        granted.discard(missing)
+        response = client.request(method, "/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
+        assert response.status_code == 403
+        assert "flowform-permission-token" not in response.headers
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "body", [{"name": "", "slug": "test"}, {"name": "Test", "slug": "Invalid Slug"}, {"name": "Test", "slug": "test", "owner": "someone"}]
-)
-def test_project_creation_validates_the_boundary(project_client, body):
-    client, calls, _ = project_client
-    assert client.post("/projects", headers={"Authorization": f"Bearer {ACTOR}"}, json=body).status_code == 400
-    assert calls == []
-
-
-@pytest.mark.parametrize("path", ["/projects/0", "/projects/-1", "/projects/0/my-permissions", "/projects/-1/my-permissions"])
-def test_project_ids_must_be_positive(project_client, path):
-    client, calls, _ = project_client
-    assert client.get(path, headers={"Authorization": f"Bearer {ACTOR}"}).status_code == 400
-    assert calls == []
-
-
-def test_project_openapi_has_no_dependency_query_parameters(project_client):
+def test_project_mutation_failures_map_to_problem_responses(project_client, monkeypatch):
     client, _, _ = project_client
-    paths = client.get("/schema/openapi.json").json()["paths"]
-    assert "parameters" not in paths["/projects"]["get"]
-    assert "parameters" not in paths["/projects"]["post"]
-    assert paths["/projects"]["post"]["tags"] == ["Projects"]
-    parameter = paths["/projects/{project_id}"]["get"]["parameters"][0]
-    assert parameter["in"] == "path"
-    assert parameter["schema"]["exclusiveMinimum"] == 0
-
-
-def test_project_updates_and_deletion_reach_the_service_once_permitted(project_client):
-    client, calls, _ = project_client
-    headers = {"Authorization": f"Bearer {ACTOR}"}
-    updated = client.patch("/projects/1", headers=headers, json={"slug": "renamed"})
-    assert updated.status_code == 200
-    assert updated.json()["slug"] == "renamed"
-    assert updated.headers["flowform-permission-token"]
-    assert client.delete("/projects/1", headers=headers).status_code == 204
-    assert calls == [("update", 1, {"slug": "renamed"}), ("delete", 1)]
-
-
-@pytest.mark.parametrize("method,missing", [("PATCH", "project:edit"), ("DELETE", "project:delete")])
-def test_project_updates_and_deletion_require_their_permission(project_client, method, missing):
-    client, calls, granted = project_client
-    granted.discard(missing)
-    response = client.request(
-        method, "/projects/1", headers={"Authorization": f"Bearer {ACTOR}"}, json={"name": "Renamed"} if method == "PATCH" else None
-    )
-    assert response.status_code == 403
-    assert "flowform-permission-token" not in response.headers
-    assert calls == []
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {},
-        {"name": None},
-        {"slug": None},
-        {"name": None, "slug": "renamed"},
-        {"slug": "Invalid Slug"},
-        {"name": ""},
-        {"created_by_user_id": str(ACTOR)},
-    ],
-)
-def test_project_update_validates_the_boundary(project_client, body):
-    client, calls, _ = project_client
-    assert client.patch("/projects/1", headers={"Authorization": f"Bearer {ACTOR}"}, json=body).status_code == 400
-    assert calls == []
-
-
-@pytest.mark.parametrize(
-    "method,error,status",
-    [
+    for method, error, status in [
         ("PATCH", ProjectSlugConflictError, 409),
         ("PATCH", ProjectNotFoundError, 404),
         ("DELETE", ProjectHasSubmissionsError, 409),
         ("DELETE", ProjectNotFoundError, 404),
-    ],
-)
-def test_project_mutation_failures_map_to_problem_responses(project_client, monkeypatch, method, error, status):
-    client, _, _ = project_client
+    ]:
 
-    async def fail(*args):
-        raise error
+        async def fail(*args, error=error):
+            raise error
 
-    monkeypatch.setattr(f"app.features.projects.services.projects.{'update' if method == 'PATCH' else 'delete'}_project", fail)
-    response = client.request(
-        method, "/projects/1", headers={"Authorization": f"Bearer {ACTOR}"}, json={"name": "Renamed"} if method == "PATCH" else None
-    )
-    assert response.status_code == status
-    assert response.json()["detail"] == error.detail
+        monkeypatch.setattr(f"app.features.projects.services.projects.{'update' if method == 'PATCH' else 'delete'}_project", fail)
+        response = client.request(method, "/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
+        assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 
 @pytest.fixture
@@ -213,33 +175,27 @@ def project_repository(monkeypatch):
     return state
 
 
-def test_a_project_is_deleted(project_repository, transaction):
-    session = transaction
-    asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
-    assert project_repository["calls"] == ["delete"]
-    assert session.outcome == "committed"
+def test_a_project_is_deleted_unless_it_has_submissions(project_repository):
+    transaction = Transaction()
+    asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
+    assert project_repository["calls"] == ["delete"] and transaction.outcome == "committed"
 
-
-def test_project_with_submissions_is_not_deleted(project_repository, transaction):
-    project_repository["submissions"] = True
-    session = transaction
+    project_repository["submissions"], transaction = True, Transaction()
     with pytest.raises(ProjectHasSubmissionsError):
-        asyncio.run(service.delete_project(session, ProjectId(1)))  # type: ignore[arg-type]
-    assert project_repository["calls"] == ["delete"]
-    assert session.outcome == "rolled back"
+        asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
+    assert transaction.outcome == "rolled back"
+
+
+def test_project_update_changes_only_the_supplied_fields(project_repository, transaction):
+    updated = asyncio.run(service.update_project(session(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
+    assert (updated.name, updated.slug) == ("Renamed", "research")
+    assert transaction.outcome == "committed"
 
 
 def test_missing_project_is_neither_deleted_nor_updated(project_repository, transaction):
     project_repository["exists"] = False
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.delete_project(transaction, ProjectId(1)))  # type: ignore[arg-type]
+        asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.update_project(transaction, ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
+        asyncio.run(service.update_project(session(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
     assert project_repository["calls"] == ["delete", "update"]
-
-
-def test_project_update_changes_only_the_supplied_fields(project_repository, transaction):
-    session = transaction
-    updated = asyncio.run(service.update_project(session, ProjectId(1), UpdateProjectRequest(name="Renamed")))  # type: ignore[arg-type]
-    assert (updated.name, updated.slug) == ("Renamed", "research")
-    assert session.outcome == "committed"

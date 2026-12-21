@@ -7,7 +7,6 @@ decides."""
 
 import re
 
-import pytest
 from litestar import Litestar, get
 from litestar.handlers import HTTPRouteHandler
 from litestar.openapi import ResponseSpec
@@ -18,13 +17,13 @@ from app.api.problems import MEDIA_TYPE, ProblemDetails
 from app.core.app import create_app
 from tests.settings_values import make_settings
 
-app = create_app(make_settings())
-SCHEMA = app.openapi_schema.to_schema()
+APP = create_app(make_settings())
+SCHEMA = APP.openapi_schema.to_schema()
 METHODS = {"GET", "PUT", "POST", "PATCH", "DELETE"}
 
 
 def operations():
-    for route in app.routes:
+    for route in APP.routes:
         for handler in getattr(route, "route_handlers", []):
             if not isinstance(handler, HTTPRouteHandler) or not handler.include_in_schema:
                 continue
@@ -32,75 +31,66 @@ def operations():
             if path not in SCHEMA["paths"]:  # the schema's own pages
                 continue
             for method in handler.http_methods & METHODS:
-                yield pytest.param(handler, SCHEMA["paths"][path][method.lower()], id=f"{method} {route.path}")
+                yield f"{method} {route.path}", handler, SCHEMA["paths"][path][method.lower()]
 
 
-OPERATIONS = list(operations())
-
-
-def test_every_documented_operation_is_checked():
-    assert len(OPERATIONS) == sum(len({m.lower() for m in METHODS} & set(item)) for item in SCHEMA["paths"].values())
-
-
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_errors_are_documented_as_problem_details(handler, operation):
-    for status, response in operation["responses"].items():
+def problems(handler: HTTPRouteHandler, operation: dict) -> list[str]:
+    responses = operation["responses"]
+    found = []
+    for status, response in responses.items():
         if status.startswith("2"):
             continue
-        assert list(response["content"]) == [MEDIA_TYPE], status
         model = "ValidationProblem" if status == "400" else "ProblemDetails"
-        assert response["content"][MEDIA_TYPE]["schema"] == {"$ref": f"#/components/schemas/{model}"}, status
+        if response.get("content") != {MEDIA_TYPE: {"schema": {"$ref": f"#/components/schemas/{model}"}}}:
+            found.append(f"{status} is not documented as {model}")
+    if handler.opt.get("exclude_from_auth"):
+        security = None
+    elif handler.opt.get("optional_auth"):
+        security = [{BEARER_SCHEME: []}, {}]
+    else:
+        security = [{BEARER_SCHEME: []}]
+    expected = {
+        "default": True,
+        "400": bool(operation.get("parameters") or operation.get("requestBody")),
+        "413": "requestBody" in operation,
+        "401": not handler.opt.get("exclude_from_auth"),
+        "403": bool(handler.resolve_guards()),
+    }
+    found += [f"{status} documented: {status in responses}" for status, wanted in expected.items() if (status in responses) != wanted]
+    if operation.get("security") != security:
+        found.append(f"security {operation.get('security')} != {security}")
+    return found
 
 
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_every_operation_documents_other_errors_by_default(handler, operation):
-    assert "default" in operation["responses"]
+def test_every_operation_documents_its_errors_and_security():
+    checked = list(operations())
+    documented = sum(len({m.lower() for m in METHODS} & set(item)) for item in SCHEMA["paths"].values())
+    assert len(checked) == documented
+    failures = {name: found for name, handler, operation in checked if (found := problems(handler, operation))}
+    assert failures == {}
 
 
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_invalid_input_is_documented_where_there_is_input(handler, operation):
-    takes_input = bool(operation.get("parameters") or operation.get("requestBody"))
-    assert ("400" in operation["responses"]) == takes_input
-
-
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_an_oversized_body_is_documented_where_there_is_a_body(handler, operation):
-    assert ("413" in operation["responses"]) == ("requestBody" in operation)
-
-
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_authentication_is_documented_where_it_is_required(handler, operation):
-    assert ("401" in operation["responses"]) == (not handler.opt.get("exclude_from_auth"))
-
-
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_a_guard_refusal_is_documented_where_there_is_a_guard(handler, operation):
-    assert ("403" in operation["responses"]) == bool(handler.resolve_guards())
-
-
-def test_the_bearer_scheme_is_declared():
+def test_shared_components():
     assert SCHEMA["components"]["securitySchemes"][BEARER_SCHEME] == {
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "An Auth0 access token.",
     }
+    snapshot = SCHEMA["components"]["schemas"]["SubmissionResponse"]["properties"]["snapshot"]
+    assert snapshot == {"oneOf": [{"$ref": "#/components/schemas/SubmissionSnapshot"}, {"type": "null"}]}
 
 
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_security_follows_the_authentication_middleware(handler, operation):
-    if handler.opt.get("exclude_from_auth"):
-        expected = None
-    elif handler.opt.get("optional_auth"):
-        expected = [{BEARER_SCHEME: []}, {}]
-    else:
-        expected = [{BEARER_SCHEME: []}]
-    assert operation.get("security") == expected
-
-
-@pytest.mark.parametrize("handler,operation", OPERATIONS)
-def test_authentication_failure_is_documented_exactly_where_there_is_security(handler, operation):
-    assert ("401" in operation["responses"]) == ("security" in operation)
+def test_dependencies_are_not_parameters_and_path_ids_are_positive():
+    paths = SCHEMA["paths"]
+    assert "parameters" not in paths["/projects"]["get"]
+    assert "parameters" not in paths["/projects"]["post"]
+    assert paths["/projects"]["post"]["tags"] == ["Projects"]
+    parameters = paths["/projects/{project_id}/roles/{role_id}"]["patch"]["parameters"]
+    assert {parameter["name"]: (parameter["in"], parameter["schema"]["exclusiveMinimum"]) for parameter in parameters} == {
+        "project_id": ("path", 0),
+        "role_id": ("path", 0),
+    }
 
 
 def test_a_route_keeps_a_response_it_documents_itself():
@@ -113,8 +103,3 @@ def test_a_route_keeps_a_response_it_documents_itself():
     responses = Litestar([thing], plugins=[RouteDocumentation()]).openapi_schema.to_schema()["paths"]["/thing"]["get"]["responses"]
     assert responses["404"]["description"] == responses["401"]["description"] == "The thing is missing."
     assert "default" in responses
-
-
-def test_result_documents_the_canonical_snapshot_schema():
-    snapshot = SCHEMA["components"]["schemas"]["SubmissionResponse"]["properties"]["snapshot"]
-    assert snapshot == {"oneOf": [{"$ref": "#/components/schemas/SubmissionSnapshot"}, {"type": "null"}]}

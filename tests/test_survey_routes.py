@@ -10,7 +10,7 @@ from app.models.schema.types import UserId
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
-LINK = "00000000-0000-0000-0000-0000000000aa"
+LINK_ID = "00000000-0000-0000-0000-0000000000aa"
 SUBJECT = "00000000-0000-0000-0000-0000000000bb"
 
 # (method, path, body, service function, permission it needs, guard scope: survey id or None)
@@ -56,13 +56,14 @@ ROUTES = [
     ("PATCH", f"/projects/1/subjects/{SUBJECT}", {"subject_code": "S1"}, "subjects.service.update_subject", "project:manage_members", None),
 ]
 
-LINK_ROUTES = [
-    ("GET", "/projects/1/surveys/5/links", None, "list_links", "survey:view"),
-    ("GET", f"/projects/1/surveys/5/links/{LINK}/url", None, "get_url", "survey:view"),
-    ("POST", "/projects/1/surveys/5/links", {"name": "Wave 1"}, "create_link", "survey:edit"),
-    ("PATCH", f"/projects/1/surveys/5/links/{LINK}", {"is_active": False}, "update_link", "survey:edit"),
-    ("DELETE", f"/projects/1/surveys/5/links/{LINK}", None, "delete_link", "survey:edit"),
-    ("POST", f"/projects/1/surveys/5/links/{LINK}/send-email", None, "send_email", "survey:edit"),
+LINK = "surveys.services.links.SurveyLinkService."
+ROUTES += [
+    ("GET", "/projects/1/surveys/5/links", None, LINK + "list_links", "survey:view", 5),
+    ("GET", f"/projects/1/surveys/5/links/{LINK_ID}/url", None, LINK + "get_url", "survey:view", 5),
+    ("POST", "/projects/1/surveys/5/links", {"name": "Wave 1"}, LINK + "create_link", "survey:edit", 5),
+    ("PATCH", f"/projects/1/surveys/5/links/{LINK_ID}", {"is_active": False}, LINK + "update_link", "survey:edit", 5),
+    ("DELETE", f"/projects/1/surveys/5/links/{LINK_ID}", None, LINK + "delete_link", "survey:edit", 5),
+    ("POST", f"/projects/1/surveys/5/links/{LINK_ID}/send-email", None, LINK + "send_email", "survey:edit", 5),
 ]
 
 
@@ -89,34 +90,19 @@ def stub(monkeypatch, target: str) -> list[tuple]:
     return calls
 
 
-@pytest.mark.parametrize("method,path,body,target,permission,scope", ROUTES)
-def test_route_reaches_its_service_with_the_declared_permission(
-    feature_client, monkeypatch, granted, scopes, method, path, body, target, permission, scope
-):
-    calls = stub(monkeypatch, target)
-    granted.add(permission)
-    response = feature_client.request(method, path, headers=HEADERS, json=body)
-    assert response.status_code < 300, response.text
-    assert len(calls) == 1
-    assert scopes == [scope]
-
-
-@pytest.mark.parametrize("method,path,body,target,permission,scope", ROUTES)
-def test_route_refuses_without_its_permission(feature_client, monkeypatch, granted, scopes, method, path, body, target, permission, scope):
-    calls = stub(monkeypatch, target)
-    granted.update({"project:edit", "submission:view"})
-    assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 403
-    assert calls == []
-
-
-@pytest.mark.parametrize("method,path,body,name,permission", LINK_ROUTES)
-def test_link_routes_reach_the_link_service(feature_client, monkeypatch, granted, method, path, body, name, permission):
-    calls = stub(monkeypatch, f"surveys.services.links.SurveyLinkService.{name}")
-    granted.add(permission)
-    assert feature_client.request(method, path, headers=HEADERS, json=body).status_code < 300
-    assert len(calls) == 1
-    granted.clear()
-    assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 403
+def test_each_route_reaches_its_service_only_with_its_permission(feature_client, monkeypatch, granted, scopes):
+    for method, path, body, target, permission, scope in ROUTES:
+        calls = stub(monkeypatch, target)
+        granted.clear()
+        granted.update({"project:edit", "submission:view"})
+        assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 403, path
+        assert calls == [], path
+        granted.add(permission)
+        scopes.clear()
+        response = feature_client.request(method, path, headers=HEADERS, json=body)
+        assert response.status_code < 300, (method, path, response.text)
+        assert len(calls) == 1, path
+        assert scopes == [scope], path
 
 
 def test_survey_permissions_need_only_a_user(feature_client, monkeypatch, scopes):
@@ -144,24 +130,24 @@ def test_listing_takes_paging_and_filters(feature_client, monkeypatch, granted):
     assert calls == [(1, "all", True, "S", 2, 50)]
 
 
-@pytest.mark.parametrize(
-    "method,path,body,permission",
-    [
-        ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "public"}, "survey:create"),
-        ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "private", "public_slug": "q"}, "survey:create"),
-        ("PATCH", "/projects/1/surveys/5", {"title": None}, "survey:edit"),
-        ("PATCH", "/projects/1/surveys/5", {}, "survey:edit"),
-        ("POST", "/projects/1/surveys/5/versions", {"copy_from": 0}, "survey:create"),
-        ("PUT", "/projects/1/surveys/5/versions/2/content", {"expected_revision": -1, "content": {}}, "survey:edit"),
-        ("GET", "/projects/1/surveys/5/versions/0", None, "survey:view"),
-        ("POST", "/projects/1/surveys/5/links", {"name": "L", "expires_at": "2000-01-01T00:00:00Z"}, "survey:edit"),
-        ("PUT", "/projects/1/surveys/5/members/4", {}, "project:manage_members"),
-        ("POST", "/projects/1/participants", {"email": "not-an-email"}, "project:manage_members"),
-        ("GET", "/projects/1/participants?page_size=101", None, "project:manage_members"),
-        ("GET", "/projects/1/subjects?canonical=some", None, "project:manage_members"),
-        ("PATCH", "/projects/1/participants/not-a-uuid", {"subject_code": "S"}, "project:manage_members"),
-    ],
-)
-def test_requests_are_validated_at_the_boundary(feature_client, granted, method, path, body, permission):
-    granted.add(permission)
-    assert feature_client.request(method, path, headers=HEADERS, json=body).status_code in (400, 404)
+INVALID = [
+    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "public"}, "survey:create"),
+    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "private", "public_slug": "q"}, "survey:create"),
+    ("PATCH", "/projects/1/surveys/5", {"title": None}, "survey:edit"),
+    ("PATCH", "/projects/1/surveys/5", {}, "survey:edit"),
+    ("POST", "/projects/1/surveys/5/versions", {"copy_from": 0}, "survey:create"),
+    ("PUT", "/projects/1/surveys/5/versions/2/content", {"expected_revision": -1, "content": {}}, "survey:edit"),
+    ("GET", "/projects/1/surveys/5/versions/0", None, "survey:view"),
+    ("POST", "/projects/1/surveys/5/links", {"name": "L", "expires_at": "2000-01-01T00:00:00Z"}, "survey:edit"),
+    ("PUT", "/projects/1/surveys/5/members/4", {}, "project:manage_members"),
+    ("POST", "/projects/1/participants", {"email": "not-an-email"}, "project:manage_members"),
+    ("GET", "/projects/1/participants?page_size=101", None, "project:manage_members"),
+    ("GET", "/projects/1/subjects?canonical=some", None, "project:manage_members"),
+    ("PATCH", "/projects/1/participants/not-a-uuid", {"subject_code": "S"}, "project:manage_members"),
+]
+
+
+def test_requests_are_validated_at_the_boundary(feature_client, granted):
+    granted.update(permission for *_, permission in INVALID)
+    for method, path, body, _ in INVALID:
+        assert feature_client.request(method, path, headers=HEADERS, json=body).status_code in (400, 404), (method, path, body)

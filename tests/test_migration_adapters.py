@@ -41,19 +41,19 @@ def test_schema_export_is_offline_and_keeps_database_boundaries(monkeypatch):
     assert "SET search_path" not in core
 
 
-@pytest.mark.parametrize("database", ["core", "response"])
-def test_schema_snapshot_is_current_and_drift_check_never_writes(database, tmp_path):
-    snapshot = ROOT / "schema" / f"{database}.sql"
-    assert snapshot.read_text() == render_schema(database)
-    output = tmp_path / f"{database}.sql"
-    command = [sys.executable, "-m", "scripts.export_schema", database, "--output", str(output)]
-    generated = subprocess.run(command, cwd=ROOT, capture_output=True, check=False)  # noqa: S603 -- fixed module and test paths
-    assert generated.returncode == 0
-    assert output.read_bytes() == snapshot.read_bytes()
-    output.write_text("stale schema\n")
-    checked = subprocess.run([*command, "--check"], cwd=ROOT, capture_output=True, check=False)  # noqa: S603 -- fixed module and test paths
-    assert checked.returncode == 1
-    assert output.read_text() == "stale schema\n"
+def test_schema_snapshots_are_current_and_drift_check_never_writes(tmp_path):
+    for database in ["core", "response"]:
+        snapshot = ROOT / "schema" / f"{database}.sql"
+        assert snapshot.read_text() == render_schema(database)
+        output = tmp_path / f"{database}.sql"
+        command = [sys.executable, "-m", "scripts.export_schema", database, "--output", str(output)]
+        generated = subprocess.run(command, cwd=ROOT, capture_output=True, check=False)  # noqa: S603 -- fixed module and test paths
+        assert generated.returncode == 0
+        assert output.read_bytes() == snapshot.read_bytes()
+        output.write_text("stale schema\n")
+        checked = subprocess.run([*command, "--check"], cwd=ROOT, capture_output=True, check=False)  # noqa: S603 -- fixed module and test paths
+        assert checked.returncode == 1
+        assert output.read_text() == "stale schema\n"
 
 
 @pytest.fixture
@@ -80,7 +80,9 @@ def run_wrapper(name, cwd, *args):
     )
 
 
-def test_test_wrapper_preserves_selection_and_exit_status(recorded_uv, tmp_path, monkeypatch):
+def test_test_wrapper_preserves_selection_and_exit_status_and_refuses_container_mutations(recorded_uv, tmp_path, monkeypatch):
+    assert run_wrapper("run-tests.sh", tmp_path, "--clean-rebuild").returncode == 2
+    assert not recorded_uv.exists()
     monkeypatch.setenv("MIGRATION_UV_FAIL", "pytest")
     result = run_wrapper("run-tests.sh", tmp_path, "--ai", "-k", "projects", "tests/test_projects.py")
     assert result.returncode == 7
@@ -101,14 +103,9 @@ def test_test_wrapper_preserves_selection_and_exit_status(recorded_uv, tmp_path,
     ]
 
 
-def test_test_wrapper_refuses_legacy_container_mutations(recorded_uv, tmp_path):
-    result = run_wrapper("run-tests.sh", tmp_path, "--clean-rebuild")
-    assert result.returncode == 2
-    assert "manage services separately" in result.stderr
+def test_check_wrapper_validates_gate_names_then_runs_remaining_gates_after_failure(recorded_uv, tmp_path, monkeypatch):
+    assert run_wrapper("run-checks.sh", tmp_path, "lint", "unknown").returncode == 2
     assert not recorded_uv.exists()
-
-
-def test_check_wrapper_runs_remaining_gates_after_failure(recorded_uv, tmp_path, monkeypatch):
     monkeypatch.setenv("MIGRATION_UV_FAIL", "pyrefly")
     result = run_wrapper("run-checks.sh", tmp_path, "types", "lint")
     assert result.returncode == 1
@@ -116,11 +113,6 @@ def test_check_wrapper_runs_remaining_gates_after_failure(recorded_uv, tmp_path,
     assert [call["args"][2] for call in calls] == ["pyrefly", "ruff"]
     assert "types: exit 7" in result.stdout
     assert "lint: exit 0" in result.stdout
-
-
-def test_check_wrapper_validates_all_gate_names_before_running(recorded_uv, tmp_path):
-    assert run_wrapper("run-checks.sh", tmp_path, "lint", "unknown").returncode == 2
-    assert not recorded_uv.exists()
 
 
 def test_security_wrapper_cleans_up_and_runs_all_scanners(recorded_uv, tmp_path, monkeypatch):
@@ -135,18 +127,16 @@ def test_security_wrapper_cleans_up_and_runs_all_scanners(recorded_uv, tmp_path,
     assert all("bandit" in args for args in calls[2:])
 
 
-def test_offline_schema_matches_the_complete_runtime_schema():
-    runtime = create_app(make_settings())
-    assert build_schema() == json.loads(encode_json(runtime.openapi_schema.to_schema()))
+def test_offline_schema_matches_the_runtime_schema_without_settings_clients_or_connections(monkeypatch):
+    runtime = json.loads(encode_json(create_app(make_settings()).openapi_schema.to_schema()))
 
-
-def test_schema_export_needs_no_settings_clients_or_connections(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("Offline export tried to construct runtime infrastructure")
 
     monkeypatch.setattr("app.core.settings.Settings.__init__", forbidden)
     monkeypatch.setattr("httpx.AsyncClient.__init__", forbidden)
     monkeypatch.setattr("socket.socket.connect", forbidden)
+    assert build_schema() == runtime
     monkeypatch.setenv("FLOWFORM_TRACING_ENABLED", "true")
     schema = build_schema()
     assert "/health/ready" in schema["paths"]
@@ -186,7 +176,15 @@ def test_export_is_deterministic_and_check_does_not_overwrite(tmp_path):
     output = tmp_path / "nested" / "openapi.yaml"
     assert export("--output", str(output), "--check").returncode == 1
     assert not output.exists()
-    assert export("--output", str(output)).returncode == 0
+    # The pnpm wrapper, from another directory, forwards arguments after its separator.
+    wrapped = subprocess.run(  # noqa: S603 -- fixed wrapper and test-owned output
+        ["/bin/bash", str(ROOT / "scripts/export-openapi.sh"), "--", "--output", str(output)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wrapped.returncode == 0, wrapped.stderr
     original = output.read_bytes()
     assert yaml.safe_load(original) == build_schema()
     assert export("--output", str(output)).returncode == 0
@@ -197,19 +195,6 @@ def test_export_is_deterministic_and_check_does_not_overwrite(tmp_path):
     assert result.returncode == 1
     assert "is out of date" in result.stderr
     assert output.read_text() == "stale contract\n"
-
-
-def test_export_wrapper_accepts_pnpm_separator_from_another_directory(tmp_path):
-    output = tmp_path / "openapi.yaml"
-    result = subprocess.run(  # noqa: S603 -- fixed wrapper and test-owned output
-        ["/bin/bash", str(ROOT / "scripts/export-openapi.sh"), "--", "--output", str(output)],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert yaml.safe_load(output.read_text()) == build_schema()
 
 
 @contextmanager
@@ -232,15 +217,15 @@ def health_server(status):
             thread.join()
 
 
-@pytest.mark.parametrize(("status", "exit_code"), [(200, 0), (503, 1), (401, 1)])
-def test_container_probe_reports_readiness(status, exit_code):
-    with health_server(status) as url:
-        result = subprocess.run(  # noqa: S603 -- fixed probe and loopback test server
-            [sys.executable, str(ROOT / "scripts/healthcheck.py"), "--url", url],
-            capture_output=True,
-            check=False,
-        )
-    assert result.returncode == exit_code
+def test_container_probe_reports_readiness():
+    for status, exit_code in [(200, 0), (503, 1), (401, 1)]:
+        with health_server(status) as url:
+            result = subprocess.run(  # noqa: S603 -- fixed probe and loopback test server
+                [sys.executable, str(ROOT / "scripts/healthcheck.py"), "--url", url],
+                capture_output=True,
+                check=False,
+            )
+        assert result.returncode == exit_code, status
 
 
 def test_browser_tracing_and_permission_headers_pass_cors_preflight():

@@ -51,7 +51,7 @@ from app.models.orm import (
     SurveyVersion,
 )
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.types import ProjectId, SubjectId, SubmissionSessionId, SurveyId, SurveyKeyVersionId, UserId
+from app.models.schema.types import ProjectId, ProtocolVersion, SubjectId, SubmissionSessionId, SurveyId, SurveyKeyVersionId, UserId
 from tests.test_submission_sessions import MemoryKMS
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
@@ -455,7 +455,7 @@ def test_racing_first_publications_create_one_key(database):
         return SurveyKeyVersion(
             survey_id=SURVEY,
             version=SurveyKeyVersionId(version),
-            protocol_version=1,  # type: ignore[arg-type]
+            protocol_version=ProtocolVersion(1),
             public_key=b"k",
             wrapped_private_key=b"k",
             linkage_public_key=b"l",

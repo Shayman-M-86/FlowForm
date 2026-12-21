@@ -10,17 +10,11 @@ class Surveys(FeatureService):
     dependency_key = "survey_service"
 
 
-def test_feature_services_are_registered_under_their_keys():
+def test_each_service_is_registered_from_a_variable_named_after_its_key():
     survey_service = Surveys()
     assert set(provide_services(survey_service)) == {"survey_service"}
-
-
-def test_a_variable_named_otherwise_is_refused():
     surveys = Surveys()
     with pytest.raises(ValueError, match="variable named survey_service"):
         provide_services(surveys)
-
-
-def test_a_service_passed_inline_is_refused():
     with pytest.raises(ValueError, match="variable named survey_service"):
         provide_services(Surveys())

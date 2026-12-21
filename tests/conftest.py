@@ -1,5 +1,6 @@
 import time
 from types import SimpleNamespace
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from flowform_cache import SurveyPublicKeyCache
 from litestar.testing import TestClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guards.permissions.tokens import Grant
 from app.capabilities.encryption.claims import encode_definitions
@@ -102,6 +105,20 @@ class Transaction:
 
     async def __aexit__(self, error_type, error, traceback):
         self.outcome = "rolled back" if error else "committed"
+
+
+def session(fake: Any) -> AsyncSession:
+    """A fake session (``Transaction`` or ``None``) typed as the session services take."""
+    return cast(AsyncSession, fake)
+
+
+def integrity_error(driver: type[Exception], constraint: str) -> IntegrityError:
+    """What SQLAlchemy raises when the database refuses a write on ``constraint``."""
+    cause = driver("database refused")
+    setattr(cause, "constraint_name", constraint)
+    original = Exception()
+    original.__cause__ = cause
+    return IntegrityError("write", {}, original)
 
 
 @pytest.fixture

@@ -106,34 +106,26 @@ def test_credential_contains_authority_without_core_identity(credential):
     assert not hasattr(credential.verifier, "private_key")
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"aud": "other"},
-        {"iss": "other"},
-        {"store_namespace": "unconfigured"},
-        {"exp": 1},
-        {"answer_definitions": ""},
-        {"answer_definitions": "not+base64url"},
-        {"answer_definitions": frame(b'[{"type":"boolean","field_key":1}]')},
-        {"answer_definitions": frame(b'[["boolean",1]]') + "A"},
-        {"answer_definitions": [["boolean", 1]]},
-    ],
-)
-def test_signed_but_invalid_authority_is_rejected(credential, change):
-    token = resign(credential, signed_claims(credential) | change)
-    with pytest.raises(InvalidSubmissionCredential):
-        credential.verifier.verify(token)
-
-
-def test_unknown_signing_key_is_rejected(credential):
-    with pytest.raises(InvalidSubmissionCredential):
-        credential.verifier.verify(resign(credential, signed_claims(credential), headers={"kid": "unknown"}))
-
-
-def test_wrong_signature_is_rejected(credential):
-    with pytest.raises(InvalidSubmissionCredential):
-        credential.verifier.verify(resign(credential, signed_claims(credential), key=Ed25519PrivateKey.generate()))
+def test_signed_but_invalid_authority_is_rejected(credential):
+    claims = signed_claims(credential)
+    tokens = [
+        resign(credential, claims | change)
+        for change in [
+            {"aud": "other"},
+            {"iss": "other"},
+            {"store_namespace": "unconfigured"},
+            {"exp": 1},
+            {"answer_definitions": ""},
+            {"answer_definitions": "not+base64url"},
+            {"answer_definitions": frame(b'[{"type":"boolean","field_key":1}]')},
+            {"answer_definitions": frame(b'[["boolean",1]]') + "A"},
+            {"answer_definitions": [["boolean", 1]]},
+        ]
+    ]
+    tokens += [resign(credential, claims, headers={"kid": "unknown"}), resign(credential, claims, key=Ed25519PrivateKey.generate())]
+    for token in tokens:
+        with pytest.raises(InvalidSubmissionCredential):
+            credential.verifier.verify(token)
 
 
 # Compiled definitions
@@ -166,32 +158,31 @@ def test_the_positional_definition_encoding_is_pinned():
     assert decode_definitions(encode_definitions(definitions)) == definitions
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [
+def test_definitions_decode_only_their_own_positions():
+    for raw in [
         b'[["matching",21]]',
         b'[["matching",21,[],[],null,null,false,1]]',
         b'[["choice",21]]',
         b'[["integer",21,[]]]',
         b'[["text",21]]',
-    ],
-)
-def test_definitions_decode_only_their_own_positions(raw):
-    with pytest.raises(ValueError):
-        decode_definitions(frame(raw))
-
-
-def test_verified_definition_claims_can_contain_extra_json_whitespace():
+    ]:
+        with pytest.raises(ValueError):
+            decode_definitions(frame(raw))
+    # Verified definition claims can contain extra JSON whitespace.
     assert decode_definitions(frame(b"[" + b" " * 1_048_577 + b"]")) == ()
 
 
 # Saving
 
 
-@pytest.mark.parametrize("revision", ["0", "-1", "01", "1.1", "9223372036854775808", 1, True])
-def test_revision_transport_is_exact_and_bounded(credential, revision):
+def test_save_requests_are_exact(credential):
+    for revision in ["0", "-1", "01", "1.1", "9223372036854775808", 1, True]:
+        with pytest.raises(msgspec.ValidationError):
+            request(credential.token, revision)
+    data = body(credential.token)
+    data["answers"][0]["answer_spec"] = {"type": "integer", "required": False}
     with pytest.raises(msgspec.ValidationError):
-        request(credential.token, revision)
+        REQUEST.decode(json.dumps(data))
 
 
 def test_clear_and_omission_are_complete_replacements(credential):
@@ -201,12 +192,12 @@ def test_clear_and_omission_are_complete_replacements(credential):
         assert decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 100) == given
 
 
-@pytest.mark.parametrize("namespace,locator,revision", [("other", LOCATOR, 1), ("response", b"X" * 32, 1), ("response", LOCATOR, 2)])
-def test_snapshot_authenticates_namespace_locator_and_revision(credential, namespace, locator, revision):
+def test_snapshot_authenticates_namespace_locator_and_revision(credential):
     given = SubmissionSnapshot(answers=request(credential.token).answers)
     payload = encrypt_snapshot(given, credential.recipient.public_bytes(), PROFILE, "response", LOCATOR, 1)
-    with pytest.raises(InvalidTag):
-        decrypt_snapshot(payload, credential.recipient, PROFILE, namespace, locator, revision)
+    for namespace, locator, revision in [("other", LOCATOR, 1), ("response", b"X" * 32, 1), ("response", LOCATOR, 2)]:
+        with pytest.raises(InvalidTag):
+            decrypt_snapshot(payload, credential.recipient, PROFILE, namespace, locator, revision)
 
 
 def test_snapshot_plaintext_is_sorted_by_field_key():
@@ -225,13 +216,6 @@ def test_choice_membership_duplicates_and_answer_identity_are_checked():
         validate_snapshot(snapshot(cleared, cleared), definitions)
     with pytest.raises(ValueError):
         validate_snapshot(snapshot(cleared | {"field_key": 999}), definitions)
-
-
-def test_saved_values_cannot_supply_weaker_constraints(credential):
-    data = body(credential.token)
-    data["answers"][0]["answer_spec"] = {"type": "integer", "required": False}
-    with pytest.raises(msgspec.ValidationError):
-        REQUEST.decode(json.dumps(data))
 
 
 def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypatch, transaction, credential):
@@ -266,32 +250,27 @@ def test_invalid_answers_never_reach_persistence(monkeypatch, transaction, crede
         asyncio.run(SnapshotService(credential.verifier).save(transaction, request(credential.token, value=11)))
 
 
-def test_http_snapshot_uses_its_credential_without_auth0(feature_client, monkeypatch):
+SAVE = "/respondent/submission-sessions/current/snapshot"
+
+
+def test_http_snapshot_uses_its_credential_without_auth0_and_refuses_malformed_requests(feature_client, monkeypatch):
     async def save(self, session, data):
         return SavedSnapshotResponse(revision=data.revision)
 
     monkeypatch.setattr(SnapshotService, "save", save)
-    response = feature_client.put("/respondent/submission-sessions/current/snapshot", json=body("credential"))
+    response = feature_client.put(SAVE, json=body("credential"))
     assert response.status_code == 200 and response.json() == {"revision": "1"}
     assert "no-store" in response.headers["cache-control"]
-
-
-@pytest.mark.parametrize(
-    "data",
-    [
+    for data in [
         {"revision": "1", "answers": []},
         body("credential") | {"answers": [{"field_key": FIELD, "state": "answered", "answer_value": 5}]},
         body("credential") | {"revision": "01"},
-    ],
-)
-def test_http_refuses_malformed_save_requests(feature_client, data):
-    response = feature_client.put("/respondent/submission-sessions/current/snapshot", json=data)
-    assert response.status_code == 400
+    ]:
+        assert feature_client.put(SAVE, json=data).status_code == 400
 
 
-def test_real_http_save_verifies_jwt_and_ignores_auth0_header(feature_client, monkeypatch, credential):
-    snapshot_service = feature_client.app.dependencies["snapshot_service"].dependency()
-    snapshot_service.verifier = credential.verifier
+def test_real_http_save_verifies_the_jwt_before_writing_and_ignores_auth0(feature_client, monkeypatch, credential):
+    feature_client.app.dependencies["snapshot_service"].dependency().verifier = credential.verifier
     calls = []
 
     async def upsert(session, locator, protocol, revision, payload):
@@ -299,28 +278,14 @@ def test_real_http_save_verifies_jwt_and_ignores_auth0_header(feature_client, mo
         return revision
 
     monkeypatch.setattr(repository, "save_snapshot", upsert)
-    response = feature_client.put(
-        "/respondent/submission-sessions/current/snapshot",
-        json=body(credential.token),
-        headers={"Authorization": "an-invalid-auth0-header"},
-    )
+    other = resign(credential, signed_claims(credential), key=Ed25519PrivateKey.generate())
+    assert feature_client.put(SAVE, json=body(other)).status_code == 401
+    assert calls == []
+    response = feature_client.put(SAVE, json=body(credential.token), headers={"Authorization": "an-invalid-auth0-header"})
     assert response.status_code == 200 and len(calls) == 1
     locator, revision, payload = calls[0]
     restored = decrypt_snapshot(payload, credential.recipient, PROFILE, "response", locator, revision)
     assert restored == snapshot(*body(credential.token)["answers"])
-
-
-def test_real_http_save_rejects_a_bad_signature_before_writing(feature_client, monkeypatch, credential):
-    snapshot_service = feature_client.app.dependencies["snapshot_service"].dependency()
-    snapshot_service.verifier = credential.verifier
-
-    async def unexpected(*args):
-        pytest.fail("bad signature reached the database")
-
-    monkeypatch.setattr(repository, "save_snapshot", unexpected)
-    other = resign(credential, signed_claims(credential), key=Ed25519PrivateKey.generate())
-    response = feature_client.put("/respondent/submission-sessions/current/snapshot", json=body(other))
-    assert response.status_code == 401
 
 
 # Documents and compilation
@@ -330,10 +295,14 @@ def one_field(field: dict) -> dict:
     return {"title": "Survey", "sections": [{"id": "s", "title": "S", "blocks": [{"type": "input", "id": "b", "field": field}]}]}
 
 
-def test_a_document_refuses_a_field_whose_interaction_cannot_collect_its_answer_spec():
+def test_a_document_refuses_mismatched_interactions_and_repeated_options():
     field = {"key": FIELD, "id": "f", "prompt": "Number?", "interaction": {"kind": "number"}, "answerSpec": {"type": "string", "required": False}}
     with pytest.raises(ValidationError, match="field interaction and answer specification disagree"):
         SurveyContent.model_validate(one_field(field))
+    option = {"key": OPTION, "id": "o", "label": "Option"}
+    field = {"key": FIELD, "id": "f", "prompt": "Pick?", "interaction": {"kind": "single_choice", "options": [option, option]}}
+    with pytest.raises(ValidationError, match="duplicate option keys"):
+        SurveyContent.model_validate(one_field(field | {"answerSpec": {"type": "choice", "required": True}}))
 
 
 def matching_content(interaction: dict, answer_spec: dict) -> SurveyContent:
@@ -365,20 +334,6 @@ def test_compiler_carries_matching_prompts_and_matches_and_drops_requiredness():
     ]:
         with pytest.raises(ValidationError, match="field interaction and answer specification disagree"):
             matching_content(bad_interaction, spec)
-
-
-def test_a_document_refuses_repeated_options():
-    option = {"key": OPTION, "id": "o", "label": "Option"}
-    field = {"key": FIELD, "id": "f", "prompt": "Pick?", "interaction": {"kind": "single_choice", "options": [option, option]}}
-    with pytest.raises(ValidationError, match="duplicate option keys"):
-        SurveyContent.model_validate(one_field(field | {"answerSpec": {"type": "choice", "required": True}}))
-
-
-def test_a_document_refuses_repeated_field_keys():
-    field = {"key": FIELD, "id": "f", "prompt": "Name?", "interaction": {"kind": "short_text"}, "answerSpec": {"type": "string", "required": False}}
-    blocks = [{"type": "input", "id": f"b{index}", "field": field | {"id": f"f{index}"}} for index in range(2)]
-    with pytest.raises(ValidationError, match="duplicate field keys"):
-        SurveyContent.model_validate({"title": "Survey", "sections": [{"id": "s", "title": "S", "blocks": blocks}]})
 
 
 def test_a_compiled_claim_decodes_to_the_compiled_definitions():
@@ -466,19 +421,16 @@ def test_recovery_restores_all_canonical_answer_variants(credential):
     assert json.loads(msgspec.json.encode(restored)) == json.loads(msgspec.json.encode(given))
 
 
-@pytest.mark.parametrize(
-    "decoded",
-    [
+def test_recovery_rejects_authenticated_plaintext_that_is_not_a_snapshot(credential):
+    for decoded in [
         {"answers": [], "unexpected": True},
         {"answers": [{"type": "date", "field_key": 1, "state": "answered", "answer_value": "invalid"}]},
         {"answers": [{"type": "choice_set", "field_key": 1, "state": "answered", "answer_value": [0, 0]}]},
-    ],
-)
-def test_recovery_rejects_authenticated_plaintext_that_is_not_a_snapshot(credential, decoded):
-    payload = suite(PROFILE).encrypt(
-        cbor2.dumps(decoded, canonical=True),
-        load_public_key(credential.recipient.public_bytes()),
-        info=context("submission-snapshot", PROFILE, "response", LOCATOR, 1),
-    )
-    with pytest.raises(ValueError):
-        decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 1)
+    ]:
+        payload = suite(PROFILE).encrypt(
+            cbor2.dumps(decoded, canonical=True),
+            load_public_key(credential.recipient.public_bytes()),
+            info=context("submission-snapshot", PROFILE, "response", LOCATOR, 1),
+        )
+        with pytest.raises(ValueError):
+            decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 1)

@@ -7,6 +7,7 @@ create and drop the tables they use there.
 
 import asyncio
 import os
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -17,7 +18,7 @@ from app.features.account.errors import AccountNotFoundError, AccountOwnsProject
 from app.features.account.schemas import ChangeEmailRequest, UpdateProfileRequest
 from app.features.account.services.account import AccountService
 from app.integrations.auth0.errors import IdentityConflictError
-from app.integrations.auth0.management import IdentityEmail
+from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.orm import CoreBase
 from app.models.schema.types import UserId
 
@@ -70,7 +71,7 @@ def run(test):
                 await connection.execute(text(statement), {"owner": OWNER, "ann": ANN})
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         auth0 = Auth0()
-        service = AccountService(auth0)  # type: ignore[arg-type]
+        service = AccountService(cast(Auth0Management, auth0))
 
         async def account(method: str, *args):
             async with sessions() as session:

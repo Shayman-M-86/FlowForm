@@ -58,15 +58,12 @@ def resolve(user_id, assigned, target, account=None, recognition=None):
     return plan.subject_id, plan
 
 
-def test_assigned_subject_is_used_and_recognition_is_planned():
+def test_assigned_subject_is_used_and_must_exist():
     target = subject(1)
     resolved, plan = resolve(None, True, target)
     assert resolved == target.id and plan.operation == ReuseSubject(user_id=None, expected_owner=None)
     assert plan.recognition == RotateRecognition()
     assert target.user_id is None
-
-
-def test_assigned_subject_must_exist():
     with pytest.raises(SubjectResolutionError):
         resolve(None, True, None)
 
@@ -109,12 +106,12 @@ def test_no_identity_plans_a_pregenerated_subject_and_browser_token():
     assert len(plan.subject_code) == 16
 
 
-@pytest.mark.parametrize("caller,operation", [(None, ReuseSubject), (USER, ReuseSubject), (OTHER, CreateSubject)])
-def test_browser_account_ownership_controls_reuse_without_merging_that_account(caller, operation):
+def test_browser_account_ownership_controls_reuse_without_merging_that_account():
     browser = subject(2, USER)
-    resolved, plan = resolve(caller, False, None, recognition=Recognition("old", browser, None))
-    assert type(plan.operation) is operation and not plan.merge_sources
-    assert (resolved == browser.id) == (operation is ReuseSubject)
+    for caller, operation in [(None, ReuseSubject), (USER, ReuseSubject), (OTHER, CreateSubject)]:
+        resolved, plan = resolve(caller, False, None, recognition=Recognition("old", browser, None))
+        assert type(plan.operation) is operation and not plan.merge_sources
+        assert (resolved == browser.id) == (operation is ReuseSubject)
 
 
 def test_private_assignment_merges_only_the_anonymous_browser_root():

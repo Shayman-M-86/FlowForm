@@ -5,13 +5,14 @@ import asyncio
 from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import msgspec
 import pytest
 
 from app.capabilities.email.errors import EmailSendError
+from app.capabilities.email.service import EmailService
 from app.features.projects.errors import (
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
@@ -24,6 +25,7 @@ from app.features.projects.errors import (
 from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.features.projects.services.invitations import InvitationService
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
+from tests.conftest import Transaction, session
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -71,13 +73,6 @@ def request(client, method, path="/projects/1/invitations", body=None):
     return client.request(method, path, headers=HEADERS, json=body)
 
 
-OPERATIONS = [
-    ("GET", "/projects/1/invitations", None),
-    ("POST", "/projects/1/invitations", {"email": "new@example.com"}),
-    ("DELETE", "/projects/1/invitations/5", None),
-]
-
-
 def test_invitation_routes_reach_the_service_with_the_acting_user(client, invitation_service):
     assert request(client, "GET").json() == [msgspec.to_builtins(INVITATION)]
     sent = request(client, "POST", body={"email": "new@example.com", "role_id": 7})
@@ -90,39 +85,31 @@ def test_invitation_routes_reach_the_service_with_the_acting_user(client, invita
     ]
 
 
-@pytest.mark.parametrize("method,path,body", OPERATIONS)
-def test_every_invitation_operation_requires_manage_members(client, invitation_service, granted, method, path, body):
-    granted.discard("project:manage_members")
-    granted.add("project:manage_roles")
-    assert request(client, method, path, body).status_code == 403
-    assert invitation_service == []
-
-
-@pytest.mark.parametrize("method,path,body", OPERATIONS)
-@pytest.mark.parametrize("authorization,status", [(None, 401), ("Bearer machine", 403)])
-def test_invitation_operations_require_a_user(client, invitation_service, method, path, body, authorization, status):
-    headers = {"Authorization": authorization} if authorization else {}
-    assert client.request(method, path, headers=headers, json=body).status_code == status
-    assert invitation_service == []
-
-
-@pytest.mark.parametrize(
-    "method,path,body",
-    [
+def test_invitation_operations_require_a_user_manage_members_and_valid_input(client, invitation_service, granted):
+    operations = [
+        ("GET", "/projects/1/invitations", None),
+        ("POST", "/projects/1/invitations", {"email": "new@example.com"}),
+        ("DELETE", "/projects/1/invitations/5", None),
+    ]
+    for method, path, body in operations:
+        assert client.request(method, path, json=body).status_code == 401
+        assert client.request(method, path, headers={"Authorization": "Bearer machine"}, json=body).status_code == 403
+    for method, path, body in [
         ("POST", "/projects/1/invitations", {}),
         ("POST", "/projects/1/invitations", {"email": "not-an-email"}),
         ("POST", "/projects/1/invitations", {"email": "new@example.com", "status": "accepted"}),
         ("DELETE", "/projects/1/invitations/0", None),
-    ],
-)
-def test_invitation_requests_are_validated_at_the_boundary(client, invitation_service, method, path, body):
-    assert request(client, method, path, body).status_code == 400
+    ]:
+        assert request(client, method, path, body).status_code == 400, (method, path, body)
+    granted.discard("project:manage_members")
+    granted.add("project:manage_roles")
+    for method, path, body in operations:
+        assert request(client, method, path, body).status_code == 403
     assert invitation_service == []
 
 
-@pytest.mark.parametrize(
-    "method,error,status",
-    [
+def test_invitation_failures_map_to_problem_responses(client, monkeypatch):
+    for method, error, status in [
         ("POST", ProjectNotFoundError, 404),
         ("POST", ProjectRoleNotFoundError, 404),
         ("POST", OwnerRoleNotAssignableError, 422),
@@ -131,23 +118,16 @@ def test_invitation_requests_are_validated_at_the_boundary(client, invitation_se
         ("POST", EmailSendError, 503),
         ("DELETE", InvitationNotFoundError, 404),
         ("DELETE", InvitationNotRevocableError, 409),
-    ],
-)
-def test_invitation_failures_map_to_problem_responses(client, monkeypatch, method, error, status):
-    async def fail(*args):
-        raise error
+    ]:
 
-    operation = {"POST": "send_invitation", "DELETE": "revoke_invitation"}[method]
-    monkeypatch.setattr(InvitationService, operation, fail)
-    path = "/projects/1/invitations" + ("/5" if method == "DELETE" else "")
-    response = request(client, method, path, {"email": "new@example.com"} if method == "POST" else None)
-    assert response.status_code == status
-    assert response.json()["detail"] == error.detail
+        async def fail(*args, error=error):
+            raise error
 
-
-def test_invitation_id_is_a_positive_path_parameter(client):
-    parameters = client.get("/schema/openapi.json").json()["paths"]["/projects/{project_id}/invitations/{invitation_id}"]["delete"]["parameters"]
-    assert {parameter["name"]: parameter["schema"]["exclusiveMinimum"] for parameter in parameters} == {"project_id": 0, "invitation_id": 0}
+        operation = {"POST": "send_invitation", "DELETE": "revoke_invitation"}[method]
+        monkeypatch.setattr(InvitationService, operation, fail)
+        path = "/projects/1/invitations" + ("/5" if method == "DELETE" else "")
+        response = request(client, method, path, {"email": "new@example.com"} if method == "POST" else None)
+        assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 
 # Service --------------------------------------------------------------------------
@@ -175,7 +155,7 @@ def email():
 
 @pytest.fixture
 def invitations(email):
-    return InvitationService(email, "https://app.flowform.test/")  # type: ignore[arg-type]
+    return InvitationService(cast(EmailService, email), "https://app.flowform.test/")
 
 
 FACTS = SimpleNamespace(project_name="Study", is_member=False, role_is_system=False)
@@ -205,11 +185,11 @@ def invitation_repository(monkeypatch):
 
 def send(invitations, transaction, role_id=None):
     data = SendInvitationRequest(email="new@example.com", role_id=role_id)
-    return asyncio.run(invitations.send_invitation(transaction, ACTOR, ProjectId(1), data))
+    return asyncio.run(invitations.send_invitation(session(transaction), ACTOR, ProjectId(1), data))
 
 
 def revoke(invitations, transaction):
-    return asyncio.run(invitations.revoke_invitation(transaction, ProjectId(1), InvitationId(5)))
+    return asyncio.run(invitations.revoke_invitation(session(transaction), ProjectId(1), InvitationId(5)))
 
 
 def test_an_inserted_invitation_is_emailed_with_its_token(invitations, invitation_repository, email, transaction):
@@ -220,55 +200,41 @@ def test_an_inserted_invitation_is_emailed_with_its_token(invitations, invitatio
     assert len(token) >= 32
     assert invitation_repository["token_hash"] == sha256(token.encode()).hexdigest() != token
     assert transaction.outcome == "committed"
+    invitation_repository["facts"] = SimpleNamespace(**{**vars(FACTS), "role_is_system": None})
+    assert send(invitations, Transaction()) == INVITATION, "a send without a role ignores role facts"
 
 
-@pytest.mark.parametrize(
-    "facts,role_id,error",
-    [
+def test_a_refused_send_keeps_and_emails_nothing(invitations, invitation_repository, email):
+    for facts, role_id, error in [
         (None, None, ProjectNotFoundError),
         (SimpleNamespace(**{**vars(FACTS), "is_member": True}), None, InviteeAlreadyMemberError),
         (SimpleNamespace(**{**vars(FACTS), "role_is_system": None}), ProjectRoleId(7), ProjectRoleNotFoundError),
         (SimpleNamespace(**{**vars(FACTS), "role_is_system": True}), ProjectRoleId(7), OwnerRoleNotAssignableError),
-    ],
-    ids=["missing project", "already a member", "missing role", "owner role"],
-)
-def test_a_send_the_facts_refuse_inserts_nothing(invitations, invitation_repository, email, transaction, facts, role_id, error):
-    invitation_repository["facts"] = facts
-    with pytest.raises(error):
-        send(invitations, transaction, role_id)
-    assert invitation_repository["calls"] == []
-    assert email.sent == []
-    assert transaction.outcome == "rolled back"
+    ]:
+        invitation_repository["facts"] = facts
+        transaction = Transaction()
+        with pytest.raises(error):
+            send(invitations, transaction, role_id)
+        assert invitation_repository["calls"] == [] and email.sent == []
+        assert transaction.outcome == "rolled back"
 
-
-def test_a_send_without_a_role_ignores_role_facts(invitations, invitation_repository, transaction):
-    invitation_repository["facts"] = SimpleNamespace(**{**vars(FACTS), "role_is_system": None})
-    assert send(invitations, transaction) == INVITATION
-
-
-def test_an_address_with_a_pending_invitation_is_refused(invitations, invitation_repository, email, transaction):
-    invitation_repository["inserted"] = None
+    invitation_repository["facts"], invitation_repository["inserted"], transaction = FACTS, None, Transaction()
     with pytest.raises(InvitationAlreadyPendingError):
         send(invitations, transaction)
-    assert email.sent == []
-    assert transaction.outcome == "rolled back"
+    assert email.sent == [] and transaction.outcome == "rolled back"
 
-
-def test_an_invitation_that_cannot_be_emailed_is_not_kept(invitations, invitation_repository, email, transaction):
-    email.fail = True
+    invitation_repository["inserted"], email.fail, transaction = INVITATION, True, Transaction()
     with pytest.raises(EmailSendError):
         send(invitations, transaction)
-    assert transaction.outcome == "rolled back"
+    assert transaction.outcome == "rolled back", "an invitation that cannot be emailed is not kept"
 
 
-def test_a_pending_invitation_is_revoked(invitations, invitation_repository, transaction):
+def test_only_a_pending_invitation_of_the_project_is_revoked(invitations, invitation_repository):
+    transaction = Transaction()
     revoke(invitations, transaction)
     assert transaction.outcome == "committed"
-
-
-@pytest.mark.parametrize("revoked,error", [(None, InvitationNotFoundError), (False, InvitationNotRevocableError)])
-def test_only_a_pending_invitation_of_the_project_is_revoked(invitations, invitation_repository, transaction, revoked, error):
-    invitation_repository["revoked"] = revoked
-    with pytest.raises(error):
-        revoke(invitations, transaction)
-    assert transaction.outcome == "rolled back"
+    for revoked, error in [(None, InvitationNotFoundError), (False, InvitationNotRevocableError)]:
+        invitation_repository["revoked"], transaction = revoked, Transaction()
+        with pytest.raises(error):
+            revoke(invitations, transaction)
+        assert transaction.outcome == "rolled back"

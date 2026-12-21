@@ -78,9 +78,9 @@ def test_mismatched_capacity_stops_startup():
         assert failure.group_contains(ValueError, match="capacity mismatch")
 
 
-@pytest.mark.parametrize("survey_id", [1, 127, 128, 255, 256, 65535, 65536, 2**32 - 1, 2**32, 2**63 - 1])
-@pytest.mark.parametrize("version", [1, 127, 128, 255, 256, 32767])
-def test_rust_fingerprint_preserves_the_signed_token_format(survey_id, version):
+def test_rust_fingerprint_preserves_the_signed_token_format():
     encryption, linkage = b"e" * 1216, b"l" * 1216
-    encoded = msgspec.msgpack.encode([survey_id, version, 1, encryption, linkage])
-    assert public_keys_digest(survey_id, version, 1, encryption, linkage) == sha256(encoded).digest()
+    for survey_id in [1, 127, 128, 255, 256, 65535, 65536, 2**32 - 1, 2**32, 2**63 - 1]:
+        for version in [1, 127, 128, 255, 256, 32767]:
+            encoded = msgspec.msgpack.encode([survey_id, version, 1, encryption, linkage])
+            assert public_keys_digest(survey_id, version, 1, encryption, linkage) == sha256(encoded).digest(), (survey_id, version)
