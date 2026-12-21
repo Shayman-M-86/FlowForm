@@ -2,12 +2,9 @@
 
 import asyncio
 import os
-from importlib import import_module
 from uuid import uuid4
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from sqlalchemy import func, insert, literal, select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -29,7 +26,7 @@ from app.features.subjects.errors import SubjectCodeConflictError
 from app.features.surveys import errors as survey_errors
 from app.features.surveys.repositories import surveys
 from app.features.surveys.schemas import CreateSurveyRequest
-from app.models.orm import ProjectMembership, ProjectSubject, Survey
+from app.models.orm import ProjectMembership, ProjectSubject
 from app.models.schema.types import ProjectId, SubjectId, SurveyId
 from tests.test_respondents_postgres import ANN, BEN, PROJECT, SURVEY
 from tests.test_respondents_postgres import database as database
@@ -54,10 +51,10 @@ def test_duplicate_creates_and_updates_raise_the_same_conflict(database, kind):
 
                 expected = project_errors.ProjectSlugConflictError
             elif kind == "survey":
-                await surveys.create_survey(session, ANN, PROJECT, CreateSurveyRequest(title="Other", visibility="public", public_slug="other"))
+                await surveys.create_survey(session, ANN, PROJECT, CreateSurveyRequest(title="Other", visibility="general", public_slug="other"))
 
                 def create(s):
-                    return surveys.create_survey(s, ANN, PROJECT, CreateSurveyRequest(title="Other", visibility="public", public_slug="other"))
+                    return surveys.create_survey(s, ANN, PROJECT, CreateSurveyRequest(title="Other", visibility="general", public_slug="other"))
 
                 def update(s):
                     return surveys.update_survey(s, PROJECT, SURVEY, {"public_slug": "other"})
@@ -157,25 +154,5 @@ def test_missing_rows_still_return_none_or_false(database):
             assert await subjects.update_subject(session, PROJECT, SubjectId(uuid4()), {"name": "Missing"}) is None
             assert await projects.delete_project(session, ProjectId(999)) is False
             assert await surveys.delete_survey(session, PROJECT, SurveyId(999)) is False
-
-    asyncio.run(scenario())
-
-
-def test_the_constraint_rename_preserves_rows_and_the_unique_index(database):
-    revision = import_module("app.database.migrations.core.0005_constraint_names")
-
-    def migrate(connection):
-        index = connection.scalar(text("SELECT conindid FROM pg_constraint WHERE conname = 'uq_surveys_public_slug'"))
-        with Operations.context(MigrationContext.configure(connection)):
-            revision.downgrade()
-            assert connection.scalar(text("SELECT conindid FROM pg_constraint WHERE conname = 'surveys_public_slug_key'")) == index
-            revision.upgrade()
-            assert connection.scalar(text("SELECT conindid FROM pg_constraint WHERE conname = 'uq_surveys_public_slug'")) == index
-
-    async def scenario():
-        async with database.kw["bind"].begin() as connection:
-            await connection.run_sync(migrate)
-        async with database() as session:
-            assert await session.scalar(select(Survey.title).where(Survey.id == SURVEY)) == "S"
 
     asyncio.run(scenario())

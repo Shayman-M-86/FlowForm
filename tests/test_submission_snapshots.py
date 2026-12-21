@@ -384,8 +384,9 @@ def test_frozen_profile_fixture_recovers_with_exact_context_bytes():
 def test_postgresql_write_compares_and_returns_revision_without_a_read():
     statements = []
 
-    async def scalar(statement):
+    async def scalar(statement, parameters):
         statements.append(str(statement.compile(dialect=postgresql.dialect())))
+        assert parameters == {"locator": LOCATOR, "protocol": PROFILE, "revision": 12, "payload": b"encrypted"}
         return 12
 
     session = SimpleNamespace(scalar=scalar)

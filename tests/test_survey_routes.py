@@ -16,7 +16,7 @@ SUBJECT = "00000000-0000-0000-0000-0000000000bb"
 # (method, path, body, service function, permission it needs, guard scope: survey id or None)
 ROUTES = [
     ("GET", "/projects/1/surveys", None, "surveys.services.surveys.list_surveys", "survey:view", None),
-    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "private"}, "surveys.services.surveys.create_survey", "survey:create", None),
+    ("POST", "/projects/1/surveys", {"title": "Q", "visibility": "link_only"}, "surveys.services.surveys.create_survey", "survey:create", None),
     ("GET", "/projects/1/surveys/5", None, "surveys.services.surveys.get_survey", "survey:view", 5),
     ("PATCH", "/projects/1/surveys/5", {"title": "Q2"}, "surveys.services.surveys.update_survey", "survey:edit", 5),
     ("DELETE", "/projects/1/surveys/5", None, "surveys.services.surveys.delete_survey", "survey:delete", 5),

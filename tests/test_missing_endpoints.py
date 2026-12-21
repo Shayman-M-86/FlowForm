@@ -138,9 +138,9 @@ def test_public_directory_queries_only_public_surveys():
     session = AsyncMock()
     session.scalars.return_value = []
     assert asyncio.run(public_repository.list_public(session, 20, 10)) == []
-    statement = session.scalars.call_args.args[0].compile(dialect=postgresql.dialect())
-    assert statement.params["visibility_1"] == "public"
-    assert {20, 10} <= set(statement.params.values())
+    statement, parameters = session.scalars.call_args.args
+    assert statement.compile(dialect=postgresql.dialect()).params["visibility_1"] == "general"
+    assert parameters == {"offset": 20, "limit": 10}
 
 
 # AI import
@@ -268,8 +268,9 @@ def test_export_selection_is_scoped_and_empty_means_empty():
     session = AsyncMock()
     session.execute.return_value = SimpleNamespace(all=lambda: [])
     assert asyncio.run(result_repository.export_batch(session, ProjectId(1), SurveyId(5), [], None)) == []
-    statement = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
-    assert (statement.params["project_id_1"], statement.params["survey_id_2"], statement.params["id_1"]) == (1, 5, [])
+    statement, parameters = session.execute.call_args.args
+    assert {"project_id", "survey_id", "session_ids"} <= statement.compile(dialect=postgresql.dialect()).params.keys()
+    assert (parameters["project_id"], parameters["survey_id"], parameters["session_ids"]) == (1, 5, [])
 
 
 def test_result_returns_the_recovered_canonical_snapshot(monkeypatch):

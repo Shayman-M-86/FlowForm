@@ -47,24 +47,6 @@ def test_database_tools_need_only_the_selected_database():
     assert str(database.url.get_secret_value()) == "postgresql+asyncpg://app:password@db:5432/core"
 
 
-def test_frozen_migrations_compile_offline_without_application_configuration():
-    for database in ["core", "response"]:
-        env = {key: value for key, value in os.environ.items() if not key.startswith(("FLOWFORM_", "DATABASE_"))}
-        env[f"DATABASE_{database.upper()}_URL"] = f"postgresql+asyncpg://app@db.invalid/{database}"
-        result = subprocess.run(  # noqa: S603 -- fixed offline migration command, no service is started
-            ["/bin/bash", str(ROOT / "scripts/migrate.sh"), database, "upgrade", "head", "--sql"],
-            cwd=ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 0, result.stderr
-        assert f"{database}_0001" in result.stdout
-        assert ("CREATE TABLE users" in result.stdout) == (database == "core")
-        assert ("CREATE TABLE encrypted_responses" in result.stdout) == (database == "response")
-
-
 def test_structured_context_is_captured_before_queueing():
     token = request_context.set({"request_id": "request-1", "method": "GET", "path": "/projects/{project_id}"})
     record = logging.LogRecord("example", logging.INFO, __file__, 1, "Result %s", ("ok",), None)

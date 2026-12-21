@@ -1,122 +1,52 @@
-"""Identity decisions are signed plans; planning never mutates subjects."""
+"""Account identity participates only when the link requires authentication."""
 
-from types import SimpleNamespace
-from typing import cast
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Row
 
-from app.capabilities.survey_access.tokens import BindSubject, CreateSubject, ReuseSubject, RotateRecognition
-from app.features.respondent.errors import SubjectResolutionError
-from app.features.respondent.schemas import Recognition
-from app.features.respondent.services import identity as service
-from app.models.orm import ProjectSubject, SurveyLink
+from app.features.respondent.errors import AccountAssociationRequiredError, LinkAccountMismatchError, LinkAuthRequiredError
+from app.features.respondent.services.identity import access_account
+from app.models.orm import SurveyLink
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, UserId
 
-USER, OTHER = UserId(UUID(int=7)), UserId(UUID(int=8))
+USER, OTHER = UserId(UUID(int=1)), UserId(UUID(int=2))
 
 
-def subject(n, user_id=None, canonical=None) -> ProjectSubject:
-    return cast(
-        ProjectSubject,
-        SimpleNamespace(
-            id=SubjectId(UUID(int=n)),
-            project_id=1,
-            user_id=user_id,
-            subject_code=f"subject-{n}",
-            canonical_subject_id=SubjectId(UUID(int=canonical)) if canonical else None,
-        ),
+@pytest.mark.parametrize("assigned", [False, True])
+@pytest.mark.parametrize("caller", [None, USER])
+def test_incidental_authentication_is_ignored(assigned, caller):
+    link = SurveyLink(
+        project_id=ProjectId(1),
+        survey_id=SurveyId(1),
+        name="Entry",
+        assignment_source="manual",
+        assigned_subject_id=SubjectId(UUID(int=3)) if assigned else None,
     )
+    assert access_account(caller, OTHER if assigned else None, link) is None
 
 
-def resolve(user_id, assigned, target, account=None, recognition=None):
-    row = cast(
-        Row,
-        SimpleNamespace(
-            target=target,
-            account_subject=account,
-            token_hash=recognition.token_hash if recognition else None,
-            subject=recognition.subject if recognition else None,
-            canonical=recognition.canonical if recognition else None,
-        ),
+@pytest.mark.parametrize(
+    "assigned,owner,caller,error",
+    [
+        (False, None, None, LinkAuthRequiredError),
+        (True, None, USER, AccountAssociationRequiredError),
+        (True, OTHER, USER, LinkAccountMismatchError),
+        (True, USER, None, LinkAuthRequiredError),
+        (True, USER, USER, None),
+        (False, None, USER, None),
+    ],
+)
+def test_required_authentication_uses_existing_associations(assigned, owner, caller, error):
+    link = SurveyLink(
+        project_id=ProjectId(1),
+        survey_id=SurveyId(1),
+        name="Entry",
+        assignment_source="manual",
+        require_authentication=True,
+        assigned_subject_id=SubjectId(UUID(int=3)) if assigned else None,
     )
-    link = (
-        SurveyLink(
-            project_id=ProjectId(1),
-            survey_id=SurveyId(2),
-            name="Assigned",
-            token="link",
-            assignment_source="manual",
-            assigned_subject_id=SubjectId(UUID(int=1)),
-            link_type="private",
-        )
-        if assigned
-        else None
-    )
-    plan = service.plan_identity(user_id, row, link)
-    return plan.subject_id, plan
-
-
-def test_assigned_subject_is_used_and_must_exist():
-    target = subject(1)
-    resolved, plan = resolve(None, True, target)
-    assert resolved == target.id and plan.operation == ReuseSubject(user_id=None, expected_owner=None)
-    assert plan.recognition == RotateRecognition()
-    assert target.user_id is None
-    with pytest.raises(SubjectResolutionError):
-        resolve(None, True, None)
-
-
-def test_account_subject_wins_over_the_browser():
-    account, browser = subject(1, USER), subject(2)
-    resolved, plan = resolve(USER, False, None, account, Recognition("old", browser, None))
-    assert resolved == account.id and plan.operation == ReuseSubject(user_id=USER, expected_owner=USER)
-    assert plan.anonymous_source == browser.id and plan.recognition == RotateRecognition(revoke_token_hash="old")
-    assert browser.canonical_subject_id is None
-
-
-def test_matching_browser_token_is_kept():
-    browser = subject(2)
-    resolved, plan = resolve(None, False, None, None, Recognition("old", browser, None))
-    assert resolved == browser.id and plan.recognition is None
-    assert isinstance(plan.operation, ReuseSubject) and not plan.merge_sources
-
-
-def test_browser_alias_resolves_to_its_canonical_and_plans_account_binding():
-    alias, canonical = subject(2, canonical=3), subject(3)
-    resolved, plan = resolve(USER, False, None, None, Recognition("old", alias, canonical))
-    assert resolved == canonical.id and plan.operation == BindSubject(user_id=USER)
-    assert plan.recognition == RotateRecognition(revoke_token_hash="old") and not plan.merge_sources
-    assert canonical.user_id is None
-
-
-def test_browser_subject_of_another_account_plans_a_new_subject():
-    browser = subject(2, OTHER)
-    resolved, plan = resolve(USER, False, None, None, Recognition("old", browser, None))
-    assert resolved != browser.id and plan.operation == CreateSubject(user_id=USER)
-    assert plan.recognition == RotateRecognition(revoke_token_hash="old") and not plan.merge_sources
-    assert browser.user_id == OTHER
-
-
-def test_no_identity_plans_a_pregenerated_subject_and_browser_token():
-    resolved, plan = resolve(None, False, None)
-    assert isinstance(resolved, UUID) and plan.operation == CreateSubject(user_id=None)
-    assert plan.recognition == RotateRecognition()
-    assert len(plan.subject_code) == 16
-
-
-def test_browser_account_ownership_controls_reuse_without_merging_that_account():
-    browser = subject(2, USER)
-    for caller, operation in [(None, ReuseSubject), (USER, ReuseSubject), (OTHER, CreateSubject)]:
-        resolved, plan = resolve(caller, False, None, recognition=Recognition("old", browser, None))
-        assert type(plan.operation) is operation and not plan.merge_sources
-        assert (resolved == browser.id) == (operation is ReuseSubject)
-
-
-def test_private_assignment_merges_only_the_anonymous_browser_root():
-    target, alias, browser = subject(1), subject(2, canonical=3), subject(3)
-    resolved, plan = resolve(USER, True, target, recognition=Recognition("old", alias, browser))
-    assert resolved == target.id and plan.operation == ReuseSubject(user_id=USER, expected_owner=None)
-    assert plan.merge_sources == (browser.id,) and plan.anonymous_source == browser.id
-    assert plan.recognition == RotateRecognition(revoke_token_hash="old")
+    if error:
+        with pytest.raises(error):
+            access_account(caller, owner, link)
+    else:
+        assert access_account(caller, owner, link) == caller

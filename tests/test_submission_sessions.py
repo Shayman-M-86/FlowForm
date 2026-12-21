@@ -22,12 +22,11 @@ from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.survey_keys import LINKAGE_PURPOSE, SurveyKeys
 from app.capabilities.survey_access.errors import InvalidSurveyAccessError, SurveyAccessAccountError
-from app.capabilities.survey_access.tokens import IdentityPlan, ReuseSubject, SurveyAccess, SurveyAccessGrant
+from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.features.respondent.errors import LinkAlreadyUsedError, SnapshotRevisionError, SurveyUnavailableError
 from app.features.respondent.repositories import sessions as repository
 from app.features.respondent.schemas import CompleteSessionRequest, StartSessionRequest
 from app.features.respondent.services import sessions as service
-from app.features.respondent.services.identity import COOKIE_NAME
 from app.features.submissions import repository as result_repository
 from app.features.submissions.service import ResultService
 from app.features.submissions.services.export import batch_snapshots
@@ -64,11 +63,10 @@ def grant(subject_id: Any, link_id: Any, single_use: bool, key: Any = None, defi
         project_id=ProjectId(1),
         survey_id=SurveyId(2),
         version_id=SurveyVersionId(4),
-        identity=IdentityPlan(subject_id=SubjectId(subject_id), subject_code="subject", operation=ReuseSubject(user_id=None, expected_owner=None)),
+        user_id=None,
         response_store_id=ResponseStoreId(3),
         assigned_subject_id=SubjectId(subject_id) if single_use else None,
         link_id=SurveyLinkId(link_id) if link_id else None,
-        single_use=single_use,
         key_version=key.version if key is not None else SurveyKeyVersionId(1),
         public_keys_digest=digest,
         answer_definitions=definitions,
@@ -101,8 +99,10 @@ def issued(monkeypatch, transaction, credential, survey_key_cache):
     link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6))
     subject = SimpleNamespace(id=UUID(int=6), subject_code="subject")
 
-    async def create_session(session, access, record, recognition_hash):
+    async def create_session(session, access, record):
+        record.project_subject_id = subject.id
         rows["record"] = record
+        return subject.subject_code
 
     # Publishing created the survey's key; resolution cached its public keys.
     key = rows["key"] = asyncio.run(keys.create(SurveyId(2), SurveyKeyVersionId(1)))
@@ -123,7 +123,7 @@ def issued(monkeypatch, transaction, credential, survey_key_cache):
     access_token = access.issue(grant(subject.id, link.id, True, rows["key"], version.answer_definitions), None)[0]
     request = StartSessionRequest(access_token=access_token)
     session_service = service.SessionService(access, credential.issuer, ResponseRecovery(keys, "response"))
-    result, _ = asyncio.run(session_service.start(transaction, None, survey_key_cache, request))
+    result = asyncio.run(session_service.start(transaction, None, survey_key_cache, request))
     return SimpleNamespace(
         **rows,
         version=version,
@@ -168,8 +168,7 @@ def test_start_commits_core_with_protected_material_without_kms(issued, transact
 
 def test_start_refuses_before_writing(issued, monkeypatch):
     access = grant(UUID(int=6), None, False, issued.key)
-    operation = ReuseSubject(user_id=UserId(UUID(int=8)), expected_owner=None)
-    bound = msgspec.structs.replace(access, identity=msgspec.structs.replace(access.identity, operation=operation))
+    bound = msgspec.structs.replace(access, user_id=UserId(UUID(int=8)))
     request = StartSessionRequest(access_token=issued.service.access.issue(bound, None)[0])
     create_session = AsyncMock()
     monkeypatch.setattr(repository, "create_session", create_session)
@@ -279,7 +278,7 @@ def test_start_unconfigured_fails_without_database_work(feature_client):
     assert response.status_code == 503
 
 
-def test_start_accepts_large_access_tokens_and_only_sets_recognition_after_success(feature_client, issued, monkeypatch):
+def test_start_accepts_large_access_tokens_without_browser_recognition(feature_client, issued, monkeypatch):
     rng = random.Random(0)  # noqa: S311 - deterministic authored bounds, not cryptographic material
     content = SurveyContent.model_validate(
         {
@@ -316,16 +315,13 @@ def test_start_accepts_large_access_tokens_and_only_sets_recognition_after_succe
         assert issued.service.access.verify(data.access_token) == access
         if failed:
             raise LinkAlreadyUsedError
-        return issued.response, "new-browser-token"
+        return issued.response
 
     monkeypatch.setattr(service.SessionService, "start", start)
     post = lambda: feature_client.post("/respondent/submission-sessions", content=body, headers={"Content-Type": "application/json"})  # noqa: E731
     response = post()
     assert response.status_code == 201
-    cookie = response.headers["set-cookie"]
-    for attribute in (f"{COOKIE_NAME}=new-browser-token", "HttpOnly", "Secure", "SameSite=lax", "Path=/respondent", "Max-Age=31536000"):
-        assert attribute in cookie
-    assert "recognition" not in response.json()
+    assert "set-cookie" not in response.headers
     failed = True
     response = post()
     assert response.status_code == 403 and "set-cookie" not in response.headers
@@ -361,7 +357,7 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
     records = [(issued.record, issued.key)]
     current = [issued.key]
 
-    async def collect(session, access, record, recognition_hash):
+    async def collect(session, access, record):
         records.append((record, current[0]))
 
     monkeypatch.setattr(repository, "create_session", collect)
@@ -398,47 +394,10 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
         assert read.await_count == 2
 
 
-def signed_identity(change) -> str:
-    """An access token whose identity ``change(payload, identity)`` altered."""
+@pytest.mark.parametrize("field,value", [("identity", {}), ("single_use", True), ("recognition", {})])
+def test_removed_identity_claims_are_rejected(field, value):
+    profile = SurveyAccess(SecretStr("s" * 32))
     payload = msgspec.to_builtins(grant(UUID(int=6), None, False))
-    change(payload, payload["identity"])
-    return SurveyAccess(SecretStr("s" * 32)).sign(payload, expires_at=2**31)
-
-
-def bind(identity, **fields):
-    identity["operation"] = {"action": "bind", "user_id": str(UUID(int=7))} | fields
-
-
-def test_malformed_or_legacy_signed_identity_plans_are_rejected():
-    invalid = [
-        lambda payload, identity: bind(identity, user_id=None),  # an unbound caller
-        lambda payload, identity: bind(identity, expected_owner=str(UUID(int=8))),  # an owned target
-        lambda payload, identity: bind(identity, transfer_from=identity["subject_id"]),  # a self transfer
-        lambda payload, identity: (bind(identity), identity.update(anonymous_source=identity["subject_id"])),  # a self merge
-        lambda payload, identity: (bind(identity, transfer_from=str(UUID(int=9))), identity.update(anonymous_source=str(UUID(int=9)))),
-        lambda payload, identity: identity["operation"].update(action="merge"),
-        lambda payload, identity: identity["operation"].pop("action"),
-        lambda payload, identity: identity.update(subject_user_id=None, create=True, bind=True),
-        lambda payload, identity: identity.update(merge=[], rotate_recognition=True),
-    ]
-    for number, change in enumerate(invalid):
-        with pytest.raises(InvalidSurveyAccessError):
-            SurveyAccess(SecretStr("s" * 32)).verify(signed_identity(change))
-            pytest.fail(f"case {number} was accepted")
-
-
-def test_identity_operations_round_trip_through_signed_access_tokens():
-    for operation in [
-        {"action": "reuse", "user_id": None, "expected_owner": None},
-        {"action": "create", "user_id": str(UUID(int=7))},
-        {"action": "bind", "user_id": str(UUID(int=7)), "transfer_from": str(UUID(int=8))},
-    ]:
-        signed = {}
-
-        def change(payload, identity, operation=operation):
-            identity.update(operation=operation, recognition={"revoke_token_hash": "old"})
-            signed.update(identity)
-
-        verified = SurveyAccess(SecretStr("s" * 32)).verify(signed_identity(change))
-        assert msgspec.to_builtins(verified.identity) == signed
-        assert verified.user_id == (UUID(operation["user_id"]) if operation["user_id"] else None)
+    payload[field] = value
+    with pytest.raises(InvalidSurveyAccessError):
+        profile.verify(profile.sign(payload, expires_at=2**31))

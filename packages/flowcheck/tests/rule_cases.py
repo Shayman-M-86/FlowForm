@@ -2025,4 +2025,70 @@ CASES = [
     """,
         ),
     ),
+    Case(
+        "FF-N-002",
+        "app/features/surveys/repository.py",
+        # The statement is built on every call.
+        bad="""
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.orm import Survey
+        async def probe(session: AsyncSession, survey_id: int):
+            return await session.scalar(select(Survey).where(Survey.id == survey_id))
+    """,
+        clean=(
+            # Built once, above the function; the value is an execution parameter.
+            """
+        from sqlalchemy import bindparam, select
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.orm import Survey
+        _PROBE = select(Survey).where(Survey.id == bindparam("survey_id"))
+        async def probe(session: AsyncSession, survey_id: int):
+            return await session.scalar(_PROBE, {"survey_id": survey_id})
+    """,
+            # A few known shapes, each built at import by a helper, chosen per call.
+            """
+        from sqlalchemy import bindparam, select
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.orm import Survey
+        def probe_statement(locked: bool):
+            statement = select(Survey).where(Survey.id == bindparam("survey_id"))
+            return statement.with_for_update() if locked else statement
+        _PROBE = {locked: probe_statement(locked) for locked in (False, True)}
+        async def probe(session: AsyncSession, survey_id: int, locked: bool):
+            return await session.scalar(_PROBE[locked], {"survey_id": survey_id})
+    """,
+            # Methods that share a statement method's name on other objects.
+            """
+        async def probe(columns: dict[str, str], names: list[str]) -> str:
+            return ", ".join(names) + str(list(columns.values()))
+    """,
+        ),
+    ),
+    Case(
+        "FF-N-002",
+        "app/features/surveys/repository.py",
+        # A helper the coroutine calls builds the statement per call.
+        bad="""
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.orm import Survey
+        def scoped(survey_id: int):
+            return select(Survey).where(Survey.id == survey_id)
+        async def probe(session: AsyncSession, survey_id: int):
+            return await session.scalar(scoped(survey_id))
+    """,
+        clean=(
+            """
+        from sqlalchemy import bindparam, select
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.models.orm import Survey
+        def scoped():
+            return select(Survey).where(Survey.id == bindparam("survey_id"))
+        _PROBE = scoped()
+        async def probe(session: AsyncSession, survey_id: int):
+            return await session.scalar(_PROBE, {"survey_id": survey_id})
+    """,
+        ),
+    ),
 ]

@@ -32,19 +32,16 @@ from app.features.surveys.errors import (
     LinkNoRecipientError,
     LinkNotFoundError,
     LinkSubjectUnreachableError,
-    PrivateSurveyGeneralLinkError,
     RevisionConflictError,
-    SurveyVisibilitySlugError,
     VersionAlreadyArchivedError,
     VersionHasNoContentError,
     VersionNotDraftError,
     VersionNotFoundError,
     VersionNotPublishableError,
 )
-from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest, UpdateSurveyRequest
+from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, UpdateLinkRequest
 from app.features.surveys.services import links, surveys, versions
 from app.features.surveys.services.compilation import compile_claim
-from app.features.surveys.services.surveys import check_visibility_slug
 from app.models.schema.enums import SurveyPermission
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyRoleId, UserId
@@ -83,25 +80,6 @@ class Recorder:
 
 
 # Surveys ---------------------------------------------------------------------
-
-
-def test_survey_update_keeps_public_exactly_with_a_slug():
-    for current, change, allowed in [
-        (("private", None), {"title": "T"}, True),
-        (("private", None), {"visibility": "public"}, False),
-        (("private", None), {"visibility": "public", "public_slug": "s"}, True),
-        (("public", "s"), {"visibility": "link_only"}, False),
-        (("public", "s"), {"visibility": "link_only", "public_slug": None}, True),
-        (("public", "s"), {"public_slug": None}, False),
-        (("link_only", None), {"public_slug": "s"}, False),
-    ]:
-        survey = cast(Any, SimpleNamespace(visibility=current[0], public_slug=current[1]))
-        data = UpdateSurveyRequest.model_validate(change)
-        if allowed:
-            check_visibility_slug(survey, data)
-        else:
-            with pytest.raises(SurveyVisibilitySlugError):
-                check_visibility_slug(survey, data)
 
 
 # Versions --------------------------------------------------------------------
@@ -229,11 +207,11 @@ def link_row(email=None, subject=SUBJECT, link_type="private", visibility="link_
         name="Wave",
         token="secret-token",
         is_active=True,
-        link_type=link_type,
+        require_authentication=link_type == "authenticated",
         assignment_source="manual",
         assigned_subject_id=subject,
         expires_at=None,
-        used_at=None,
+        completion_count=0,
         emailed_at=NOW,
         created_at=NOW,
     )
@@ -267,18 +245,11 @@ def unpack(welcome):
     return json.loads(zlib.decompress(base64.urlsafe_b64decode(welcome + "=" * (-len(welcome) % 4)), -15))
 
 
-def test_a_written_link_keeps_the_link_rules():
-    for row in [
-        link_row(subject=None, link_type="general"),
-        link_row("p@x.io"),
-        link_row(account=USER, link_type="authenticated", visibility="private"),
-    ]:
-        links.check_link(row, assigning=True)
-    with pytest.raises(PrivateSurveyGeneralLinkError):
-        links.check_link(link_row(subject=None, link_type="general", visibility="private"), assigning=True)
+def test_authenticated_assignments_require_a_reachable_subject():
+    for row in [link_row(), link_row(subject=None), link_row("p@x.io", link_type="authenticated"), link_row(account=USER, link_type="authenticated")]:
+        links.check_link(row)
     with pytest.raises(LinkSubjectUnreachableError):
-        links.check_link(link_row(), assigning=True)
-    links.check_link(link_row(), assigning=False)  # unreachable only matters when assigning
+        links.check_link(link_row(link_type="authenticated"))
 
 
 def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(monkeypatch):
@@ -290,7 +261,7 @@ def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(m
     claims = SurveyInvitations(SECRET).verify(invitation).model_dump(mode="json")
     assert jwt.get_unverified_header(invitation)["typ"] == SurveyInvitations.media_type
     assert claims["link_id"] == str(LINK) and claims["survey_id"] == 5 and claims["project_id"] == 1
-    assert claims["link_type"] == "private" and claims["subject_id"] == str(SUBJECT)
+    assert claims["require_authentication"] is False and claims["subject_id"] == str(SUBJECT)
     assert claims["welcome"] == base64.urlsafe_b64encode(hashlib.sha256(welcome.encode()).digest()).rstrip(b"=").decode()
 
     monkeypatch.setattr(links, "time", lambda: 1_798_000_000)

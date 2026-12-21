@@ -13,7 +13,6 @@ from app.features.account import repository as account
 from app.features.projects import errors as project_errors
 from app.features.projects.repositories import invitations, members, projects, roles
 from app.features.projects.schemas import CreateRoleRequest, CreateSurveyRoleRequest, UpdateRoleRequest, UpdateSurveyRoleRequest
-from app.features.respondent.repositories import sessions
 from app.features.subjects import repository as subjects
 from app.features.surveys import errors as survey_errors
 from app.features.surveys.repositories import links, surveys
@@ -61,7 +60,6 @@ def test_every_translated_constraint_is_explicitly_named_in_the_orm():
         members.MISSING_REFERENCE,
         projects.PROJECT_CONSTRAINTS,
         roles.ROLE_CONSTRAINTS,
-        sessions.SUBJECT_CONSTRAINTS,
         subjects.SUBJECT_CONSTRAINTS,
         links.CONSTRAINT_ERRORS,
         surveys.SURVEY_CONSTRAINTS,
@@ -102,13 +100,11 @@ WRITES = [
         (
             write,
             [
-                (CheckViolationError, "ck_survey_links_assignment", survey_errors.LinkAssignmentError),
                 (ForeignKeyViolationError, "fk_survey_links_assigned_subject_same_project", survey_errors.SubjectNotFoundError),
-                (UniqueViolationError, "survey_links_token_key", survey_errors.LinkTokenConflictError),
             ],
         )
         for write in [
-            lambda s: links.insert_link(s, PROJECT, SURVEY, CreateLinkRequest(name="Wave"), "token"),
+            lambda s: links.insert_link(s, PROJECT, SURVEY, CreateLinkRequest(name="Wave")),
             lambda s: links.update_link(s, PROJECT, SURVEY, SurveyLinkId(UUID(int=1)), {"name": "Renamed"}),
         ]
     ],

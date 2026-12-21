@@ -210,6 +210,7 @@ group on POSIX. Ordinary CLI commands continue to exit after one report.
 | `FF-M-104` | — | A loop over `range(0, len(items), size)` slicing `items[start:start + size]` | all of `app/` | Suggestion |
 | `FF-M-105` | — | A method (not a staticmethod) annotated as returning its own class by name | all of `app/` | Suggestion |
 | `FF-N-001` | — | A service or repository function whose parameters are not in the order session, acting user, resource ids, data (classified by annotation and the identities in system.toml) | all of `app/` | Warning |
+| `FF-N-002` | — | A repository function that runs per call (a coroutine, or a helper one reaches) builds a SQLAlchemy statement or extends a module-level one, directly or through a helper in another module | `app/features/*/repository.py`, `app/features/*/repositories/**`, `app/repositories/**`, `app/api/**/repository.py` | Warning |
 | `FF-R1-001` | R1 | Three or more unchanged forwarding functions in a resolved call chain; decorated functions and route entry points are excluded | all of `app/` | Warning |
 | `FF-R1-002` | R1 | A small one-off value wrapper, or a same-module work helper whose reading cost remains at least 0.75 after accounting for executable syntax tokens, meaningful steps and reuse; framework callbacks and forwarding layers are excluded | `app/**`, not `app/core/**` | Warning |
 | `FF-R2-001` | R2 | Known HTTP/database infrastructure constructors, or application services constructed by core, created inside feature business operations, capabilities, or workers. Models, errors and enums are values and never count | all of `app/` | Error |
@@ -715,6 +716,16 @@ FF-N-001 holds service and repository signatures to one order: the session,
 the acting user (an identity whose entity is `user`), resource ids (the other
 declared identities), then data. Parameters are classified by annotation and
 `system.toml`, so the rule follows the identities as they grow.
+
+FF-N-002 holds repositories to explicit statement preconstruction: the code
+that runs per call (each coroutine, and the module functions it reaches) only
+executes statements built at import, passing values as execution parameters. It
+reports a SQLAlchemy constructor (`select`, `insert`, `bindparam`, `func.*`, a
+loader option, ...) called there, a generative method (`.where`, `.values`,
+`.options`, `.params`, ...) applied to a module-level statement, and a call to
+a statement-building function in another app module. A function only
+module-level code calls is a builder and runs once. A genuinely dynamic
+statement, such as a partial update's SET clause, is suppressed with its reason.
 
 ### The system model: endpoints, data, stores and contracts
 

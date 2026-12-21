@@ -126,6 +126,8 @@ Feature-specific queries remain within their feature. Genuinely reusable queries
 Repositories return predictable, typed data structures and avoid implicit database operations such as lazy loading.
 
 Repositories receive database sessions rather than constructing database infrastructure.
+
+Repositories build each statement once, at import: the complete statement sits directly above the function that runs it (`get_entry` runs `_GET_ENTRY`), takes its values as named `bindparam()` placeholders, and runs with a new dict of values per call. A statement with a few shapes has one statement per shape, chosen with plain control flow. In an `UPDATE`, name a `WHERE` parameter so it is not a column of the updated table (`where_project_id`). ORM `UPDATE` and `DELETE` statements set `synchronize_session=False`, and entity `INSERT`s set `dml_strategy="orm"`. Only partial updates and the subject listing build per call, each with a FlowCheck FF-N-002 suppression. See [repository statements](docs/architecture/repository-statements.md).
 app/database/ manages database engines, session factories, transaction utilities, ORM mappings, and migrations.
 
 - Engines and session factories are initialized at application startup.

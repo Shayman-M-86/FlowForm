@@ -280,15 +280,10 @@ PROFILES = [
             "project_id": 1,
             "survey_id": 2,
             "version_id": 3,
-            "identity": {
-                "subject_id": str(ACTOR),
-                "subject_code": "subject",
-                "operation": {"action": "reuse", "user_id": None, "expected_owner": None},
-            },
+            "user_id": None,
             "response_store_id": 4,
             "assigned_subject_id": None,
             "link_id": None,
-            "single_use": False,
             "key_version": 1,
             "public_keys_digest": "digest",
             "answer_definitions": "compiled",
@@ -296,7 +291,7 @@ PROFILES = [
     ),
     (
         SurveyInvitations,
-        {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "link_type": "general", "subject_id": None, "welcome": "digest"},
+        {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "require_authentication": False, "subject_id": None, "welcome": "digest"},
     ),
 ]
 
@@ -363,7 +358,7 @@ def test_provider_outage_does_not_execute_handlers(configured_client, key, monke
     client, lookup, calls = configured_client
     reached = []
 
-    async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
+    async def resolve_link(self, session, user_id, cache, invitation):
         reached.append(user_id)
         raise LinkNotFoundError
 
@@ -499,7 +494,7 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
     client, _, _ = configured_client
     reached = []
 
-    async def resolve_link(self, session, user_id, cache, invitation, recognition_token):
+    async def resolve_link(self, session, user_id, cache, invitation):
         reached.append(user_id)
         raise LinkNotFoundError
 
