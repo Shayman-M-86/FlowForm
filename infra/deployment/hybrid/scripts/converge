@@ -4,6 +4,10 @@ set -Eeuo pipefail
 runtime=/opt/flowform/hybrid
 db_dir=/etc/flowform/db
 role="${1:?specify proxy, db, or app}"
+case "$role" in
+  proxy|app|db) ;;
+  *) printf 'Unknown hybrid role: %s\n' "$role" >&2; exit 2 ;;
+esac
 
 require_files() {
   local file
@@ -91,6 +95,17 @@ case "${role}" in
   app) configure_time "server ${PROXY_PRIVATE_IP:?set PROXY_PRIVATE_IP} iburst" ;;
 esac
 
+# The observer has no network and allows only Docker discovery and log reads.
+# Create its directory before Alloy, whose raw socket mount is removed by the
+# overlay. Its image is available after the normal authenticated bootstrap.
+if [[ "$role" == app || "$role" == proxy ]]; then
+  install -d -m 0700 /run/flowform/docker-observer
+fi
+# Retain the distribution's other audit settings while enabling task auditing.
+sed -i '/^[[:space:]]*-a[[:space:]]\+\(never,task\|task,never\)[[:space:]]*$/d' /etc/audit/rules.d/*.rules
+install -m 0600 "$runtime/90-flowform-audit.rules" /etc/audit/rules.d/90-flowform.rules
+augenrules --load
+
 case "${role}" in
   db)
     install -d -m 0700 "${db_dir}"
@@ -129,4 +144,7 @@ export COMPOSE_FILE="${runtime}/${role}.yml" COMPOSE_OVERRIDE_FILE="${runtime}/$
 # shellcheck source=/dev/null
 source "${runtime}/load-release-manifest.sh"
 flowform_load_release_manifest "${role}"
-exec "${runtime}/bootstrap-${role}.sh"
+if [[ "$role" == proxy ]]; then DOCKER_OBSERVER_IMAGE=$CADDY_IMAGE; fi
+export DOCKER_OBSERVER_IMAGE
+"${runtime}/bootstrap-${role}.sh"
+docker compose -f "$runtime/docker-observer.yml" up -d --force-recreate --wait --wait-timeout 60

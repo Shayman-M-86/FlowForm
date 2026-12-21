@@ -132,8 +132,8 @@ services:
     secrets:
       - GRAFANA_CLOUD_TOKEN
     volumes:
-      # Docker log discovery + reads. Read-only socket: Alloy only lists
-      # containers and streams their logs.
+      # Docker control socket: :ro does not restrict Docker API operations.
+      # The hybrid overlay replaces this with a filtered observer socket.
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Host systemd journal (persistent + runtime) and the machine-id the
       # journal reader needs to resolve the boot.

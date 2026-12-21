@@ -24,6 +24,7 @@ host_policy() {
   cat <<POLICY
 [OPTIONS]
 enable: 1
+log_level_in: info
 
 [RULES]
 IN ACCEPT -i vmbr0 -source $admin_ip/32 -p tcp -dport 22,8006 # Trusted SSH and web/API administration

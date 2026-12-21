@@ -1,4 +1,15 @@
 services:
+  alloy:
+    mem_limit: 384m
+    pids_limit: 256
+    volumes: !override
+      - /run/flowform/docker-observer:/run/docker-observer:ro
+      - /opt/flowform/hybrid/alloy.alloy:/etc/flowform/alloy/app.alloy:ro
+      - /var/log/audit:/var/log/audit:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - alloy_data:/var/lib/alloy/data
   backend:
     ports: !override
       - "${APP_PRIVATE_IP:?set the application VM IPv4 address}:5000:5000/tcp"

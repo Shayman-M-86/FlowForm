@@ -112,6 +112,8 @@ resource "proxmox_virtual_environment_firewall_options" "guest" {
   enabled       = true
   input_policy  = "DROP"
   output_policy = each.key == "db" ? "DROP" : "ACCEPT"
+  log_level_in  = "info"
+  log_level_out = each.key == "db" ? "info" : "nolog"
   ipfilter      = true
   macfilter     = true
   dhcp          = false

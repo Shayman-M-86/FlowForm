@@ -1,0 +1,11 @@
+# Remove the distribution's '-a never,task' rule before loading these rules.
+# Record administrative configuration changes, without auditing file contents.
+-w /etc/ssh -p wa -k ssh_configuration
+-w /home/ec2-user/.ssh -p wa -k ssh_authorized_keys
+-w /etc/passwd -p wa -k account_changes
+-w /etc/group -p wa -k account_changes
+-w /etc/shadow -p wa -k account_changes
+-w /etc/sudoers -p wa -k privilege_configuration
+-w /etc/sudoers.d -p wa -k privilege_configuration
+-w /usr/bin/sudo -p x -k privilege_use
+-w /etc/flowform -p wa -k flowform_configuration

@@ -116,6 +116,7 @@ stage_role() (
   payload="$(mktemp -d)"
   trap 'rm -rf -- "${payload}"' EXIT
   cp "${scripts}/converge" "${here}/flowform-hybrid@.service" "${payload}/"
+  cp "${here}/host-config/90-flowform-audit.rules" "${payload}/"
   case "${role}" in
     db)
       mkdir "${payload}/database-init"
@@ -128,6 +129,34 @@ stage_role() (
         "${runtime}/services/postgres/db-entrypoint.sh" "${payload}/"
       ;;
     app|proxy)
+      # The app cannot read the proxy's AWS release parameter. Deliver the
+      # proxy's already-running, digest-pinned image over verified SSH instead.
+      observer_image=
+      if [[ "$role" == app ]]; then
+        read -r observer_ref observer_image <<< "$(ssh_role proxy "sudo docker inspect flowform-proxy-caddy-1 --format '{{.Config.Image}} {{.Image}}'" < /dev/null)"
+        [[ "$observer_ref" =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ && "$observer_image" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+          fail 'the running proxy Caddy image is not digest-pinned'
+        if ! ssh_role app "sudo docker image inspect '$observer_image' >/dev/null 2>&1" < /dev/null; then
+          ssh_role proxy "sudo docker save '$observer_image'" < /dev/null | ssh_role app 'sudo docker load'
+        fi
+      fi
+      cp "${runtime}/compose/docker-observer.yml" "${payload}/"
+      cp "${runtime}/services/docker-observer/Caddyfile" "${payload}/docker-observer.Caddyfile"
+      sed 's|unix:///var/run/docker.sock|unix:///run/docker-observer/docker.sock|g' \
+        "${root}/infra/containers/images/alloy/config/${role}.alloy" > "${payload}/alloy.alloy"
+      audit_sink=gateway
+      [[ "$role" != proxy ]] || audit_sink=grafana_cloud
+      cat >> "${payload}/alloy.alloy" <<AUDIT
+
+// Administrative Linux audit events; file contents are never collected.
+local.file_match "host_audit" {
+  path_targets = [{__path__ = "/var/log/audit/audit.log", job = "linux-audit", host_role = "${role}", environment = sys.env("FLOWFORM_ENV"), platform = sys.env("FLOWFORM_PLATFORM")}]
+}
+loki.source.file "host_audit" {
+  targets = local.file_match.host_audit.targets
+  forward_to = [loki.write.${audit_sink}.receiver]
+}
+AUDIT
       cp "${images}/shared/host-assets/bin/bootstrap-common.sh" \
         "${root}/infra/containers/runtime/common/scripts/load-release-manifest.sh" \
         "${images}/definitions/${role}/host-assets/bin/bootstrap-${role}.sh" \
@@ -159,6 +188,7 @@ HYBRID_DB_HOST=${db_ip}
 HYBRID_DB_IP=${db_ip}
 HYBRID_APP_DB_IP=${app_db_ip}
 HYBRID_POSTGRES_IMAGE=${postgres_image:-}
+DOCKER_OBSERVER_IMAGE=${observer_image:-}
 ENV
 
   tar -C "${payload}" -cf - . | ssh_role "${role}" "sudo bash -c '

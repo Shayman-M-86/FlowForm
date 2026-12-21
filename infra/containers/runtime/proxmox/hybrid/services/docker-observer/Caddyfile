@@ -1,0 +1,29 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Only Alloy shares this Unix socket. No TCP listener or container network.
+:80 {
+	bind unix//run/docker-observer/docker.sock|0600
+
+	@ping {
+		method HEAD GET
+		path_regexp ping ^(/v[0-9]+\.[0-9]+)?/_ping$
+	}
+	@read {
+		method GET
+		path_regexp read ^(/v[0-9]+\.[0-9]+)?/(version|containers/json|containers/[a-f0-9]{12,64}/(json|logs)|networks|networks/[a-f0-9]{12,64})$
+	}
+	@upgrade header Upgrade *
+
+	route {
+		respond @upgrade "Docker protocol upgrades are disabled" 403
+		reverse_proxy @ping unix//var/run/docker.sock
+		reverse_proxy @read unix//var/run/docker.sock {
+			flush_interval -1
+		}
+		respond "Docker operation is not allowed" 403
+	}
+}
