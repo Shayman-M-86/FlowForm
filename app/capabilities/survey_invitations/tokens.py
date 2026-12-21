@@ -4,7 +4,6 @@ from pydantic import BaseModel, ConfigDict
 
 from app.capabilities.jwt import JWTProfile
 from app.capabilities.survey_invitations.errors import InvalidInvitationError
-from app.models.schema.enums import SurveyLinkType
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId
 
 
@@ -14,7 +13,7 @@ class InvitationClaims(BaseModel):
     link_id: SurveyLinkId
     project_id: ProjectId
     survey_id: SurveyId
-    link_type: SurveyLinkType
+    require_authentication: bool
     subject_id: SubjectId | None
     welcome: str
 

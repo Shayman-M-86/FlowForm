@@ -1,21 +1,5 @@
-"""Survey link workflows. A general link is open to anyone holding it; private
-and authenticated links are assigned to one subject of the project, who need
-not be a participant but must be reachable: it has an email address or an
-account. A private survey is reached only through assigned links.
+"""Signed survey invitations travel in the respondent URL fragment with the welcome page."""
 
-The link's signed invitation is its credential: clients see it only inside the
-link's respondent ``url``, with the survey's welcome page (see
-app/capabilities/survey_invitations). The link's stored random token is no
-longer part of the url; it is still generated because the column requires it. The url is given only by
-``get_url``, and inside the email ``send_email`` sends. The url is
-
-    {site}/respond#invitation={jwt}&welcome={welcome}
-
-Everything is in the fragment, which browsers do not send to the server; its
-parts are described in app/capabilities/survey_invitations. Respondent
-resolution reads the link by the id the invitation names."""
-
-from secrets import token_urlsafe
 from time import time
 
 from sqlalchemy import Row
@@ -29,7 +13,6 @@ from app.features.surveys.errors import (
     LinkNoRecipientError,
     LinkNotFoundError,
     LinkSubjectUnreachableError,
-    PrivateSurveyGeneralLinkError,
     SurveyNotFoundError,
 )
 from app.features.surveys.repositories import links as repository
@@ -46,7 +29,7 @@ def link_url(link: SurveyLink, respond_url: str, intro: SurveyIntro, invitations
             "link_id": str(link.id),
             "project_id": link.project_id,
             "survey_id": link.survey_id,
-            "link_type": link.link_type,
+            "require_authentication": link.require_authentication,
             "subject_id": str(link.assigned_subject_id) if link.assigned_subject_id is not None else None,
             "welcome": welcome.digest,
         },
@@ -60,25 +43,29 @@ def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkRespo
         id=link.id,
         name=link.name,
         is_active=link.is_active,
-        link_type=link.link_type,
+        link_type="assigned" if link.assigned_subject_id else "general",
+        require_authentication=link.require_authentication,
         assignment_source=link.assignment_source,
         assigned_subject_id=link.assigned_subject_id,
         assigned_subject_email=assigned_subject_email,
         expires_at=link.expires_at,
-        used_at=link.used_at,
+        completion_count=link.completion_count,
         emailed_at=link.emailed_at,
         created_at=link.created_at,
     )
 
 
-def check_link(row: Row, assigning: bool) -> None:
+def check_link(row: Row) -> None:
     """The link as written keeps the link rules. Each workflow writes first and
     checks what the write returned, so a refused change rolls back with its
-    transaction. Reachability is checked only when the subject is being assigned."""
+    transaction. Authenticated assignments need a verifiable recipient."""
     link = row.SurveyLink
-    if row.survey_visibility == "private" and link.link_type == "general":
-        raise PrivateSurveyGeneralLinkError
-    if assigning and link.assigned_subject_id is not None and row.assigned_subject_email is None and row.assigned_subject_user_id is None:
+    if (
+        link.require_authentication
+        and link.assigned_subject_id is not None
+        and row.assigned_subject_email is None
+        and row.assigned_subject_user_id is None
+    ):
         raise LinkSubjectUnreachableError
 
 
@@ -90,9 +77,6 @@ class SurveyLinkService(FeatureService):
         self.invitations = invitations
         self.respond_url = f"{site_url.rstrip('/')}/respond"
 
-    def url(self, link: SurveyLink, intro: SurveyIntro) -> str:
-        return link_url(link, self.respond_url, intro, self.invitations)
-
     async def intro(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
         row = require(await repository.get_intro(session, project_id, survey_id), SurveyNotFoundError)
         return SurveyIntro(title=row.title, description=row.description)
@@ -102,12 +86,12 @@ class SurveyLinkService(FeatureService):
 
     async def get_url(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
         link = require(await repository.get_link(session, project_id, survey_id, link_id), LinkNotFoundError)
-        return LinkUrlResponse(url=self.url(link, await self.intro(session, project_id, survey_id)))
+        return LinkUrlResponse(url=link_url(link, self.respond_url, await self.intro(session, project_id, survey_id), self.invitations))
 
     async def create_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
         async with session.begin():
-            row = await repository.insert_link(session, project_id, survey_id, data, token_urlsafe(32))
-            check_link(row, assigning=True)
+            row = await repository.insert_link(session, project_id, survey_id, data)
+            check_link(row)
         return read_link(row.SurveyLink, row.assigned_subject_email)
 
     async def update_link(
@@ -117,8 +101,8 @@ class SurveyLinkService(FeatureService):
             row = require(
                 await repository.update_link(session, project_id, survey_id, link_id, data.model_dump(exclude_unset=True)), LinkNotFoundError
             )
-
-            check_link(row, assigning="assigned_subject_id" in data.model_fields_set)
+            if data.model_fields_set & {"assigned_subject_id", "require_authentication"}:
+                check_link(row)
         return read_link(row.SurveyLink, row.assigned_subject_email)
 
     async def delete_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> None:
@@ -141,7 +125,7 @@ class SurveyLinkService(FeatureService):
                 template="survey_invite",
                 recipient_name=None,
                 survey_name=intro.title,
-                survey_url=self.url(link, intro),
+                survey_url=link_url(link, self.respond_url, intro, self.invitations),
                 expires_at=link.expires_at,
             )
         return read_link(link, recipient)

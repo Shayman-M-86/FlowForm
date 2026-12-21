@@ -1,5 +1,5 @@
 """Subject workflows: subjects are read and changed here. They are created by
-enrolment and recognition. A participant is a subject enrolled in the project:
+enrolment and submission start. A participant is a subject enrolled in the project:
 creating one makes an enrolled subject, and removing one unenrols it, keeping
 the subject and its history."""
 

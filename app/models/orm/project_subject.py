@@ -23,7 +23,6 @@ from app.models.schema.types import (
     SubjectCode,
     SubjectId,
     SubjectName,
-    SubjectTokenId,
     Timestamp,
     UserId,
 )
@@ -38,7 +37,7 @@ class ProjectSubject(CoreBase, kw_only=True):
     enrolled participant are states of the same row. It is a participant while
     ``enrolled_at`` is set.
 
-    Recognition tokens, links, sessions and IP observations attach around it.
+    Links, sessions and IP observations attach around it.
     """
 
     __tablename__ = "project_subjects"
@@ -65,11 +64,9 @@ class ProjectSubject(CoreBase, kw_only=True):
         UniqueConstraint("project_id", "id", name="uq_project_subjects_project_id_id"),
         UniqueConstraint("project_id", "subject_code", name="uq_project_subjects_project_subject_code"),
         # One subject per account in a project (several NULLs are distinct).
-        # A single start statement can move an account between two subjects.
-        # Check uniqueness at statement end, regardless of UPDATE row order.
-        UniqueConstraint("project_id", "user_id", name="uq_project_subjects_project_user", deferrable=True),
+        UniqueConstraint("project_id", "user_id", name="uq_project_subjects_project_user"),
         # Aliases are one hop deep, so no chain or cycle can form. The database
-        # refuses inconsistent merges; start also locks their roots in UUID order.
+        # refuses inconsistent merges.
         # Re-pointing a subject and its aliases in one statement passes,
         # because the key is checked when the statement ends.
         UniqueConstraint("project_id", "id", "is_canonical", name="uq_project_subjects_project_id_id_canonical"),
@@ -98,39 +95,5 @@ class ProjectSubject(CoreBase, kw_only=True):
         "ProjectSubject",
         foreign_keys=[project_id, canonical_subject_id],
         viewonly=True,
-        init=False,
-    )
-
-    tokens: Mapped[list[ProjectSubjectToken]] = relationship(
-        "ProjectSubjectToken",
-        foreign_keys="[ProjectSubjectToken.project_subject_id]",
-        back_populates="subject",
-        viewonly=True,
-        init=False,
-    )
-
-
-class ProjectSubjectToken(CoreBase, kw_only=True):
-    """Reusable recognition-token hash reconnecting a browser to a stable subject.
-
-    Spans surveys in one project. token_hash is a lowercase hex SHA-256 digest;
-    the raw token is never stored.
-    """
-
-    __tablename__ = "project_subject_tokens"
-
-    id: Mapped[SubjectTokenId] = mapped_column(Uuid, primary_key=True, server_default=text("gen_random_uuid()"), init=False)
-    # The project comes through the subject; tokens have no project rule of their own.
-    project_subject_id: Mapped[SubjectId] = mapped_column(Uuid, ForeignKey("project_subjects.id", ondelete="CASCADE"), nullable=False)
-    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    expires_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), nullable=False)
-    last_used_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    revoked_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
-
-    subject: Mapped[ProjectSubject] = relationship(
-        "ProjectSubject",
-        foreign_keys=[project_subject_id],
-        back_populates="tokens",
         init=False,
     )

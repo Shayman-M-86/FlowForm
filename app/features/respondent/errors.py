@@ -23,24 +23,20 @@ class LinkAuthRequiredError(AuthenticationRequiredError):
     detail = "This link requires authentication."
 
 
-class LinkAssignmentRequiredError(RejectedError):
-    detail = "This link needs an assigned subject."
-
-
 class LinkAccountMismatchError(ForbiddenError):
     detail = "This link is assigned to a different account."
 
 
 class LinkEmailMismatchError(ForbiddenError):
-    detail = "The account email does not match the assigned subject's email."
+    detail = "A verified account email matching the invitation is required."
 
 
 class LinkEmailRequiredError(ConflictError):
     detail = "The assigned subject has no email to verify."
 
 
-class PrivateSurveyGeneralLinkError(ForbiddenError):
-    detail = "A private survey requires an assigned link."
+class AccountAssociationRequiredError(ConflictError):
+    detail = "Associate your account with the assigned subject before continuing."
 
 
 class SurveyNotPublishedError(NotFoundError):
@@ -49,10 +45,6 @@ class SurveyNotPublishedError(NotFoundError):
 
 class SurveyNoResponseStoreError(RejectedError):
     detail = "The survey has no response store."
-
-
-class SubjectResolutionError(ConflictError):
-    detail = "The assigned subject cannot be resolved."
 
 
 class SubjectChangedError(ConflictError):

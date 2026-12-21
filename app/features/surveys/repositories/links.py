@@ -1,7 +1,5 @@
-"""Survey link queries, each scoped to the link's survey and project. Every
-query is one statement. Link queries return the link with its assigned
-subject's reachability; writes also return the survey's visibility, which the
-link rules read. A link's url is built from ``get_link`` and ``get_intro``."""
+"""Survey link queries, each scoped to the link's survey and project. Link queries return the link with its assigned
+subject's reachability. A link's url is built from ``get_link`` and ``get_intro``."""
 
 from typing import Any
 
@@ -10,15 +8,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.integrity import constraint_errors
-from app.features.surveys.errors import LinkAssignmentError, LinkTokenConflictError, SubjectNotFoundError
+from app.features.surveys.errors import LinkInUseError, SubjectNotFoundError
 from app.features.surveys.schemas import CreateLinkRequest
-from app.models.orm import ProjectSubject, Survey, SurveyLink, SurveyVersion
+from app.models.orm import ProjectSubject, SubmissionSession, Survey, SurveyLink, SurveyVersion
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
 CONSTRAINT_ERRORS: dict[str, type[Exception]] = {
-    "ck_survey_links_assignment": LinkAssignmentError,
     "fk_survey_links_assigned_subject_same_project": SubjectNotFoundError,
-    "survey_links_token_key": LinkTokenConflictError,
 }
 
 
@@ -32,12 +28,6 @@ def listed(project_id: Any = SurveyLink.project_id, subject_id: Any = SurveyLink
         select(ProjectSubject.contact_email).where(*subject).scalar_subquery().label("assigned_subject_email"),
         select(ProjectSubject.user_id).where(*subject).scalar_subquery().label("assigned_subject_user_id"),
     )
-
-
-def returned(project_id: Any = SurveyLink.project_id, survey_id: Any = SurveyLink.survey_id, subject_id: Any = SurveyLink.assigned_subject_id):
-    """What ``listed`` gives, and the survey's visibility, for a written link."""
-    survey = (Survey.project_id == project_id, Survey.id == survey_id)
-    return (*listed(project_id, subject_id), select(Survey.visibility).where(*survey).scalar_subquery().label("survey_visibility"))
 
 
 async def get_intro(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Row | None:
@@ -71,11 +61,11 @@ async def get_link(session: AsyncSession, project_id: ProjectId, survey_id: Surv
     return await session.scalar(select(SurveyLink).where(*scoped(project_id, survey_id, link_id)))
 
 
-async def insert_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest, token: str) -> Row:
+async def insert_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> Row:
     statement = (
         insert(SurveyLink)
-        .values(project_id=project_id, survey_id=survey_id, token=token, **data.model_dump())
-        .returning(*returned(project_id, survey_id, data.assigned_subject_id))
+        .values(project_id=project_id, survey_id=survey_id, **data.model_dump())
+        .returning(*listed(project_id, data.assigned_subject_id))
     )
     with constraint_errors(CONSTRAINT_ERRORS):
         return (await session.execute(statement)).one()
@@ -85,15 +75,18 @@ async def update_link(
     session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, columns: dict[str, Any]
 ) -> Row | None:
     """The link as changed; None when the survey has no such link."""
+    scope = scoped(project_id, survey_id, link_id)
+    if "assigned_subject_id" in columns:
+        link = await session.scalar(select(SurveyLink).where(*scope).with_for_update())
+        if link is None:
+            return None
+        if link.assigned_subject_id != columns["assigned_subject_id"] and (
+            link.completion_count or await session.scalar(select(SubmissionSession.id).where(SubmissionSession.link_id == link_id).limit(1))
+        ):
+            raise LinkInUseError
     with constraint_errors(CONSTRAINT_ERRORS):
         return (
-            await session.execute(
-                update(SurveyLink)
-                .where(*scoped(project_id, survey_id, link_id))
-                .values(columns)
-                .returning(*returned())
-                .execution_options(populate_existing=True)
-            )
+            await session.execute(update(SurveyLink).where(*scope).values(columns).returning(*listed()).execution_options(populate_existing=True))
         ).one_or_none()
 
 
@@ -104,7 +97,7 @@ async def mark_emailed(session: AsyncSession, project_id: ProjectId, survey_id: 
             update(SurveyLink)
             .where(*scoped(project_id, survey_id, link_id))
             .values(emailed_at=func.now())
-            .returning(*returned())
+            .returning(*listed())
             .execution_options(populate_existing=True)
         )
     ).one_or_none()
@@ -112,4 +105,5 @@ async def mark_emailed(session: AsyncSession, project_id: ProjectId, survey_id: 
 
 async def delete_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> bool:
     """Whether the survey had the link."""
-    return await session.scalar(delete(SurveyLink).where(*scoped(project_id, survey_id, link_id)).returning(SurveyLink.id)) is not None
+    with constraint_errors({"fk_submission_sessions_link_same_survey": LinkInUseError}):
+        return await session.scalar(delete(SurveyLink).where(*scoped(project_id, survey_id, link_id)).returning(SurveyLink.id)) is not None

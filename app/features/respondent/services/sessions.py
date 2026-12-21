@@ -63,10 +63,10 @@ class SessionService(FeatureService):
         self.namespace = recovery.namespace
         self.environment = recovery.keys.environment
 
-    # flowcheck: ignore[FF-C-004] protected material, issued credentials, session insertion and single-use consumption share one transaction
+    # flowcheck: ignore[FF-C-004] protected material, issued credentials, subject and session insertion share one transaction
     async def start(
         self, session: AsyncSession, user_id: UserId | None, cache: SurveyPublicKeyCache, data: StartSessionRequest
-    ) -> tuple[StartSessionResponse, str | None]:
+    ) -> StartSessionResponse:
         access = self.access.verify(data.access_token)
         if access.user_id is not None and access.user_id != user_id:
             raise SurveyAccessAccountError
@@ -91,7 +91,6 @@ class SessionService(FeatureService):
             token = self.issuer.issue(material.public_key, material.locator, self.namespace, protocol, access.answer_definitions, issued_at)
 
             completion_token = token_urlsafe(32)
-            recognition = token_urlsafe(32) if access.identity.recognition is not None else None
             record = SubmissionSession(
                 project_id=access.project_id,
                 survey_id=access.survey_id,
@@ -102,22 +101,21 @@ class SessionService(FeatureService):
                 session_public_key=material.public_key,
                 protected_private_key=material.protected_private_key,
                 protected_response_locator=material.protected_locator,
-                project_subject_id=access.subject_id,
                 link_id=access.link_id,
                 store_namespace=self.namespace,
                 completion_token_hash=token_hash(completion_token),
                 expires_at=expires_at,
             )
             record.id, record.started_at = session_id, started_at
-            await repository.create_session(session, access, record, token_hash(recognition) if recognition is not None else None)
+            subject_code = await repository.create_session(session, access, record)
 
         return StartSessionResponse(
             started_at=started_at,
             expires_at=expires_at,
-            subject_code=access.identity.subject_code,
+            subject_code=subject_code,
             submission_token=token,
             completion_token=completion_token,
-        ), recognition
+        )
 
     async def complete(
         self,
@@ -146,12 +144,7 @@ class SessionService(FeatureService):
 
             completed_at = max(datetime.now(UTC), record.started_at)
 
-            await repository.mark_completed(
-                session,
-                record.id,
-                revision,
-                completed_at,
-            )
+            await repository.mark_completed(session, record, revision, completed_at)
 
             return CompleteSessionResponse(
                 completed_at=completed_at,

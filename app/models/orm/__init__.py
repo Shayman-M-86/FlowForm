@@ -13,7 +13,6 @@ from app.models.orm.project import (
 )
 from app.models.orm.project_subject import (
     ProjectSubject,
-    ProjectSubjectToken,
 )
 from app.models.orm.response_store import ResponseStore
 from app.models.orm.subject_ip_observation import SubjectIpObservation
@@ -38,7 +37,6 @@ __all__ = (
     "ProjectMembership",
     "ProjectRole",
     "ProjectSubject",
-    "ProjectSubjectToken",
     "ResponseBase",
     "ResponseStore",
     "SubjectIpObservation",

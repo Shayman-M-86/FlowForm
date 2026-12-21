@@ -42,13 +42,11 @@ ResponseLocator = { entity = "encrypted response" }
 # Subjects and sessions identify respondents: the response
 # database reaches them only through pseudonymous locators.
 SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }
-SubjectTokenId = { entity = "project subject token", stores = ["core"] }
 SubjectCode = { entity = "project subject", stores = ["core"], classification = "personal" }
 SubjectName = { entity = "project subject", stores = ["core"], classification = "personal" }
 SubmissionSessionId = { entity = "submission session", stores = ["core"] }
 IpObservationId = { entity = "subject IP observation", stores = ["core"] }
 IpAddress = { entity = "subject IP observation", stores = ["core"], classification = "personal" }
-SurveyLinkToken = { entity = "survey link", stores = ["core"], classification = "secret" }
 
 # Field names that must never reach a client, whatever their type.
 [sensitive]
@@ -95,23 +93,27 @@ effects = []
 requires = []
 effects = ["read:database"]  # a ping of each database
 
+[operations."POST /respondent/links/associate"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:survey_links", "read:project_subjects", "read:users", "write:project_subjects"]
+
 [operations."POST /respondent/links/resolve"]
 # One read authorises the entry and signs an identity plan; no mutations.
 requires = []
-effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:survey_key_versions", "read:users", "read:project_subjects", "read:project_subject_tokens"]
+effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:survey_key_versions", "read:project_subjects"]
 produces = ["SurveyId", "SurveyVersionId"]
 
 [operations."POST /respondent/public-surveys/resolve"]
 # The same read-only planning for a public survey.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "read:survey_key_versions", "read:project_subjects", "read:project_subject_tokens"]
+effects = ["read:surveys", "read:survey_versions", "read:survey_key_versions"]
 produces = ["SurveyId", "SurveyVersionId"]
 
 [operations."POST /respondent/submission-sessions"]
 # One atomic SQL statement applies the signed plan and current-state checks.
 # Only a public-key cache miss adds a standalone read.
 requires = []
-effects = ["read:surveys", "read:survey_versions", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:project_subjects", "write:project_subject_tokens", "write:survey_links", "write:submission_sessions"]
+effects = ["read:surveys", "read:survey_versions", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:project_subjects", "read:survey_links", "write:submission_sessions"]
 produces = ["SubjectCode"]
 
 [operations."PUT /respondent/submission-sessions/current/snapshot"]
@@ -123,7 +125,7 @@ effects = ["write:encrypted_responses"]
 [operations."POST /respondent/submission-sessions/current/complete"]
 # A hashed, session-bound opaque credential authorizes this lifecycle marker only.
 requires = []
-effects = ["read:submission_sessions", "write:submission_sessions", "read:survey_key_versions", "read:encrypted_responses"]
+effects = ["read:submission_sessions", "write:submission_sessions", "write:survey_links", "read:survey_key_versions", "read:encrypted_responses"]
 
 [operations."GET /projects/{project_id}/surveys/{survey_id}/submissions"]
 requires = ["authenticated", "user_authenticated", "authorized"]
@@ -258,13 +260,13 @@ produces = ["InvitationId", "ProjectId", "ProjectRoleId", "UserId"]
 [operations."POST /account/invitations/{invitation_id}/accept"]
 # Only for a verified email and a pending invitation addressed to it; the invitee joins with its role.
 requires = ["authenticated", "user_authenticated"]
-effects = ["read:users", "write:users", "write:project_invitations", "read:project_invitations", "write:project_memberships"]
+effects = ["read:users", "write:users", "write:project_invitations", "write:project_memberships"]
 produces = ["MembershipId", "ProjectId", "ProjectRoleId"]
 
 [operations."POST /account/invitations/{invitation_id}/decline"]
 # Only for a verified email and a pending invitation addressed to it.
 requires = ["authenticated", "user_authenticated"]
-effects = ["read:users", "write:users", "write:project_invitations", "read:project_invitations"]
+effects = ["read:users", "write:users", "write:project_invitations"]
 
 [operations."POST /account/invitations/resolve/{token}/accept"]
 # Holding the emailed token proves the mailbox, so the user's email is marked verified.
@@ -418,15 +420,14 @@ requires = ["authenticated", "authorized"]
 effects = ["read:survey_links", "read:surveys", "read:survey_versions"]
 
 [operations."POST /projects/{project_id}/surveys/{survey_id}/links"]
-# General links have no subject, private and authenticated links one, with an
-# email or an account; a private survey has no general link.
+# Authenticated assignments require an account or a contact email.
 requires = ["authenticated", "authorized"]
-effects = ["read:surveys", "write:survey_links", "read:project_subjects"]
+effects = ["write:survey_links", "read:project_subjects"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
 
 [operations."PATCH /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]
 requires = ["authenticated", "authorized"]
-effects = ["read:surveys", "write:survey_links", "read:project_subjects"]
+effects = ["read:survey_links", "read:submission_sessions", "write:survey_links", "read:project_subjects"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
 
 [operations."DELETE /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]

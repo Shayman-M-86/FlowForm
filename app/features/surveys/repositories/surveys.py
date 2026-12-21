@@ -6,7 +6,7 @@ from sqlalchemy import ColumnElement, Row, delete, insert, literal, or_, select,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.integrity import constraint_errors
-from app.features.surveys.errors import SurveyHasSubmissionsError, SurveySlugConflictError
+from app.features.surveys.errors import SurveyHasSubmissionsError, SurveySlugConflictError, SurveyVisibilitySlugError
 from app.features.surveys.schemas import CreateSurveyRequest
 from app.models.orm import (
     Permission,
@@ -22,6 +22,7 @@ from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, SurveyId, UserId
 
 SURVEY_CONSTRAINTS = {
+    "ck_surveys_visibility": SurveyVisibilitySlugError,
     "uq_surveys_public_slug": SurveySlugConflictError,
     "fk_submission_sessions_survey_same_project": SurveyHasSubmissionsError,
     "fk_submission_sessions_version_same_survey": SurveyHasSubmissionsError,

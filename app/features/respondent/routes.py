@@ -3,11 +3,11 @@ token, the submission token or the completion token is the authority, not a
 project permission. Resolution of a survey link or public survey returns the
 published document and a survey access token for submission start."""
 
-from litestar import Request, Response, Router, get, post, put
+from litestar import Request, Router, get, post, put
 from litestar.datastructures import CacheControlHeader, State
 from litestar.params import JSONBody
 
-from app.api.guards import require_optional_user
+from app.api.guards import require_optional_user, require_user
 from app.api.pagination import DEFAULT_PAGE_SIZE, PageNumber, PageSize
 from app.api.services import Service
 from app.database.sessions import DbSession
@@ -24,7 +24,6 @@ from app.features.respondent.schemas import (
     StartSessionResponse,
 )
 from app.features.respondent.services import resolution
-from app.features.respondent.services.identity import COOKIE_MAX_AGE, COOKIE_NAME
 from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
 from app.features.respondent.services.snapshots import SnapshotService
@@ -32,47 +31,50 @@ from app.integrations.key_cache import KeyCacheHandle
 from app.models.schema.limits import MAX_REQUEST_BYTES
 from app.models.schema.types import UserId
 
-RESOLUTION = {
-    "status_code": 200,
-    "opt": {"optional_auth": True},
-    "guards": [require_optional_user],
-    "cache_control": CacheControlHeader(no_store=True),
-}
-
-
 ROUTE = "/respondent"
 
 
-# flowcheck: ignore[FF-C-007] the one authorisation step for links: link checks and identity planning, so submission start need not repeat them
-@post(ROUTE + "/links/resolve", **RESOLUTION)
+@post(
+    ROUTE + "/links/resolve",
+    status_code=200,
+    opt={"optional_auth": True},
+    guards=[require_optional_user],
+    cache_control=CacheControlHeader(no_store=True),
+)
 async def resolve_link(
     data: JSONBody[ResolveLinkRequest],
     request: Request[UserId | None, dict, State],
     core_session: DbSession,
     key_cache: KeyCacheHandle,
     respondent_link_service: Service[RespondentLinkService],
-) -> Response[ResolvedSurveyResponse]:
+) -> ResolvedSurveyResponse:
     """The survey, published document and access token, when the caller
-    may use the link. An authenticated link needs its assigned account; start executes the signed identity plan."""
-    resolved = await respondent_link_service.resolve_link(core_session, request.user, key_cache, data.invitation, request.cookies.get(COOKIE_NAME))
-    return Response(resolved)
+    may use the link. Authenticated assignments require an existing association."""
+    return await respondent_link_service.resolve_link(core_session, request.user, key_cache, data.invitation)
 
 
-# flowcheck: ignore[FF-C-007] the one authorisation step for public surveys: access checks and identity planning, so submission start need not repeat them
-@post(ROUTE + "/public-surveys/resolve", **RESOLUTION)
+@post(ROUTE + "/public-surveys/resolve", status_code=200, opt={"exclude_from_auth": True}, cache_control=CacheControlHeader(no_store=True))
 async def resolve_public_survey(
     data: JSONBody[ResolvePublicSurveyRequest],
-    request: Request[UserId | None, dict, State],
     core_session: DbSession,
     key_cache: KeyCacheHandle,
     respondent_link_service: Service[RespondentLinkService],
-) -> Response[ResolvedSurveyResponse]:
+) -> ResolvedSurveyResponse:
     """A public survey's published document and access token."""
-    resolved = await respondent_link_service.resolve_public(core_session, request.user, key_cache, data.public_slug, request.cookies.get(COOKIE_NAME))
-    return Response(resolved)
+    return await respondent_link_service.resolve_public(core_session, key_cache, data.public_slug)
 
 
-resolution_router = Router(path="", route_handlers=[resolve_link, resolve_public_survey], tags=["Respondent links"])
+@post(ROUTE + "/links/associate", guards=[require_user], status_code=204, cache_control=CacheControlHeader(no_store=True))
+async def associate_account(
+    data: JSONBody[ResolveLinkRequest],
+    request: Request[UserId, dict, State],
+    core_session: DbSession,
+    respondent_link_service: Service[RespondentLinkService],
+) -> None:
+    await respondent_link_service.associate(core_session, request.user, data.invitation)
+
+
+resolution_router = Router(path="", route_handlers=[associate_account, resolve_link, resolve_public_survey], tags=["Respondent links"])
 
 
 @get(ROUTE + "/surveys")
@@ -83,7 +85,7 @@ async def list_surveys(core_session: DbSession, page: PageNumber = 1, page_size:
 catalogue_router = Router(path="", route_handlers=[list_surveys], opt={"exclude_from_auth": True}, tags=["Public surveys"])
 
 
-# flowcheck: ignore[FF-C-007, FF-R3-014] one atomic start includes credentials and CTE identity/link mutations; PostgreSQL tests verify effects the builder analysis misses
+# flowcheck: ignore[FF-C-007, FF-R3-014] one atomic start includes credentials and CTE subject and session inserts; PostgreSQL tests verify effects the builder analysis misses
 @post(
     ROUTE + "/submission-sessions",
     opt={"optional_auth": True},
@@ -97,14 +99,10 @@ async def start_session(
     core_session: DbSession,
     key_cache: KeyCacheHandle,
     submission_session_service: Service[SessionService],
-) -> Response[StartSessionResponse]:
+) -> StartSessionResponse:
     """Start a session from a survey access token. Access bound to an account
     needs that account signed in."""
-    started, recognition = await submission_session_service.start(core_session, request.user, key_cache, data)
-    response = Response(started)
-    if recognition is not None:
-        response.set_cookie(COOKIE_NAME, recognition, httponly=True, secure=True, samesite="lax", path="/respondent", max_age=COOKIE_MAX_AGE)
-    return response
+    return await submission_session_service.start(core_session, request.user, key_cache, data)
 
 
 @post(

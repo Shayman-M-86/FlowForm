@@ -16,14 +16,13 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.orm.base import CoreBase
-from app.models.schema.enums import SurveyLinkAssignmentSource, SurveyLinkType
+from app.models.schema.enums import SurveyLinkAssignmentSource
 from app.models.schema.types import (
     ProjectId,
     SubjectId,
     SurveyId,
     SurveyLinkId,
     SurveyLinkName,
-    SurveyLinkToken,
     Timestamp,
 )
 
@@ -34,7 +33,7 @@ if TYPE_CHECKING:
 
 
 class SurveyLink(CoreBase, kw_only=True):
-    """Bearer-token link granting survey access.
+    """Survey entry identified by a signed invitation.
 
     project_id is stored directly so the database can prove the link, its survey,
     and its assigned subject all belong to the same project. The database only
@@ -47,27 +46,21 @@ class SurveyLink(CoreBase, kw_only=True):
     project_id: Mapped[ProjectId] = mapped_column(BigInteger, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     survey_id: Mapped[SurveyId] = mapped_column(BigInteger, nullable=False)
     name: Mapped[SurveyLinkName] = mapped_column(Text, nullable=False)
-    token: Mapped[SurveyLinkToken] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"), nullable=False, default=True)
-    link_type: Mapped[SurveyLinkType] = mapped_column(Text, server_default=text("'general'"), nullable=False, default="general")
+    require_authentication: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
     # How the assignment was created ('manual' | 'automated'). Informational only.
     assignment_source: Mapped[SurveyLinkAssignmentSource] = mapped_column(Text, nullable=False)
     # The sole assignment: the subject the link is for.
     assigned_subject_id: Mapped[SubjectId | None] = mapped_column(Uuid, nullable=True, default=None)
     expires_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
-    used_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    completion_count: Mapped[int] = mapped_column(BigInteger, server_default=text("0"), default=0)
     emailed_at: Mapped[Timestamp | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_at: Mapped[Timestamp] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, init=False)
 
     # Only necessary constraints live in SQLAlchemy; source of truth is the SQL schema file.
     __table_args__ = (
-        UniqueConstraint("token", name="survey_links_token_key"),
         UniqueConstraint("survey_id", "id", name="uq_survey_links_survey_id_id"),
-        CheckConstraint(
-            "(link_type = 'general' AND assigned_subject_id IS NULL) OR "
-            "(link_type IN ('private', 'authenticated') AND assigned_subject_id IS NOT NULL)",
-            name="ck_survey_links_assignment",
-        ),
+        CheckConstraint("completion_count >= 0 AND (assigned_subject_id IS NULL OR completion_count <= 1)", name="ck_survey_links_completions"),
         ForeignKeyConstraint(
             ["project_id", "survey_id"],
             ["surveys.project_id", "surveys.id"],

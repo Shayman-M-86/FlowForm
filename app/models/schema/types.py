@@ -55,7 +55,6 @@ ProtocolVersion = NewType("ProtocolVersion", int)
 UserId = NewType("UserId", UUID)
 SurveyLinkId = NewType("SurveyLinkId", UUID)
 SubjectId = NewType("SubjectId", UUID)
-SubjectTokenId = NewType("SubjectTokenId", UUID)
 SubmissionSessionId = NewType("SubmissionSessionId", UUID)
 
 # Random 32-byte address of one session's current encrypted snapshot (encryption-architecture-idea/05-cryptographic-linkage.md).
@@ -105,4 +104,3 @@ type SurveyTitle = Annotated[str, str_cons(MEDIUM_TEXT)]
 type SurveyVersionNumber = Annotated[int, Field(ge=1)]
 type DocumentRevision = Annotated[int, Field(ge=0)]
 type SurveyLinkName = Annotated[str, str_cons(SHORT_TEXT)]
-type SurveyLinkToken = Annotated[str, str_cons(MEDIUM_TEXT)]

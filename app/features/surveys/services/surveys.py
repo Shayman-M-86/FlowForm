@@ -3,21 +3,11 @@
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.surveys.errors import SurveyNotFoundError, SurveyVisibilitySlugError
+from app.features.surveys.errors import SurveyNotFoundError
 from app.features.surveys.repositories import surveys as repository
 from app.features.surveys.schemas import CreateSurveyRequest, SurveyPermissionsResponse, SurveyResponse, UpdateSurveyRequest
 from app.helpers import require
-from app.models.orm import Survey
 from app.models.schema.types import ProjectId, SurveyId, UserId
-
-
-def check_visibility_slug(survey: Survey, data: UpdateSurveyRequest) -> None:
-    """The survey as the update leaves it is public exactly when it has a slug."""
-    changes = data.model_dump(exclude_unset=True)
-    visibility = changes.get("visibility", survey.visibility)
-    public_slug = changes.get("public_slug", survey.public_slug)
-    if (visibility == "public") != (public_slug is not None):
-        raise SurveyVisibilitySlugError
 
 
 def read_survey(row: Row) -> SurveyResponse:
@@ -58,11 +48,8 @@ async def get_my_permissions(session: AsyncSession, user_id: UserId, project_id:
 
 
 async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: UpdateSurveyRequest) -> SurveyResponse:
-    """The update is written first and the survey it returns is checked, so a
-    refused change rolls back with its transaction."""
     async with session.begin():
         row = require(await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True)), SurveyNotFoundError)
-        check_visibility_slug(row.Survey, data)
     return read_survey(row)
 
 

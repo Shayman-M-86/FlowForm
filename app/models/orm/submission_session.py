@@ -140,7 +140,7 @@ class SubmissionSession(CoreBase, kw_only=True):
         ForeignKeyConstraint(
             ["survey_id", "link_id"],
             ["survey_links.survey_id", "survey_links.id"],
-            ondelete="SET NULL (link_id)",
+            ondelete="RESTRICT",
             name="fk_submission_sessions_link_same_survey",
         ),
         ForeignKeyConstraint(

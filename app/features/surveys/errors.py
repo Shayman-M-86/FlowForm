@@ -10,7 +10,7 @@ class SurveySlugConflictError(ConflictError):
 
 
 class SurveyVisibilitySlugError(RejectedError):
-    detail = "A public survey needs a public slug, and only a public survey may have one."
+    detail = "A general survey needs a public slug, and only a general survey may have one."
 
 
 class SurveyHasSubmissionsError(ConflictError):
@@ -49,24 +49,12 @@ class SubjectNotFoundError(NotFoundError):
     detail = "The subject does not exist."
 
 
-class LinkAssignmentError(RejectedError):
-    detail = "A general link has no assigned subject; private and authenticated links need one."
-
-
-class PrivateSurveyGeneralLinkError(RejectedError):
-    detail = "A private survey cannot have a general link."
-
-
 class LinkSubjectUnreachableError(RejectedError):
-    detail = "A link is assigned only to a subject with an email address or an account."
+    detail = "An authenticated assignment requires a subject with an email address or an account."
 
 
 class LinkNoRecipientError(RejectedError):
     detail = "The link has no assigned subject with an email address."
-
-
-class LinkTokenConflictError(ConflictError):
-    detail = "A link token collided; retry the request."
 
 
 class SurveyGenerationUnavailableError(UnavailableError):
@@ -75,3 +63,7 @@ class SurveyGenerationUnavailableError(UnavailableError):
 
 class SurveyGenerationFailedError(UnavailableError):
     detail = "The survey generation provider could not produce a valid draft."
+
+
+class LinkInUseError(ConflictError):
+    detail = "A link with submission history cannot be deleted or reassigned. Deactivate it instead."

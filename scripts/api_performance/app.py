@@ -8,7 +8,6 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -106,7 +105,7 @@ async def seed():
         session.add(await SurveyKeys(LocalKMS(), "comparison", "benchmark-encryption", "benchmark-linkage").create(survey.id, SurveyKeyVersionId(1)))
         await session.flush()
         survey.published_version_id = version.id
-        link = SurveyLink(project_id=project.id, survey_id=survey.id, name="Comparison", token=uuid4().hex, assignment_source="manual")
+        link = SurveyLink(project_id=project.id, survey_id=survey.id, name="Comparison", assignment_source="manual")
         session.add(link)
         await session.flush()
         url = link_url(

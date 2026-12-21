@@ -165,7 +165,7 @@ surveys
   id                         bigint       pk
   project_id                 bigint       -> projects.id                 on delete cascade
   title                      text
-  visibility                 text
+  visibility                 text         -- general requires a public slug, link_only has none
   public_slug                text         null  unique
   default_response_store_id  bigint       null
   published_version_id       bigint       null
@@ -196,18 +196,17 @@ survey_links
   project_id               bigint       -> projects.id          on delete cascade
   survey_id                bigint
   name                     text
-  token                    text         unique
   is_active                bool         = true
-  link_type                text         = 'general'
+  require_authentication   bool         = false
   assignment_source        text
-  assigned_subject_id      uuid         null  -- the service assigns only a subject with an email or account
+  assigned_subject_id      uuid         null
   expires_at               timestamptz  null
-  used_at                  timestamptz  null
+  completion_count         bigint       = 0
   emailed_at               timestamptz  null
   created_at               timestamptz  = now()
   (project_id, survey_id)            -> surveys.(project_id, id)           on delete cascade
   (project_id, assigned_subject_id)  -> project_subjects.(project_id, id)  on delete restrict
-  check: general links are unassigned; private/authenticated links require an assignment
+  check: completion_count >= 0 and (assigned_subject_id is null or completion_count <= 1)
   unique (survey_id, id)
 ```
 
@@ -250,28 +249,11 @@ project_subjects                            -- one person within a project; a pa
   unique (project_id, subject_code)
   unique (project_id, user_id)
   check canonical_subject_id is null or user_id is null
-
-project_subject_tokens
-  id                  uuid         pk  = gen_random_uuid()
-  project_subject_id  uuid         -> project_subjects.id       on delete cascade
-  token_hash          text         unique
-  expires_at          timestamptz
-  last_used_at        timestamptz  null
-  revoked_at          timestamptz  null
-  created_at          timestamptz  = now()
 ```
 
-Respondent writes take no locks. These rules make Postgres refuse the races
-instead:
-
-- **The alias key** lets an alias point only at a canonical subject, so aliases
-  stay one hop deep and cannot form a cycle. A merge re-points the source and
-  its aliases in one statement, and the key is checked when that statement
-  ends. A merge racing another merge of the same subjects breaks the key.
-- **The check** keeps an account off aliases. A merge racing a bind of an account
-  to its source fails, so the account is not dropped.
-- **The active-key index** lets only one start insert the first key. The others
-  insert nothing and read that key.
+Session start creates or reuses the project subject. Explicit account association
+locks the invitation, subject and account. The project account key prevents a
+second subject from claiming the same account.
 
 ## Sessions
 
@@ -300,7 +282,7 @@ submission_sessions                         -- one attempt at one pinned survey 
   (survey_id, survey_version_id)   -> survey_versions.(survey_id, id)          on delete restrict
   (survey_id, key_version)         -> survey_key_versions.(survey_id, version) on delete restrict
   (project_id, response_store_id)  -> response_stores.(project_id, id)         on delete restrict
-  (survey_id, link_id)             -> survey_links.(survey_id, id)             on delete set null (link_id)
+  (survey_id, link_id)             -> survey_links.(survey_id, id)             on delete restrict
   (project_id, project_subject_id) -> project_subjects.(project_id, id)        on delete set null (project_subject_id)
   unique (project_id, id)
   unique (id, project_subject_id)
@@ -338,7 +320,7 @@ users ─┬─< projects ─┬─< project_roles ─< project_role_permissions
        │             ├─< project_memberships ─< survey_membership_roles >─ survey_roles
        │             ├─< project_invitations
        │             ├─< response_stores
-       │             ├─< project_subjects ─< project_subject_tokens
+       │             ├─< project_subjects
        │             └─< surveys ─┬─< survey_versions
        │                          ├─< survey_links
        │                          ├─< survey_key_versions ─< submission_sessions

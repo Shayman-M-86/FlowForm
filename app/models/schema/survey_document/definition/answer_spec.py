@@ -17,7 +17,7 @@ from app.models.schema.survey_document.definition.base import DataModel
 from app.models.schema.survey_document.types import AnswerInteger, AnswerLength, AnswerNumber, CalendarDate
 
 
-class BoundedAnswerSpec[T: (float, date)](DataModel):
+class BoundedAnswerSpec[T: (int, float, date)](DataModel):
     """Author-provided bounds, validated once for every bounded spec."""
 
     min: T | None = None

@@ -11,7 +11,8 @@ from app.api.services import FeatureService
 from app.capabilities.encryption.errors import SubmissionUnavailable, UnsupportedDefinitionError
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
-from app.features.respondent.errors import LinkNotFoundError
+from app.database.integrity import constraint_errors
+from app.features.respondent.errors import LinkAccountMismatchError, LinkEmailMismatchError, LinkEmailRequiredError, LinkNotFoundError
 from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.schemas import (
     PublicSurvey,
@@ -20,15 +21,11 @@ from app.features.respondent.schemas import (
     SurveyAccessToken,
     survey_resolution,
 )
-from app.features.respondent.services.identity import plan_identity, validate_entry
-from app.helpers import encode_base64url, require, token_hash
+from app.features.respondent.services.identity import access_account, validate_entry, validate_link
+from app.helpers import encode_base64url, require
 from app.models.orm import SurveyLink
 from app.models.schema.responses import from_row
 from app.models.schema.types import Slug, UserId
-
-
-def hash_of(recognition_token: str | None) -> str | None:
-    return token_hash(recognition_token) if recognition_token is not None else None
 
 
 async def list_public_surveys(session: AsyncSession, page: int, page_size: int) -> PublicSurveyPageResponse:
@@ -44,9 +41,10 @@ class RespondentLinkService(FeatureService):
         self.invitations = invitations
         self.access = access
 
-    def grant(self, user_id: UserId | None, cache: SurveyPublicKeyCache, row: Row, link: SurveyLink | None) -> SurveyAccessToken:
+    def resolve(self, user_id: UserId | None, cache: SurveyPublicKeyCache, row: Row, link: SurveyLink | None) -> ResolvedSurveyResponse:
         """Sign access to the entry's published version, caching its survey's public keys."""
         survey = row.Survey
+        published = validate_entry(survey, row.SurveyVersion, row.content_json)
         definitions = require(row.SurveyVersion.answer_definitions, UnsupportedDefinitionError)
         key = require(row.SurveyKeyVersion, SubmissionUnavailable("The survey has no active encryption key"))
         digest = cache.insert(survey.id, key.version, key.protocol_version, key.public_key, key.linkage_public_key)
@@ -55,10 +53,9 @@ class RespondentLinkService(FeatureService):
                 project_id=survey.project_id,
                 survey_id=survey.id,
                 version_id=row.SurveyVersion.id,
-                identity=plan_identity(user_id, row, link),
+                user_id=user_id,
                 response_store_id=survey.default_response_store_id,
                 link_id=link.id if link is not None else None,
-                single_use=link is not None and link.assigned_subject_id is not None,
                 assigned_subject_id=link.assigned_subject_id if link is not None else None,
                 key_version=key.version,
                 public_keys_digest=encode_base64url(digest),
@@ -66,30 +63,37 @@ class RespondentLinkService(FeatureService):
             ),
             link.expires_at if link is not None else None,
         )
-        return SurveyAccessToken(token=token, expires_at=datetime.fromtimestamp(expires_at, UTC))
+        access = SurveyAccessToken(token=token, expires_at=datetime.fromtimestamp(expires_at, UTC))
+        return survey_resolution(survey, published, access)
 
     async def resolve_link(
-        self, session: AsyncSession, user_id: UserId | None, cache: SurveyPublicKeyCache, invitation: str, recognition_token: str | None
+        self, session: AsyncSession, user_id: UserId | None, cache: SurveyPublicKeyCache, invitation: str
     ) -> ResolvedSurveyResponse:
-        """The document and signed identity plan, with no database mutations."""
         claims = self.invitations.verify(invitation)
-        token_hash = hash_of(recognition_token)
         async with session.begin():
-            row = require(await repository.get_entry(session, user_id, claims.link_id, token_hash), LinkNotFoundError)
-            link, survey = row.SurveyLink, row.Survey
-            if (link.link_type, link.assigned_subject_id) != (claims.link_type, claims.subject_id):
-                raise LinkNotFoundError
-            published = validate_entry(survey, row.SurveyVersion, row.content_json, link)
-            return survey_resolution(survey, published, self.grant(user_id, cache, row, link))
+            row = require(await repository.get_entry(session, claims.link_id), LinkNotFoundError)
+            validate_link(row.SurveyLink, claims)
+            account = access_account(user_id, row.assigned_user_id, row.SurveyLink)
+            return self.resolve(account, cache, row, row.SurveyLink)
 
-    async def resolve_public(
-        self, session: AsyncSession, user_id: UserId | None, cache: SurveyPublicKeyCache, public_slug: Slug, recognition_token: str | None
-    ) -> ResolvedSurveyResponse:
-        """A public survey's published document and access token, and a new
-        browser recognition token when the browser needs one."""
-        token_hash = hash_of(recognition_token)
+    async def associate(self, session: AsyncSession, user_id: UserId, invitation: str) -> None:
+        claims = self.invitations.verify(invitation)
         async with session.begin():
-            row = require(await repository.get_public_entry(session, user_id, public_slug, token_hash), LinkNotFoundError)
-            survey = row.Survey
-            published = validate_entry(survey, row.SurveyVersion, row.content_json, None)
-            return survey_resolution(survey, published, self.grant(user_id, cache, row, None))
+            row = require(await repository.association(session, user_id, claims.link_id), LinkNotFoundError)
+            validate_link(row.SurveyLink, claims)
+            subject = row.ProjectSubject
+            if subject.user_id == user_id:
+                return
+            if subject.user_id is not None or subject.canonical_subject_id is not None:
+                raise LinkAccountMismatchError
+            if not subject.contact_email:
+                raise LinkEmailRequiredError
+            if not row.email_verified or row.email.casefold() != subject.contact_email.casefold():
+                raise LinkEmailMismatchError
+            with constraint_errors({"uq_project_subjects_project_user": LinkAccountMismatchError}):
+                await repository.associate_account(session, user_id, subject.id)
+
+    async def resolve_public(self, session: AsyncSession, cache: SurveyPublicKeyCache, public_slug: Slug) -> ResolvedSurveyResponse:
+        async with session.begin():
+            row = require(await repository.get_public_entry(session, public_slug), LinkNotFoundError)
+            return self.resolve(None, cache, row, None)

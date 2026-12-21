@@ -10,7 +10,6 @@ from app.database.integrity import constraint_errors
 from app.features.account.errors import AlreadyMemberError
 from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse, MyInvitationResponse, ProvisionUserRequest
 from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
-from app.models.schema.enums import ProjectInvitationStatus
 from app.models.schema.responses import from_row
 from app.models.schema.types import DisplayName, Email, InvitationId, UserId
 
@@ -142,13 +141,6 @@ async def decline_pending(session: AsyncSession, email: Email, invitation_id: In
         .returning(ProjectInvitation.id)
     )
     return await session.scalar(statement) is not None
-
-
-async def get_status(session: AsyncSession, email: Email, invitation_id: InvitationId) -> ProjectInvitationStatus | None:
-    """The status of the invitation with this id addressed to ``email``, or None when there is none."""
-    return await session.scalar(
-        select(ProjectInvitation.status).where(ProjectInvitation.id == invitation_id, func.lower(ProjectInvitation.invited_email) == email.lower())
-    )
 
 
 async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipResponse:

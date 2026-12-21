@@ -8,15 +8,13 @@ msgspec SubmissionSnapshot; responses are msgspec structs
 (``app/models/schema/responses.py``).
 """
 
-from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import msgspec
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import Row
 
 from app.api.pagination import PageResponse
-from app.models.orm import ProjectSubject, Survey
+from app.models.orm import Survey
 from app.models.schema.limits import MAX_REVISION
 from app.models.schema.responses import from_row
 from app.models.schema.shared_models import RevisionText, SubmissionModel, SubmissionSnapshot
@@ -51,6 +49,7 @@ class PublishedVersion(msgspec.Struct):
 class SurveyAccessToken(msgspec.Struct):
     """The survey access token submission start takes, and when it expires."""
 
+    # flowcheck: ignore[FF-R5-010] Resolution issues this short-lived credential to the respondent for session start.
     token: str
     expires_at: Timestamp
 
@@ -96,7 +95,9 @@ class StartSessionResponse(msgspec.Struct, kw_only=True):
     started_at: Timestamp
     expires_at: Timestamp
     subject_code: str
+    # flowcheck: ignore[FF-R5-010] Start issues this credential to the respondent for snapshot writes.
     submission_token: str
+    # flowcheck: ignore[FF-R5-010] Only the respondent receives the completion credential. Core stores its hash.
     completion_token: str
 
 
@@ -138,33 +139,3 @@ class SaveSnapshotRequest(SubmissionSnapshot, frozen=True, kw_only=True):
 
 class SavedSnapshotResponse(msgspec.Struct):
     revision: RevisionText
-
-
-@dataclass(frozen=True, slots=True)
-class Recognition:
-    """A live browser token in the entry's project, and the subject it names."""
-
-    token_hash: str
-    subject: ProjectSubject
-    # The subject's canonical subject when it is an alias.
-    canonical: ProjectSubject | None
-
-
-@dataclass(frozen=True, slots=True)
-class Identity:
-    """The account and browser identity with_identity adds to an entry's read."""
-
-    account_subject: ProjectSubject | None
-    recognition: Recognition | None
-
-    @property
-    def browser_subject(self) -> ProjectSubject | None:
-        """The subject the browser token names, through its alias if it is one."""
-        recognized = self.recognition
-        return (recognized.canonical or recognized.subject) if recognized is not None else None
-
-
-def identity_of(row: Row) -> Identity:
-    """The identity columns of a row read through with_identity."""
-    recognition = Recognition(row.token_hash, row.subject, row.canonical) if row.token_hash is not None else None
-    return Identity(row.account_subject, recognition)

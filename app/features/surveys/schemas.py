@@ -1,19 +1,18 @@
 """Contracts owned by the surveys feature.
 
-A public survey is found by its public slug; private and link-only surveys
-have none. A create request is checked on its own; an update against the
-survey it merges into. A link is read without its credential; its ``url``,
+A general survey is found by its public slug; link-only surveys
+have none. A link is read without its credential; its ``url``,
 the respondent address that carries its signed invitation, is read on its own.
 Requests are Pydantic models; responses are msgspec structs
 (``app/models/schema/responses.py``).
 """
 
 from datetime import UTC, datetime
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar
 
 import msgspec
 from annotated_types import Gt
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.models.schema.enums import PermissionName, SurveyLinkAssignmentSource, SurveyLinkType, SurveyVisibility
 from app.models.schema.patch import PatchRequest
@@ -40,18 +39,12 @@ class CreateSurveyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: SurveyTitle
-    visibility: SurveyVisibility = "private"
+    visibility: SurveyVisibility = "link_only"
     public_slug: Slug | None = None
-
-    @model_validator(mode="after")
-    def public_exactly_with_slug(self) -> Self:
-        if (self.visibility == "public") != (self.public_slug is not None):
-            raise ValueError("a public survey needs a public_slug, and only a public survey may have one")
-        return self
 
 
 class UpdateSurveyRequest(PatchRequest):
-    """``public_slug: null`` removes the slug, which only a non-public survey may lack."""
+    """``public_slug: null`` clears the slug when switching to link-only access."""
 
     clearable: ClassVar[frozenset[str]] = frozenset({"public_slug"})
 
@@ -115,7 +108,7 @@ class CreateLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: SurveyLinkName
-    link_type: SurveyLinkType = "general"
+    require_authentication: bool = False
     assignment_source: SurveyLinkAssignmentSource = "manual"
     assigned_subject_id: SubjectId | None = None
     expires_at: Expiry | None = None
@@ -126,7 +119,7 @@ class UpdateLinkRequest(PatchRequest):
 
     name: SurveyLinkName | None = None
     is_active: bool | None = None
-    link_type: SurveyLinkType | None = None
+    require_authentication: bool | None = None
     assignment_source: SurveyLinkAssignmentSource | None = None
     assigned_subject_id: SubjectId | None = None
     expires_at: Expiry | None = None
@@ -137,11 +130,12 @@ class LinkResponse(msgspec.Struct):
     name: SurveyLinkName
     is_active: bool
     link_type: SurveyLinkType
+    require_authentication: bool
     assignment_source: SurveyLinkAssignmentSource
     assigned_subject_id: SubjectId | None
     assigned_subject_email: Email | None
     expires_at: Timestamp | None
-    used_at: Timestamp | None
+    completion_count: int
     emailed_at: Timestamp | None
     created_at: Timestamp
 
