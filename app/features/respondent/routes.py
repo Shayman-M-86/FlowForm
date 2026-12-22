@@ -85,7 +85,7 @@ async def list_surveys(core_session: DbSession, page: PageNumber = 1, page_size:
 catalogue_router = Router(path="", route_handlers=[list_surveys], opt={"exclude_from_auth": True}, tags=["Public surveys"])
 
 
-# flowcheck: ignore[FF-C-007, FF-R3-014] one atomic start includes credentials and CTE subject and session inserts; PostgreSQL tests verify effects the builder analysis misses
+# flowcheck: ignore[FF-R3-014] one atomic start includes credentials and CTE subject and session inserts; PostgreSQL tests verify effects the builder analysis misses
 @post(
     ROUTE + "/submission-sessions",
     opt={"optional_auth": True},

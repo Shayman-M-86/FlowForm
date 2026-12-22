@@ -23,7 +23,6 @@ import msgspec
 from app.models.schema.survey_document import SurveyContent
 
 
-# flowcheck: ignore[FF-C-004] every response built from a row goes through this one small function: wide use is its purpose
 def from_row[R: msgspec.Struct](response: type[R], source: object) -> R:
     """``response`` with each of its fields copied by name from an ORM object, a row or a row mapping."""
     names = response.__struct_fields__

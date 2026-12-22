@@ -143,11 +143,23 @@ categories = 3
 # A service that opens a transaction and guards its preconditions reaches
 # shape 13-14; reach above 10 is normal for one that calls into the encryption
 # capabilities. 14 and 12 still flag functions well past that.
-functions = { shape = 14, reach = 12 }
+# Fan-in is reuse: the widest-used functions (require, from_row,
+# constraint_errors) are a few lines each. 40 still flags one becoming the
+# centre of everything.
+functions = { shape = 14, reach = 12, fan_in = 40 }
 # A repository or service legitimately imports the ORM models, schema types and
 # enums, the permission vocabulary and the database config: five layers before
 # anything unusual. 8 flags files reaching well beyond that.
-files = { cross_domain = 8 }
+# A service names each error, schema and repository it uses in its own import:
+# 14 leaves room for that and still flags a file pulling in far more. Distance
+# follows the tree's depth: a feature service importing
+# app/models/schema/survey_document/* is 6 steps away by construction.
+files = { cross_domain = 8, imports = 14, distance = 8 }
+# A route that encrypts or decrypts runs the encryption capability's small
+# single-purpose functions (context, suite, key_context, open_locator, ...),
+# each one counted, and its chain is service -> capability -> KMS -> client by
+# construction. 16 and 5 still flag a route reaching well past that.
+behaviours = { function_score = 16, indirection = 5 }
 
 [tool.flowcheck.hotspots.unlimited]
 # Measurements not graded for these files (still shown by `flowcheck hotspots`).
@@ -155,6 +167,8 @@ files = { cross_domain = 8 }
 "app/models/schema/enums.py" = ["consumers"]
 # Every errors.py extends the error categories: its consumers grow with the features by design.
 "app/core/errors.py" = ["consumers"]
+# Four small, stable helpers (base64url, require, token_hash) with no other home.
+"app/helpers.py" = ["consumers"]
 # Every feature router registers the guards and annotates its database session: their consumers grow with the features.
 "app/api/guards/__init__.py" = ["consumers"]
 "app/database/sessions.py" = ["consumers"]

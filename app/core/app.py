@@ -62,6 +62,7 @@ from app.integrations.kms import KMS
 from app.integrations.observability import configure_observability
 
 
+# flowcheck: ignore[FF-C-004] the composition root: constructing and wiring every service is its job
 def create_app(settings: Settings | None = None) -> Litestar:
     # ── 1. Settings ─────────────────────────────────────────────────────────────
     # BaseSettings reads required fields from the environment at runtime.

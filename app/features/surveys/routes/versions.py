@@ -52,7 +52,6 @@ async def save_content(
     return await service.save_content(core_session, survey_id, version_number, data)
 
 
-# flowcheck: ignore[FF-C-007] publishing compiles the version's answer definitions once (one case per answer type) so that session starts copy them instead
 @post(
     ROUTE + "/versions/{version_number:int}/publish",
     status_code=200,

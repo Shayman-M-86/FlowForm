@@ -212,6 +212,11 @@ class Project:
         self._ancestors[qualified] = frozenset(found)
         return self._ancestors[qualified]
 
+    def is_external(self, qualified: str) -> bool:
+        """A resolved name from a library or the standard library, outside the repository."""
+        package, dot, _ = qualified.partition(".")
+        return bool(dot) and package not in {module.partition(".")[0] for module in self.modules}
+
     def is_model(self, qualified: str) -> bool:
         return bool(self.ancestors(qualified) & v.MODELS)
 

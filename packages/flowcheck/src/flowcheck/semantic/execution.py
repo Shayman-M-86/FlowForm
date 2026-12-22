@@ -740,11 +740,14 @@ class Execution:
             return self.invoke(symbol, args, kwargs, state, frame, node, captures=target.captures)
         if symbol in v.PURE_BUILTINS:
             return UNKNOWN
-        self.note(
-            node,
-            symbol or node.func.as_string(),
-            "Call target or its effects are unresolved",
-        )
+        # FlowCheck models the repository, not its libraries: a resolved library
+        # call is treated conservatively below but is not a coverage gap.
+        if not (symbol and self.project.is_external(symbol)):
+            self.note(
+                node,
+                symbol or node.func.as_string(),
+                "Call target or its effects are unresolved",
+            )
         self.invalidate([target, *args, *kwargs.values()], state)
         application_roots = [Value(refs=frozenset({ref})) for ref, obj in state.heap.items() if obj.lifetime == "application"]
         self.invalidate(application_roots, state)

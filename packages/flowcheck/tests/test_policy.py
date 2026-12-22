@@ -207,6 +207,13 @@ def test_same_module_logger_is_modeled(app_copy):
     assert not [item for item in unresolved if item["target"].startswith("logger.")]
 
 
+def test_library_calls_are_not_coverage_gaps(app_copy):
+    # FlowCheck models the repository, not the libraries it calls.
+    append(app_copy, SERVICE, "import hashlib\n\ndef digest(data):\n    return hashlib.sha256(data)\n")
+    unresolved = Project(app_copy).execution().summary()["unresolved"]
+    assert not [item for item in unresolved if item["target"].startswith("hashlib.")]
+
+
 def test_path_overrides_apply_only_to_matching_files(app_copy, capsys, focused_cli):
     focused_cli("FF-R3-009")
     append(
