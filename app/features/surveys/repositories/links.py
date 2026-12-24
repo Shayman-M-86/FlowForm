@@ -1,144 +1,150 @@
-"""Survey link queries, each scoped to the link's survey and project. Link queries return the link with its assigned
-subject's reachability. A link's url is built from ``get_link`` and ``get_intro``."""
+"""Survey links and the reachability of their assigned subjects."""
 
 from typing import Any
 
-from sqlalchemy import Row, bindparam, delete, func, insert, select, type_coerce, update
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.ext.asyncio import AsyncSession
+import msgspec
+from asyncpg import Connection
 
+from app.capabilities.survey_invitations.welcome import SurveyIntro
 from app.database.integrity import constraint_errors
 from app.features.surveys.errors import LinkInUseError, SubjectNotFoundError
 from app.features.surveys.schemas import CreateLinkRequest
-from app.models.orm import ProjectSubject, SubmissionSession, Survey, SurveyLink, SurveyVersion
-from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
+from app.helpers import require
+from app.models.schema.enums import SurveyLinkAssignmentSource
+from app.models.schema.types import Email, ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyLinkName, Timestamp, UserId
 
-CONSTRAINT_ERRORS: dict[str, type[Exception]] = {
-    "fk_survey_links_assigned_subject_same_project": SubjectNotFoundError,
-}
-
-
-def listed(project_id: Any = SurveyLink.project_id, subject_id: Any = SurveyLink.assigned_subject_id):
-    """The link and its assigned subject's email and account. The subject is
-    found by the link's columns, or by the values an insert gives them (an
-    INSERT's RETURNING does not correlate subqueries with the new row)."""
-    subject = (ProjectSubject.project_id == project_id, ProjectSubject.id == subject_id)
-    return (
-        SurveyLink,
-        select(ProjectSubject.contact_email).where(*subject).scalar_subquery().label("assigned_subject_email"),
-        select(ProjectSubject.user_id).where(*subject).scalar_subquery().label("assigned_subject_user_id"),
-    )
+CONSTRAINT_ERRORS = {"fk_survey_links_assigned_subject_same_project": SubjectNotFoundError}
 
 
-LISTED = listed()
-
-# One link of the survey. Its update statements write survey_links, whose
-# ``project_id`` and ``survey_id`` columns reserve those parameter names.
-SCOPE = (
-    SurveyLink.project_id == bindparam("where_project_id"),
-    SurveyLink.survey_id == bindparam("where_survey_id"),
-    SurveyLink.id == bindparam("link_id"),
-)
-
-
-def scope(project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> dict[str, Any]:
-    return {"where_project_id": project_id, "where_survey_id": survey_id, "link_id": link_id}
-
-
-DOCUMENT = type_coerce(SurveyVersion.content, JSONB)
-_GET_INTRO = (
-    select(
-        func.coalesce(DOCUMENT["title"].astext, Survey.title).label("title"),
-        DOCUMENT["description"].astext.label("description"),
-    )
-    .outerjoin(SurveyVersion, (SurveyVersion.survey_id == Survey.id) & (SurveyVersion.id == Survey.published_version_id))
-    .where(Survey.project_id == bindparam("project_id"), Survey.id == bindparam("survey_id"))
-)
+class Link(msgspec.Struct, frozen=True):
+    id: SurveyLinkId
+    project_id: ProjectId
+    survey_id: SurveyId
+    name: SurveyLinkName
+    is_active: bool
+    require_authentication: bool
+    assignment_source: SurveyLinkAssignmentSource
+    assigned_subject_id: SubjectId | None
+    expires_at: Timestamp | None
+    completion_count: int
+    emailed_at: Timestamp | None
+    created_at: Timestamp
+    assigned_subject_email: Email | None
+    assigned_subject_user_id: UserId | None
 
 
-async def get_intro(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Row | None:
-    """The title and description of the survey's published document, or its
-    own title while unpublished; None when there is no such survey. Only the
-    two document keys are read, not the whole document."""
-    return (await session.execute(_GET_INTRO, {"project_id": project_id, "survey_id": survey_id})).one_or_none()
+_GET_INTRO = """
+    SELECT coalesce(v.content ->> 'title', s.title) AS title, v.content ->> 'description' AS description
+    FROM surveys s LEFT JOIN survey_versions v ON v.survey_id = s.id AND v.id = s.published_version_id
+    WHERE s.project_id = $1 AND s.id = $2
+"""
 
 
-_LIST_LINKS = (
-    select(*LISTED)
-    .where(SurveyLink.project_id == bindparam("project_id"), SurveyLink.survey_id == bindparam("survey_id"))
-    .order_by(SurveyLink.created_at, SurveyLink.id)
-)
+async def get_intro(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro | None:
+    row = await conn.fetchrow(_GET_INTRO, project_id, survey_id)
+    return None if row is None else SurveyIntro(**row)
 
 
-async def list_links(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[Row]:
-    return list(await session.execute(_LIST_LINKS, {"project_id": project_id, "survey_id": survey_id}))
+# Read the assignment from the changed row, including when a patch replaces it.
+_FIELDS = """
+    l.id, l.project_id, l.survey_id, l.name, l.is_active, l.require_authentication,
+    l.assignment_source, l.assigned_subject_id, l.expires_at, l.completion_count, l.emailed_at, l.created_at,
+    p.contact_email AS assigned_subject_email, p.user_id AS assigned_subject_user_id
+"""
+_SUBJECT = " LEFT JOIN project_subjects p ON p.project_id = l.project_id AND p.id = l.assigned_subject_id"
+_LINKS = "SELECT " + _FIELDS + " FROM survey_links l" + _SUBJECT + " WHERE l.project_id = $1 AND l.survey_id = $2"  # noqa: S608 - fixed SQL fragments
+_LIST_LINKS = _LINKS + " ORDER BY l.created_at, l.id"
+_GET_LINK = _LINKS + " AND l.id = $3"
 
 
-_GET_LINK = select(SurveyLink).where(*SCOPE)
+async def list_links(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> list[Link]:
+    return [Link(**row) for row in await conn.fetch(_LIST_LINKS, project_id, survey_id)]
 
 
-async def get_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> SurveyLink | None:
-    return await session.scalar(_GET_LINK, scope(project_id, survey_id, link_id))
+async def get_link(conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> Link | None:
+    row = await conn.fetchrow(_GET_LINK, project_id, survey_id, link_id)
+    return None if row is None else Link(**row)
 
 
-# Every field of the request is a column of the link.
+_CHANGED = " RETURNING *) SELECT " + _FIELDS + " FROM changed l" + _SUBJECT  # noqa: S608 - fixed SQL fragments
 _INSERT_LINK = (
-    insert(SurveyLink)
-    .values(
-        project_id=bindparam("project_id"), survey_id=bindparam("survey_id"), **{field: bindparam(field) for field in CreateLinkRequest.model_fields}
-    )
-    .returning(*listed(bindparam("project_id"), bindparam("assigned_subject_id")))
-    .execution_options(dml_strategy="orm")
+    """
+    WITH changed AS (
+        INSERT INTO survey_links (project_id, survey_id, name, require_authentication, assignment_source, assigned_subject_id, expires_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+"""  # noqa: S608 - fixed SQL fragments
+    + _CHANGED
 )
 
 
-async def insert_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> Row:
+async def insert_link(conn: Connection, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> Link:
     with constraint_errors(CONSTRAINT_ERRORS):
-        return (await session.execute(_INSERT_LINK, {"project_id": project_id, "survey_id": survey_id, **data.model_dump()})).one()
+        row = await conn.fetchrow(
+            _INSERT_LINK,
+            project_id,
+            survey_id,
+            data.name,
+            data.require_authentication,
+            data.assignment_source,
+            data.assigned_subject_id,
+            data.expires_at,
+        )
+    return Link(**require(row, RuntimeError))
 
 
-_LOCK_LINK = select(SurveyLink).where(*SCOPE).with_for_update()
-_LINK_HAS_SESSIONS = select(SubmissionSession.id).where(SubmissionSession.link_id == bindparam("link_id")).limit(1)
-# Dynamic: a partial update sets only the columns the request gives, so ``.values()`` is added per call.
-_UPDATE_LINK = update(SurveyLink).where(*SCOPE).returning(*LISTED).execution_options(populate_existing=True, synchronize_session=False)
+_LINK_EXISTS = "SELECT EXISTS (SELECT FROM survey_links WHERE project_id = $1 AND survey_id = $2 AND id = $3)"
+_UPDATE_LINK = (
+    """
+    WITH changed AS (
+        UPDATE survey_links SET name = coalesce($4, name), is_active = coalesce($5, is_active),
+            require_authentication = coalesce($6, require_authentication), assignment_source = coalesce($7, assignment_source),
+            assigned_subject_id = CASE WHEN $8 THEN $9 ELSE assigned_subject_id END,
+            expires_at = CASE WHEN $10 THEN $11 ELSE expires_at END
+        WHERE project_id = $1 AND survey_id = $2 AND id = $3
+          AND (NOT $8 OR assigned_subject_id IS NOT DISTINCT FROM $9 OR
+               (completion_count = 0 AND NOT EXISTS (SELECT FROM submission_sessions WHERE link_id = $3)))
+"""  # noqa: S608 - fixed SQL fragments
+    + _CHANGED
+)
 
 
-async def update_link(
-    session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, columns: dict[str, Any]
-) -> Row | None:
-    """The link as changed; None when the survey has no such link."""
-    parameters = scope(project_id, survey_id, link_id)
-    if "assigned_subject_id" in columns:
-        link = await session.scalar(_LOCK_LINK, parameters)
-        if link is None:
-            return None
-        if link.assigned_subject_id != columns["assigned_subject_id"] and (
-            link.completion_count or await session.scalar(_LINK_HAS_SESSIONS, {"link_id": link_id})
-        ):
-            raise LinkInUseError
+async def update_link(conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, columns: dict[str, Any]) -> Link | None:
+    scope = (project_id, survey_id, link_id)
     with constraint_errors(CONSTRAINT_ERRORS):
-        # flowcheck: ignore[FF-N-002] partial update: the SET clause holds only the columns the request gives
-        return (await session.execute(_UPDATE_LINK.values(columns), parameters)).one_or_none()
+        row = await conn.fetchrow(
+            _UPDATE_LINK,
+            *scope,
+            columns.get("name"),
+            columns.get("is_active"),
+            columns.get("require_authentication"),
+            columns.get("assignment_source"),
+            "assigned_subject_id" in columns,
+            columns.get("assigned_subject_id"),
+            "expires_at" in columns,
+            columns.get("expires_at"),
+        )
+    if row is None and "assigned_subject_id" in columns and await conn.fetchval(_LINK_EXISTS, *scope):
+        raise LinkInUseError
+    return None if row is None else Link(**row)
 
 
 _MARK_EMAILED = (
-    update(SurveyLink)
-    .where(*SCOPE)
-    .values(emailed_at=func.now())
-    .returning(*LISTED)
-    .execution_options(populate_existing=True, synchronize_session=False)
+    """
+    WITH changed AS (
+        UPDATE survey_links SET emailed_at = now() WHERE project_id = $1 AND survey_id = $2 AND id = $3
+"""  # noqa: S608 - fixed SQL fragments
+    + _CHANGED
 )
 
 
-async def mark_emailed(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> Row | None:
-    """The link, emailed now; None when the survey has no such link."""
-    return (await session.execute(_MARK_EMAILED, scope(project_id, survey_id, link_id))).one_or_none()
+async def mark_emailed(conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> Link | None:
+    row = await conn.fetchrow(_MARK_EMAILED, project_id, survey_id, link_id)
+    return None if row is None else Link(**row)
 
 
-_DELETE_LINK = delete(SurveyLink).where(*SCOPE).returning(SurveyLink.id).execution_options(synchronize_session=False)
+_DELETE_LINK = "DELETE FROM survey_links WHERE project_id = $1 AND survey_id = $2 AND id = $3 RETURNING id"
 
 
-async def delete_link(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> bool:
-    """Whether the survey had the link."""
+async def delete_link(conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> bool:
     with constraint_errors({"fk_submission_sessions_link_same_survey": LinkInUseError}):
-        return await session.scalar(_DELETE_LINK, scope(project_id, survey_id, link_id)) is not None
+        return await conn.fetchval(_DELETE_LINK, project_id, survey_id, link_id) is not None

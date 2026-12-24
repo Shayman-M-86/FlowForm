@@ -19,7 +19,7 @@ from app.features.surveys.repositories import links, surveys
 from app.features.surveys.schemas import CreateLinkRequest
 from app.models.orm import CoreBase
 from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, SurveyId, SurveyLinkId, SurveyRoleId
-from tests.conftest import integrity_error, session
+from tests.conftest import connection, integrity_error
 
 PROJECT, SURVEY = ProjectId(1), SurveyId(5)
 
@@ -33,6 +33,17 @@ def test_a_named_constraint_raises_the_mapped_error_with_its_database_cause():
             assert raised.value.__cause__ is error
             if isinstance(failure, ValueError):
                 assert raised.value is failure
+
+
+def test_native_asyncpg_preserves_mapped_causes_and_unmapped_failures():
+    error = ForeignKeyViolationError.new({"C": "23503", "n": "known"})
+    with pytest.raises(ValueError) as mapped, constraint_errors({"known": ValueError}):
+        raise error
+    assert mapped.value.__cause__ is error
+
+    with pytest.raises(ForeignKeyViolationError) as unmapped, constraint_errors({"other": ValueError}):
+        raise error
+    assert unmapped.value is error
 
 
 def test_anything_else_is_re_raised_unchanged():
@@ -76,7 +87,7 @@ class Refusing:
     async def execute(self, statement, *args):
         raise self.error
 
-    scalar = scalars = execute
+    scalar = scalars = fetchval = fetchrow = execute
 
 
 WRITES = [
@@ -130,7 +141,7 @@ def test_repository_writes_translate_their_constraints_and_propagate_others():
         for driver, constraint, expected in [*constraints, (UniqueViolationError, "unexpected_constraint", IntegrityError)]:
             error = integrity_error(driver, constraint)
             with pytest.raises(expected) as raised:
-                asyncio.run(write(session(Refusing(error))))
+                asyncio.run(write(connection(Refusing(error))))
             if expected is IntegrityError:
                 assert raised.value is error and raised.value.__cause__ is not error
             else:

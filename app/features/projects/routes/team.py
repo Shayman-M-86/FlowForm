@@ -7,7 +7,7 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.api.services import Service
-from app.database.sessions import DbSession
+from app.database.native import DbConnection
 from app.features.projects.schemas import InvitationResponse, MemberResponse, SendInvitationRequest, UpdateMemberRequest
 from app.features.projects.services import members
 from app.features.projects.services.invitations import InvitationService
@@ -20,8 +20,8 @@ ROUTE = "/projects/{project_id:int}"
 
 
 @get(ROUTE + "/members", opt=MANAGE_MEMBERS)
-async def list_members(project_id: PathProjectId, core_session: DbSession) -> list[MemberResponse]:
-    return await members.list_members(core_session, project_id)
+async def list_members(project_id: PathProjectId, core_conn: DbConnection) -> list[MemberResponse]:
+    return await members.list_members(core_conn, project_id)
 
 
 @patch(ROUTE + "/members/{membership_id:int}", opt=MANAGE_MEMBERS)
@@ -30,9 +30,9 @@ async def update_member(
     membership_id: PathMembershipId,
     data: JSONBody[UpdateMemberRequest],
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> MemberResponse:
-    return await members.update_member(core_session, request.user, project_id, membership_id, data)
+    return await members.update_member(core_conn, request.user, project_id, membership_id, data)
 
 
 @delete(ROUTE + "/members/{membership_id:int}", opt=MANAGE_MEMBERS)
@@ -40,9 +40,9 @@ async def remove_member(
     project_id: PathProjectId,
     membership_id: PathMembershipId,
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> None:
-    await members.remove_member(core_session, request.user, project_id, membership_id)
+    await members.remove_member(core_conn, request.user, project_id, membership_id)
 
 
 member_router = Router(
@@ -55,10 +55,10 @@ member_router = Router(
 
 @get(ROUTE + "/invitations", opt=MANAGE_MEMBERS)
 async def list_invitations(
-    project_id: PathProjectId, core_session: DbSession, invitation_service: Service[InvitationService]
+    project_id: PathProjectId, core_conn: DbConnection, invitation_service: Service[InvitationService]
 ) -> list[InvitationResponse]:
     """The project's pending invitations, oldest first."""
-    return await invitation_service.list_invitations(core_session, project_id)
+    return await invitation_service.list_invitations(core_conn, project_id)
 
 
 @post(ROUTE + "/invitations", opt=MANAGE_MEMBERS)
@@ -66,20 +66,20 @@ async def send_invitation(
     project_id: PathProjectId,
     data: JSONBody[SendInvitationRequest],
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
     invitation_service: Service[InvitationService],
 ) -> InvitationResponse:
-    return await invitation_service.send_invitation(core_session, request.user, project_id, data)
+    return await invitation_service.send_invitation(core_conn, request.user, project_id, data)
 
 
 @delete(ROUTE + "/invitations/{invitation_id:int}", opt=MANAGE_MEMBERS)
 async def revoke_invitation(
     project_id: PathProjectId,
     invitation_id: PathInvitationId,
-    core_session: DbSession,
+    core_conn: DbConnection,
     invitation_service: Service[InvitationService],
 ) -> None:
-    await invitation_service.revoke_invitation(core_session, project_id, invitation_id)
+    await invitation_service.revoke_invitation(core_conn, project_id, invitation_id)
 
 
 invitation_router = Router(

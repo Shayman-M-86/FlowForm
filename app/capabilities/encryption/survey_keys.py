@@ -4,7 +4,7 @@ from app.capabilities.encryption.errors import SubmissionUnavailable
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.protocol import CURRENT_PROFILE
 from app.integrations.kms import KMS
-from app.models.orm.survey_key import SurveyKeyVersion
+from app.models.schema.recovery import LinkageKey, NewSurveyKey, RecoveryKey
 from app.models.schema.types import SurveyId, SurveyKeyVersionId
 
 LINKAGE_PURPOSE = "flowform:survey-linkage-private-key"
@@ -24,7 +24,7 @@ class SurveyKeys:
             "protocol": str(protocol),
         }
 
-    async def create(self, survey_id: SurveyId, version: SurveyKeyVersionId) -> SurveyKeyVersion:
+    async def create(self, survey_id: SurveyId, version: SurveyKeyVersionId) -> NewSurveyKey:
         if self.encryption_key is None or self.linkage_key is None:
             raise SubmissionUnavailable
         # Two independent hybrid pairs, each private key under its own KMS key.
@@ -35,7 +35,7 @@ class SurveyKeys:
         protected_linkage, linkage_arn = await self.kms.encrypt(
             self.linkage_key, linkage.private_bytes(), self.context(survey_id, version, protocol, LINKAGE_PURPOSE)
         )
-        return SurveyKeyVersion(
+        return NewSurveyKey(
             survey_id=survey_id,
             version=version,
             protocol_version=protocol,
@@ -47,7 +47,7 @@ class SurveyKeys:
             linkage_kms_key_arn=linkage_arn,
         )
 
-    async def linkage(self, key: SurveyKeyVersion) -> HybridPrivateKey:
+    async def linkage(self, key: LinkageKey) -> HybridPrivateKey:
         """SK_link, for recovery and cleanup only."""
         plaintext = await self.kms.decrypt(
             key.linkage_kms_key_arn,
@@ -56,7 +56,7 @@ class SurveyKeys:
         )
         return HybridPrivateKey.from_private_bytes(plaintext)
 
-    async def private(self, key: SurveyKeyVersion) -> HybridPrivateKey:
+    async def private(self, key: RecoveryKey) -> HybridPrivateKey:
         plaintext = await self.kms.decrypt(
             key.encryption_kms_key_arn, key.wrapped_private_key, self.context(key.survey_id, key.version, key.protocol_version)
         )

@@ -16,7 +16,7 @@ from app.integrations.auth0.errors import IdentityProviderUnavailableError
 from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.schema.types import InvitationId, UserId
 from app.repositories import users
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 USER = UserId(UUID(int=7))
 INVITATION = InvitationId(9)
@@ -94,7 +94,7 @@ def verify(workflow: str, auth0: Auth0) -> bool:
 
     async def call():
         if workflow == "account":
-            return (await AccountService(auth0).check_verification(session(Transaction()), USER)).email_verified
+            return (await AccountService(auth0).check_verification(connection(Transaction()), USER)).email_verified
         args = [] if workflow == "list_invitations" else [INVITATION]
         try:
             await getattr(AccountInvitationService(auth0), workflow)(Transaction(), USER, *args)
@@ -148,7 +148,7 @@ def test_nothing_is_accessed_without_verifying_the_same_address(stored):
 
 def accept_by_token(auth0: Auth0, transaction: Transaction):
     auth0.transaction = transaction
-    return asyncio.run(AccountInvitationService(auth0).accept_invitation_by_token(session(transaction), USER, "token"))
+    return asyncio.run(AccountInvitationService(auth0).accept_invitation_by_token(connection(transaction), USER, "token"))
 
 
 def test_token_accept_records_proof_before_mirroring_the_same_address(stored, caplog):

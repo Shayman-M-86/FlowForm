@@ -42,7 +42,7 @@ ERRORS = [
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, stub_native_connections):
     app = create_app(make_settings(f"sqlite+aiosqlite:///{tmp_path / 'core.db'}", f"sqlite+aiosqlite:///{tmp_path / 'response.db'}"))
     app.register(Router("/probe", route_handlers=[raising(e) for e in ERRORS]))
     with TestClient(app, raise_server_exceptions=False) as client:

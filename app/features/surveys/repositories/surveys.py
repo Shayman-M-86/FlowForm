@@ -1,25 +1,14 @@
-"""Survey queries, each scoped to the survey's project."""
+"""Project-scoped surveys and their published version numbers."""
 
-from collections.abc import Sequence
-
-from sqlalchemy import Row, bindparam, delete, insert, literal, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.database.integrity import constraint_errors
 from app.features.surveys.errors import SurveyHasSubmissionsError, SurveySlugConflictError, SurveyVisibilitySlugError
-from app.features.surveys.schemas import CreateSurveyRequest
-from app.models.orm import (
-    Permission,
-    ProjectMembership,
-    ResponseStore,
-    Survey,
-    SurveyMembershipRole,
-    SurveyVersion,
-    project_role_permissions,
-    survey_role_permissions,
-)
+from app.features.surveys.schemas import CreateSurveyRequest, SurveyResponse, UpdateSurveyRequest
+from app.helpers import require
 from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, SurveyId, UserId
+from app.repositories.permissions import SURVEY_PERMISSIONS
 
 SURVEY_CONSTRAINTS = {
     "ck_surveys_visibility": SurveyVisibilitySlugError,
@@ -29,115 +18,76 @@ SURVEY_CONSTRAINTS = {
     "fk_submission_sessions_key_version_same_survey": SurveyHasSubmissionsError,
 }
 
-# Each read gives the survey with the number of its published version.
-published_version_number = (
-    select(SurveyVersion.version_number).where(SurveyVersion.id == Survey.published_version_id).scalar_subquery().label("published_version_number")
-)
 
-_LIST_SURVEYS = (
-    select(Survey, published_version_number).where(Survey.project_id == bindparam("project_id")).order_by(Survey.created_at.desc(), Survey.id.desc())
-)
-
-
-async def list_surveys(session: AsyncSession, project_id: ProjectId) -> Sequence[Row]:
-    return (await session.execute(_LIST_SURVEYS, {"project_id": project_id})).all()
+_COLUMNS = """
+    id, project_id, title, visibility, public_slug, default_response_store_id,
+    created_by_user_id, created_at, updated_at,
+    (SELECT version_number FROM survey_versions WHERE id = surveys.published_version_id) AS published_version_number
+"""
+_SURVEYS = "SELECT " + _COLUMNS + " FROM surveys WHERE project_id = $1"  # noqa: S608 - fixed column list
+_LIST_SURVEYS = _SURVEYS + " ORDER BY created_at DESC, id DESC"
 
 
-_GET_SURVEY = select(Survey, published_version_number).where(Survey.project_id == bindparam("project_id"), Survey.id == bindparam("survey_id"))
+async def list_surveys(conn: Connection, project_id: ProjectId) -> list[SurveyResponse]:
+    return [SurveyResponse(**row) for row in await conn.fetch(_LIST_SURVEYS, project_id)]
 
 
-async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> Row | None:
-    return (await session.execute(_GET_SURVEY, {"project_id": project_id, "survey_id": survey_id})).one_or_none()
+_GET_SURVEY = _SURVEYS + " AND id = $2"
 
 
-# Responses go to the project's platform store, which every project is created with.
-PLATFORM_STORE = (
-    select(ResponseStore.id)
-    .where(ResponseStore.project_id == bindparam("project_id"), ResponseStore.store_type == "platform_postgres", ResponseStore.is_active)
-    .order_by(ResponseStore.id)
-    .limit(1)
-    .scalar_subquery()
-)
+async def get_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> SurveyResponse | None:
+    row = await conn.fetchrow(_GET_SURVEY, project_id, survey_id)
+    return None if row is None else SurveyResponse(**row)
+
+
 _CREATE_SURVEY = (
-    insert(Survey)
-    .values(
-        project_id=bindparam("project_id"),
-        title=bindparam("title"),
-        visibility=bindparam("visibility"),
-        public_slug=bindparam("public_slug"),
-        default_response_store_id=PLATFORM_STORE,
-        created_by_user_id=bindparam("user_id"),
-    )
-    # A new survey has no published version.
-    .returning(Survey, literal(None).label("published_version_number"))
-    .execution_options(dml_strategy="orm")
+    """
+    INSERT INTO surveys (project_id, title, visibility, public_slug, created_by_user_id, default_response_store_id)
+    VALUES ($1, $2, $3, $4, $5, (
+        SELECT id FROM response_stores WHERE project_id = $1 AND store_type = 'platform_postgres' AND is_active
+        ORDER BY id LIMIT 1
+    )) RETURNING
+"""  # noqa: S608 - fixed RETURNING columns
+    + _COLUMNS
 )
 
 
-async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> Row:
-    parameters = {"project_id": project_id, "title": data.title, "visibility": data.visibility, "public_slug": data.public_slug, "user_id": user_id}
+async def create_survey(conn: Connection, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> SurveyResponse:
     with constraint_errors(SURVEY_CONSTRAINTS):
-        return (await session.execute(_CREATE_SURVEY, parameters)).one()
+        row = await conn.fetchrow(_CREATE_SURVEY, project_id, data.title, data.visibility, data.public_slug, user_id)
+    row = require(row, RuntimeError)
+    return SurveyResponse(**row)
 
 
-# Dynamic: a partial update sets only the columns the request gives, so ``.values()`` is added per call.
-# ``project_id`` names a surveys column, so the project is ``where_project_id``.
+# Only public_slug accepts an explicit null. Keep omitted values from the current row.
 _UPDATE_SURVEY = (
-    update(Survey)
-    .where(Survey.project_id == bindparam("where_project_id"), Survey.id == bindparam("survey_id"))
-    .returning(Survey, published_version_number)
-    .execution_options(populate_existing=True, synchronize_session=False)
+    """
+    UPDATE surveys SET title = coalesce($3, title), visibility = coalesce($4, visibility),
+        public_slug = CASE WHEN $5 THEN $6 ELSE public_slug END, updated_at = now()
+    WHERE project_id = $1 AND id = $2 RETURNING
+"""  # noqa: S608 - fixed RETURNING columns
+    + _COLUMNS
 )
 
 
-async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, columns: dict[str, object]) -> Row | None:
-    """The survey as changed; None when the project has no such survey."""
+async def update_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId, data: UpdateSurveyRequest) -> SurveyResponse | None:
     with constraint_errors(SURVEY_CONSTRAINTS):
-        # flowcheck: ignore[FF-N-002] partial update: the SET clause holds only the columns the request gives
-        return (await session.execute(_UPDATE_SURVEY.values(columns), {"where_project_id": project_id, "survey_id": survey_id})).one_or_none()
+        row = await conn.fetchrow(
+            _UPDATE_SURVEY, project_id, survey_id, data.title, data.visibility, "public_slug" in data.model_fields_set, data.public_slug
+        )
+    return None if row is None else SurveyResponse(**row)
 
 
-_DELETE_SURVEY = (
-    delete(Survey)
-    .where(Survey.project_id == bindparam("project_id"), Survey.id == bindparam("survey_id"))
-    .returning(Survey.id)
-    .execution_options(synchronize_session=False)
-)
+_DELETE_SURVEY = "DELETE FROM surveys WHERE project_id = $1 AND id = $2 RETURNING id"
 
 
-async def delete_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> bool:
-    """Whether the project had the survey. Its submission sessions refuse the
-    delete (RESTRICT), and so does one being created concurrently: its insert
-    holds a key-share lock on the survey, so the delete waits and then sees it."""
+async def delete_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> bool:
     with constraint_errors(SURVEY_CONSTRAINTS):
-        deleted = await session.scalar(_DELETE_SURVEY, {"project_id": project_id, "survey_id": survey_id})
-    return deleted is not None
+        return await conn.fetchval(_DELETE_SURVEY, project_id, survey_id) is not None
 
 
-GRANTED_BY_PROJECT_ROLE = Permission.id.in_(
-    select(project_role_permissions.c.permission_id).where(project_role_permissions.c.role_id == ProjectMembership.role_id)
-)
-GRANTED_BY_SURVEY_ROLE = Permission.id.in_(
-    select(survey_role_permissions.c.permission_id)
-    .join(SurveyMembershipRole, SurveyMembershipRole.role_id == survey_role_permissions.c.role_id)
-    .where(SurveyMembershipRole.membership_id == ProjectMembership.id, SurveyMembershipRole.survey_id == bindparam("survey_id"))
-)
-_GET_SURVEY_PERMISSIONS = (
-    select(Permission.name)
-    .select_from(ProjectMembership)
-    .where(
-        ProjectMembership.user_id == bindparam("user_id"),
-        ProjectMembership.project_id == bindparam("project_id"),
-        ProjectMembership.status == "active",
-    )
-    .join(Survey, (Survey.project_id == ProjectMembership.project_id) & (Survey.id == bindparam("survey_id")))
-    .join(Permission, or_(GRANTED_BY_PROJECT_ROLE, GRANTED_BY_SURVEY_ROLE))
-    .order_by(Permission.name)
-)
+_GET_SURVEY_PERMISSIONS = SURVEY_PERMISSIONS + " ORDER BY p.name"
 
 
-async def get_survey_permissions(session: AsyncSession, user_id: UserId, project_id: ProjectId, survey_id: SurveyId) -> list[PermissionName]:
-    """The permissions the user's active membership grants on the survey: those
-    of its project role and of its role on the survey (read directly, not
-    through a cached grant). None when the survey is not in the project."""
-    return list(await session.scalars(_GET_SURVEY_PERMISSIONS, {"user_id": user_id, "project_id": project_id, "survey_id": survey_id}))
+async def get_survey_permissions(conn: Connection, user_id: UserId, project_id: ProjectId, survey_id: SurveyId) -> list[PermissionName]:
+    return [row[0] for row in await conn.fetch(_GET_SURVEY_PERMISSIONS, user_id, project_id, survey_id)]

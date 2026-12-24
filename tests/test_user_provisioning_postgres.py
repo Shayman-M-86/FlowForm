@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.features.account.schemas import ProvisionUserRequest
 from app.features.account.services import account as service
 from app.models.orm import CoreBase, User
+from tests.native_db import native_connection
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
@@ -34,7 +35,7 @@ def test_provisioning_creates_once_and_returns_the_same_user():
             await connection.run_sync(CoreBase.metadata.create_all, tables=[users])
 
         async def provision():
-            async with sessions() as session:
+            async with native_connection() as session:
                 return await service.provision_user(session, request)
 
         try:

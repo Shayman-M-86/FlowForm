@@ -1,165 +1,142 @@
-"""Core session persistence; no independent transaction ownership."""
+"""Respondent session persistence. The service holds conn.transaction() through each workflow."""
 
-from itertools import product
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from sqlalchemy import Row, Select, bindparam, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.selectable import CTE
+import msgspec
+from asyncpg import Connection
 
 from app.capabilities.survey_access.tokens import SurveyAccessGrant
 from app.database.integrity import constraint_errors
-from app.features.respondent.errors import LinkAlreadyUsedError, SubjectChangedError, SurveyUnavailableError
-from app.features.respondent.repositories.resolution import PUBLIC_KEYS
-from app.models.orm import ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyVersion
-from app.models.orm.survey_link import SurveyLink
-from app.models.schema.types import SurveyId, SurveyKeyVersionId, Timestamp
-
-_GET_PUBLIC_KEYS = (
-    select(SurveyKeyVersion)
-    .options(PUBLIC_KEYS)
-    .where(SurveyKeyVersion.survey_id == bindparam("survey_id"), SurveyKeyVersion.version == bindparam("version"))
-)
+from app.features.respondent.errors import LinkAlreadyUsedError, SubjectChangedError
+from app.helpers import require
+from app.models.schema.session_completion import Completion
+from app.models.schema.types import ProtocolVersion, SubmissionSessionId, SurveyId, SurveyKeyVersionId, Timestamp
 
 
-async def get_public_keys(session: AsyncSession, survey_id: SurveyId, version: SurveyKeyVersionId) -> SurveyKeyVersion | None:
-    """The key version the access token names, public keys only, for a cache
-    miss. Retired versions are still returned: the token pinned this one."""
-    return await session.scalar(_GET_PUBLIC_KEYS, {"survey_id": survey_id, "version": version})
+class PublicKeys(msgspec.Struct, frozen=True):
+    survey_id: SurveyId
+    version: SurveyKeyVersionId
+    protocol_version: ProtocolVersion
+    public_key: bytes
+    linkage_public_key: bytes
 
 
-def start_context(linked: bool, authenticated: bool) -> CTE:
-    """Lock the survey, destination and any link used for this attempt: the
-    current version and destination, held stable through the atomic write."""
-    statement = (
-        select(ResponseStore.id)
-        .select_from(Survey)
-        .join(SurveyVersion, (SurveyVersion.id == bindparam("version_id")) & (SurveyVersion.survey_id == Survey.id))
-        .join(ResponseStore, (ResponseStore.id == bindparam("response_store_id")) & (ResponseStore.id == Survey.default_response_store_id))
-        .where(
-            Survey.id == bindparam("survey_id"),
-            Survey.project_id == bindparam("project_id"),
-            SurveyVersion.deleted_at.is_(None),
-            ResponseStore.is_active.is_(True),
-            ResponseStore.connection_reference == {"bind_key": "response"},
+# A signed grant pins this version even after retirement.
+_GET_PUBLIC_KEYS = """
+    SELECT survey_id, version, protocol_version, public_key, linkage_public_key
+    FROM survey_key_versions WHERE survey_id = $1 AND version = $2
+"""
+
+
+async def get_public_keys(conn: Connection, survey_id: SurveyId, version: SurveyKeyVersionId) -> PublicKeys | None:
+    row = await conn.fetchrow(_GET_PUBLIC_KEYS, survey_id, version)
+    return None if row is None else PublicKeys(**row)
+
+
+class NewSession(msgspec.Struct, frozen=True):
+    """Only values generated at start. The signed grant supplies all scope IDs."""
+
+    id: SubmissionSessionId
+    store_namespace: str
+    completion_token_hash: str
+    started_at: Timestamp
+    expires_at: Timestamp
+    protocol_version: ProtocolVersion
+    session_public_key: bytes
+    protected_private_key: bytes
+    protected_response_locator: bytes
+
+
+# The verified grant authorizes the start. Only the subject code needs a lookup.
+# NULL user IDs are distinct, so anonymous starts always create new subjects.
+_CREATE_SESSION = """
+    WITH existing AS (
+        SELECT id, subject_code FROM project_subjects
+        WHERE project_id = $1 AND (id = $6 OR ($6::uuid IS NULL AND user_id = $7))
+    ), created AS (
+        INSERT INTO project_subjects (id, project_id, subject_code, user_id)
+        SELECT $8, $1, $9, $7 WHERE $6::uuid IS NULL AND NOT EXISTS (SELECT FROM existing)
+        ON CONFLICT ON CONSTRAINT uq_project_subjects_project_user DO NOTHING
+        RETURNING id, subject_code
+    ), subject AS (
+        SELECT id, subject_code FROM existing
+        UNION ALL
+        SELECT id, subject_code FROM created
+    ), started AS (
+        INSERT INTO submission_sessions (
+            project_id, survey_id, survey_version_id, response_store_id, link_id,
+            project_subject_id, key_version, id, store_namespace, completion_token_hash,
+            started_at, expires_at, protocol_version, session_public_key,
+            protected_private_key, protected_response_locator
         )
+        SELECT $1, $2, $3, $4, $5, id, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
+        FROM subject
     )
-    if not linked:
-        statement = statement.where(Survey.visibility == "general")
-    else:
-        statement = statement.join(SurveyLink, SurveyLink.survey_id == Survey.id).where(
-            SurveyLink.id == bindparam("link_id"),
-            SurveyLink.is_active,
-            or_(SurveyLink.expires_at.is_(None), SurveyLink.expires_at > func.now()),
-            SurveyLink.require_authentication == authenticated,
-            SurveyLink.assigned_subject_id.is_not_distinct_from(bindparam("assigned_subject_id")),
-            or_(SurveyLink.assigned_subject_id.is_(None), SurveyLink.completion_count == 0),
-        )
-    return statement.with_for_update(read=True).cte("context")
+    SELECT subject_code FROM subject
+"""
 
 
-def start_subject(assigned: bool, authenticated: bool, context: CTE) -> CTE:
-    """The link's assigned subject, locked, or a new subject (for an account,
-    the account's existing subject in the project)."""
-    available = context.select().exists()
-    if assigned:
-        subject = select(ProjectSubject.id, ProjectSubject.subject_code).where(
-            available, ProjectSubject.project_id == bindparam("project_id"), ProjectSubject.id == bindparam("assigned_subject_id")
-        )
-        if authenticated:
-            subject = subject.where(ProjectSubject.user_id == bindparam("user_id"))
-        return subject.with_for_update(read=True).cte("subject")
-
-    create = insert(ProjectSubject).from_select(
-        ["id", "project_id", "subject_code", "user_id"],
-        select(
-            bindparam("new_subject_id", type_=ProjectSubject.id.type),
-            bindparam("project_id", type_=ProjectSubject.project_id.type),
-            bindparam("new_subject_code", type_=ProjectSubject.subject_code.type),
-            bindparam("user_id", type_=ProjectSubject.user_id.type),
-        ).where(available),
+async def create_session(conn: Connection, access: SurveyAccessGrant, record: NewSession) -> str:
+    parameters = (
+        access.project_id,
+        access.survey_id,
+        access.version_id,
+        access.response_store_id,
+        access.link_id,
+        access.assigned_subject_id,
+        access.user_id,
+        uuid4(),
+        token_urlsafe(12),
+        access.key_version,
+        record.id,
+        record.store_namespace,
+        record.completion_token_hash,
+        record.started_at,
+        record.expires_at,
+        record.protocol_version,
+        record.session_public_key,
+        record.protected_private_key,
+        record.protected_response_locator,
     )
-    if authenticated:
-        create = create.on_conflict_do_update(constraint="uq_project_subjects_project_user", set_={"user_id": create.excluded.user_id})
-    return create.returning(ProjectSubject.id, ProjectSubject.subject_code).cte("subject")
+    code = await conn.fetchval(_CREATE_SESSION, *parameters)
+    if code is None and access.assigned_subject_id is None and access.user_id is not None:
+        # A concurrent first start won the account constraint after our snapshot.
+        # No subject was returned, so the first statement inserted no session.
+        code = await conn.fetchval(_CREATE_SESSION, *parameters)
+    return require(code, SubjectChangedError)
 
 
-# The session row's values are the parameters ``session_<column>``; its subject is the one the statement finds or creates.
-SESSION_COLUMNS = SubmissionSession.__table__.columns
+_GET_COMPLETION = """
+    SELECT s.id, s.link_id, s.session_status, s.completion_revision, s.completed_at,
+           s.started_at, s.expires_at, s.store_namespace, s.survey_id, s.key_version,
+           s.protocol_version, s.protected_response_locator, k.protocol_version AS key_protocol_version,
+           k.linkage_kms_key_arn, k.wrapped_linkage_private_key
+    FROM submission_sessions s
+    JOIN survey_key_versions k ON k.survey_id = s.survey_id AND k.version = s.key_version
+    WHERE s.completion_token_hash = $1
+"""
 
 
-def start_session(linked: bool, assigned: bool, authenticated: bool) -> Select:
-    """Whether the survey is available, and the subject's code: None when the
-    subject changed. The session is inserted when both are found."""
-    context = start_context(linked, authenticated)
-    subject = start_subject(assigned, authenticated, context)
-    values = [
-        subject.c.id if column.key == "project_subject_id" else bindparam(f"session_{column.key}", type_=column.type) for column in SESSION_COLUMNS
-    ]
-    started = insert(SubmissionSession).from_select(SESSION_COLUMNS.keys(), select(*values)).cte("started")
-    return select(context.select().exists().label("available"), select(subject.c.subject_code).scalar_subquery().label("code")).add_cte(started)
+async def get_completion(conn: Connection, token_hash: str) -> Completion | None:
+    row = await conn.fetchrow(_GET_COMPLETION, token_hash)
+    return None if row is None else Completion(**row)
 
 
-# One statement per shape, by (linked, assigned, authenticated).
-_CREATE_SESSION = {shape: start_session(*shape) for shape in product((False, True), repeat=3)}
-
-
-async def create_session(session: AsyncSession, access: SurveyAccessGrant, record: SubmissionSession) -> str:
-    statement = _CREATE_SESSION[access.link_id is not None, access.assigned_subject_id is not None, access.user_id is not None]
-    parameters = {
-        "project_id": access.project_id,
-        "survey_id": access.survey_id,
-        "version_id": access.version_id,
-        "response_store_id": access.response_store_id,
-        "link_id": access.link_id,
-        "assigned_subject_id": access.assigned_subject_id,
-        "user_id": access.user_id,
-        "new_subject_id": uuid4(),
-        "new_subject_code": token_urlsafe(12),
-    }
-    parameters.update({f"session_{column.key}": getattr(record, column.key) for column in SESSION_COLUMNS if column.key != "project_subject_id"})
-    result = (await session.execute(statement, parameters)).one()
-    if not result.available:
-        raise SurveyUnavailableError
-    if result.code is None:
-        raise SubjectChangedError
-    return result.code
-
-
-_LOCK_COMPLETION = (
-    select(SubmissionSession, SurveyKeyVersion)
-    .join(
-        SurveyKeyVersion,
-        (SurveyKeyVersion.survey_id == SubmissionSession.survey_id) & (SurveyKeyVersion.version == SubmissionSession.key_version),
+_COMPLETE_SESSION = """
+    WITH completed AS (
+        UPDATE submission_sessions SET session_status = 'completed', completed_at = $2, completion_revision = $3
+        WHERE id = $1 AND session_status = 'in_progress' AND expires_at > $2
+        RETURNING link_id
+    ), counted AS (
+        UPDATE survey_links SET completion_count = completion_count + 1
+        WHERE id = (SELECT link_id FROM completed)
     )
-    .where(SubmissionSession.completion_token_hash == bindparam("token_hash"))
-    .with_for_update(of=SubmissionSession)
-)
+    SELECT EXISTS (SELECT FROM completed)
+"""
 
 
-async def lock_completion(session: AsyncSession, token_hash: str) -> Row | None:
-    """The session the completion credential names, locked, with its survey key."""
-    return (await session.execute(_LOCK_COMPLETION, {"token_hash": token_hash})).one_or_none()
-
-
-_COMPLETE_LINK = (
-    update(SurveyLink)
-    .where(SurveyLink.id == bindparam("link_id"))
-    .values(completion_count=SurveyLink.completion_count + 1)
-    .execution_options(synchronize_session=False)
-)
-_COMPLETE_SESSION = (
-    update(SubmissionSession)
-    .where(SubmissionSession.id == bindparam("session_id"))
-    .values(session_status="completed", completed_at=bindparam("completed_at"), completion_revision=bindparam("revision"))
-    .execution_options(synchronize_session=False)
-)
-
-
-async def mark_completed(session: AsyncSession, record: SubmissionSession, revision: int, completed_at: Timestamp) -> None:
-    if record.link_id is not None:
-        with constraint_errors({"ck_survey_links_completions": LinkAlreadyUsedError}):
-            await session.execute(_COMPLETE_LINK, {"link_id": record.link_id})
-    await session.execute(_COMPLETE_SESSION, {"session_id": record.id, "revision": revision, "completed_at": completed_at})
+async def mark_completed(conn: Connection, record: Completion, revision: int, completed_at: Timestamp) -> bool:
+    """Only the winning transition contributes a completion to the link."""
+    with constraint_errors({"ck_survey_links_completions": LinkAlreadyUsedError}):
+        return await conn.fetchval(_COMPLETE_SESSION, record.id, completed_at, revision) is True

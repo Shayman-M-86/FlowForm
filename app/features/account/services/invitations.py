@@ -15,7 +15,7 @@ member with the invitation's role; the role is always a custom role of the
 project, since sending refuses the Owner role and deleting a role clears it.
 """
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.features.account import repository
@@ -31,17 +31,17 @@ from app.models.schema.types import Email, InvitationId, UserId
 from app.repositories import users
 
 
-async def join(session: AsyncSession, user_id: UserId, email: Email, invitation_id: InvitationId) -> MembershipResponse:
+async def join(conn: Connection, user_id: UserId, email: Email, invitation_id: InvitationId) -> MembershipResponse:
     invitation = require(
-        await repository.accept_pending(session, user_id, email, invitation_id),
+        await repository.accept_pending(conn, user_id, email, invitation_id),
         InvitationUnavailableError,
     )
-    return await repository.insert_membership(session, user_id, invitation)
+    return await repository.insert_membership(conn, user_id, invitation)
 
 
-async def preview_invitation(session: AsyncSession, token: str) -> InvitationPreviewResponse:
+async def preview_invitation(conn: Connection, token: str) -> InvitationPreviewResponse:
     """Any invitation, whatever its status, to anyone holding its token."""
-    return require(await repository.get_preview(session, token_hash(token)), InvitationUnavailableError)
+    return require(await repository.get_preview(conn, token_hash(token)), InvitationUnavailableError)
 
 
 class AccountInvitationService(FeatureService):
@@ -50,36 +50,36 @@ class AccountInvitationService(FeatureService):
     def __init__(self, auth0: Auth0Management) -> None:
         self.auth0 = auth0
 
-    async def verified_email(self, session: AsyncSession, user_id: UserId) -> Email:
-        account = require(await users.get_identity(session, user_id), EmailNotVerifiedError)
+    async def verified_email(self, conn: Connection, user_id: UserId) -> Email:
+        account = require(await users.get_identity(conn, user_id), EmailNotVerifiedError)
         if not account.email_verified:
             identity = await self.auth0.get_email(account.auth0_user_id)
             if not identity.verified or (identity.email or "").casefold() != account.email.casefold():
                 raise EmailNotVerifiedError
-            await users.set_email_verified(session, user_id, account.email)
+            await users.set_email_verified(conn, user_id, account.email)
         return account.email
 
-    async def list_invitations(self, session: AsyncSession, user_id: UserId) -> list[MyInvitationResponse]:
-        async with session.begin():
-            email = await self.verified_email(session, user_id)
-            return await repository.list_pending(session, email)
+    async def list_invitations(self, conn: Connection, user_id: UserId) -> list[MyInvitationResponse]:
+        async with conn.transaction():
+            email = await self.verified_email(conn, user_id)
+            return await repository.list_pending(conn, email)
 
-    async def accept_invitation(self, session: AsyncSession, user_id: UserId, invitation_id: InvitationId) -> MembershipResponse:
-        async with session.begin():
-            email = await self.verified_email(session, user_id)
-            return await join(session, user_id, email, invitation_id)
+    async def accept_invitation(self, conn: Connection, user_id: UserId, invitation_id: InvitationId) -> MembershipResponse:
+        async with conn.transaction():
+            email = await self.verified_email(conn, user_id)
+            return await join(conn, user_id, email, invitation_id)
 
-    async def decline_invitation(self, session: AsyncSession, user_id: UserId, invitation_id: InvitationId) -> None:
-        async with session.begin():
-            email = await self.verified_email(session, user_id)
-            if not await repository.decline_pending(session, email, invitation_id):
+    async def decline_invitation(self, conn: Connection, user_id: UserId, invitation_id: InvitationId) -> None:
+        async with conn.transaction():
+            email = await self.verified_email(conn, user_id)
+            if not await repository.decline_pending(conn, email, invitation_id):
                 raise InvitationUnavailableError
 
-    async def accept_invitation_by_token(self, session: AsyncSession, user_id: UserId, token: str) -> MembershipResponse:
-        async with session.begin():
-            invitation_id = require(await repository.find_by_token(session, token_hash(token)), InvitationUnavailableError)
-            account = require(await users.get_identity(session, user_id), AccountNotFoundError)
-            membership = await join(session, user_id, account.email, invitation_id)
-            await users.set_email_verified(session, user_id, account.email)
+    async def accept_invitation_by_token(self, conn: Connection, user_id: UserId, token: str) -> MembershipResponse:
+        async with conn.transaction():
+            invitation_id = require(await repository.find_by_token(conn, token_hash(token)), InvitationUnavailableError)
+            account = require(await users.get_identity(conn, user_id), AccountNotFoundError)
+            membership = await join(conn, user_id, account.email, invitation_id)
+            await users.set_email_verified(conn, user_id, account.email)
         await self.auth0.mark_email_verified(account.auth0_user_id, account.email)
         return membership

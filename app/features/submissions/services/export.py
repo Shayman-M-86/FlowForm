@@ -7,12 +7,12 @@ from collections.abc import Sequence
 from typing import Literal
 
 import msgspec
-from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.features.submissions.schemas import ExportFields, ResultsExport, SubmissionSessionSummary
+from app.models.schema.recovery import SessionMaterial
 from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document.answers import ClearedAnswer
 from app.models.schema.types import SubmissionSessionId, SurveyId, SurveyKeyVersionId
@@ -69,7 +69,7 @@ def format_export(rows: list[dict], format: Literal["csv", "json"], survey_id: i
 
 
 async def batch_snapshots(
-    response_session: AsyncSession, recovery: ResponseRecovery, batch: Sequence[Row]
+    response_conn: Connection, recovery: ResponseRecovery, batch: Sequence[SessionMaterial]
 ) -> dict[SubmissionSessionId, SubmissionSnapshot]:
     """Recover one batch with one response read and one open per survey key.
 
@@ -79,18 +79,18 @@ async def batch_snapshots(
     linkage_keys: dict[tuple[SurveyId, SurveyKeyVersionId], HybridPrivateKey] = {}
     private_keys: dict[tuple[SurveyId, SurveyKeyVersionId], HybridPrivateKey] = {}
     locators = {}
-    for row in batch:
-        record, key = row.SubmissionSession, row.SurveyKeyVersion
+    for record in batch:
+        key = record.linkage_key
         identity = (key.survey_id, key.version)
         if identity not in linkage_keys:
             linkage_keys[identity] = await recovery.keys.linkage(key)
         locators[record.id] = await recovery.locator(record, key, linkage=linkage_keys[identity])
-    stored = await responses.get_responses(response_session, locators.values())
+    stored = await responses.get_responses(response_conn, locators.values())
     snapshots = {}
-    for row in batch:
-        record, locator = row.SubmissionSession, locators[row.SubmissionSession.id]
+    for record in batch:
+        locator = locators[record.id]
         if (response := stored.get(bytes(locator))) is not None:
-            key = row.SurveyKeyVersion
+            key = record.key
             identity = (key.survey_id, key.version)
             if identity not in private_keys:
                 private_keys[identity] = await recovery.keys.private(key)

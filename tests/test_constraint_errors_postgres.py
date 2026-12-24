@@ -5,8 +5,8 @@ import os
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, insert, literal, select, text
-from sqlalchemy.exc import IntegrityError
+from asyncpg import IntegrityConstraintViolationError
+from sqlalchemy import func, insert, select
 
 from app.database.integrity import violated_constraint
 from app.features.account import repository as account
@@ -25,9 +25,10 @@ from app.features.subjects import repository as subjects
 from app.features.subjects.errors import SubjectCodeConflictError
 from app.features.surveys import errors as survey_errors
 from app.features.surveys.repositories import surveys
-from app.features.surveys.schemas import CreateSurveyRequest
+from app.features.surveys.schemas import CreateSurveyRequest, UpdateSurveyRequest
 from app.models.orm import ProjectMembership, ProjectSubject
 from app.models.schema.types import ProjectId, SubjectId, SurveyId
+from tests.native_db import native_connection
 from tests.test_respondents_postgres import ANN, BEN, PROJECT, SURVEY
 from tests.test_respondents_postgres import database as database
 
@@ -37,9 +38,9 @@ pytestmark = pytest.mark.skipif(not os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 @pytest.mark.parametrize("kind", ["project", "project_role", "survey_role", "survey"])
 def test_duplicate_creates_and_updates_raise_the_same_conflict(database, kind):
     async def scenario():
-        async with database() as session, session.begin():
+        async with native_connection() as session, session.transaction():
             # The shared fixture seeds explicit IDs without advancing these sequences.
-            await session.execute(text("SELECT setval('projects_id_seq', 100), setval('surveys_id_seq', 100)"))
+            await session.execute("SELECT setval('projects_id_seq', 100), setval('surveys_id_seq', 100)")
             if kind == "project":
                 project = await projects.create_project(session, ANN, CreateProjectRequest(name="Other", slug="other"))
 
@@ -57,7 +58,7 @@ def test_duplicate_creates_and_updates_raise_the_same_conflict(database, kind):
                     return surveys.create_survey(s, ANN, PROJECT, CreateSurveyRequest(title="Other", visibility="general", public_slug="other"))
 
                 def update(s):
-                    return surveys.update_survey(s, PROJECT, SURVEY, {"public_slug": "other"})
+                    return surveys.update_survey(s, PROJECT, SURVEY, UpdateSurveyRequest(visibility="general", public_slug="other"))
 
                 expected = survey_errors.SurveySlugConflictError
             else:
@@ -78,17 +79,17 @@ def test_duplicate_creates_and_updates_raise_the_same_conflict(database, kind):
 
         for operation in (create, update):
             with pytest.raises(expected) as raised:
-                async with database() as session, session.begin():
+                async with native_connection() as session, session.transaction():
                     await operation(session)
-            assert isinstance(raised.value.__cause__, IntegrityError)
+            assert isinstance(raised.value.__cause__, IntegrityConstraintViolationError)
 
     asyncio.run(scenario())
 
 
 def test_a_missing_project_during_survey_creation_is_not_a_slug_conflict(database):
     async def scenario():
-        with pytest.raises(IntegrityError) as raised:
-            async with database() as session, session.begin():
+        with pytest.raises(IntegrityConstraintViolationError) as raised:
+            async with native_connection() as session, session.transaction():
                 await surveys.create_survey(session, ANN, ProjectId(999), CreateSurveyRequest(title="Study"))
         assert violated_constraint(raised.value) == "surveys_project_id_fkey"
 
@@ -119,12 +120,12 @@ def test_only_a_subject_code_conflict_is_reported_as_a_subject_code_conflict(dat
             "ck_project_subjects_alias_has_no_account": {"canonical_subject_id": first.id},
             "fk_project_subjects_canonical_subject": {"canonical_subject_id": uuid4(), "user_id": None},
         }[constraint]
-        expected = SubjectCodeConflictError if constraint == "uq_project_subjects_project_subject_code" else IntegrityError
+        expected = SubjectCodeConflictError if constraint == "uq_project_subjects_project_subject_code" else IntegrityConstraintViolationError
         with pytest.raises(expected) as raised:
-            async with database() as session, session.begin():
+            async with native_connection() as session, session.transaction():
                 await subjects.update_subject(session, PROJECT, second.id, columns)
         error = raised.value.__cause__ if expected is SubjectCodeConflictError else raised.value
-        assert isinstance(error, IntegrityError)
+        assert isinstance(error, IntegrityConstraintViolationError)
         assert violated_constraint(error) == constraint
 
     asyncio.run(scenario())
@@ -132,13 +133,13 @@ def test_only_a_subject_code_conflict_is_reported_as_a_subject_code_conflict(dat
 
 def test_an_existing_membership_raises_and_rolls_back(database):
     async def scenario():
-        async with database() as session, session.begin():
-            invitation = (await session.execute(select(literal(PROJECT).label("project_id"), literal(None).label("role_id")))).one()
+        async with native_connection() as session, session.transaction():
+            invitation = account.AcceptedInvitation(PROJECT, None)
             await account.insert_membership(session, ANN, invitation)
         with pytest.raises(AlreadyMemberError) as raised:
-            async with database() as session, session.begin():
+            async with native_connection() as session, session.transaction():
                 await account.insert_membership(session, ANN, invitation)
-        assert isinstance(raised.value.__cause__, IntegrityError)
+        assert isinstance(raised.value.__cause__, IntegrityConstraintViolationError)
         assert violated_constraint(raised.value.__cause__) == "uq_project_memberships_user_project"
         async with database() as session:
             assert await session.scalar(select(func.count()).select_from(ProjectMembership)) == 1
@@ -148,11 +149,11 @@ def test_an_existing_membership_raises_and_rolls_back(database):
 
 def test_missing_rows_still_return_none_or_false(database):
     async def scenario():
-        async with database() as session, session.begin():
+        async with native_connection() as session, session.transaction():
             assert await projects.update_project(session, ProjectId(999), UpdateProjectRequest(name="Missing")) is None
-            assert await surveys.update_survey(session, PROJECT, SurveyId(999), {"title": "Missing"}) is None
-            assert await subjects.update_subject(session, PROJECT, SubjectId(uuid4()), {"name": "Missing"}) is None
+            assert await surveys.update_survey(session, PROJECT, SurveyId(999), UpdateSurveyRequest(title="Missing")) is None
             assert await projects.delete_project(session, ProjectId(999)) is False
             assert await surveys.delete_survey(session, PROJECT, SurveyId(999)) is False
+            assert await subjects.update_subject(session, PROJECT, SubjectId(uuid4()), {"name": "Missing"}) is None
 
     asyncio.run(scenario())

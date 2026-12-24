@@ -20,6 +20,7 @@ import pstats
 import re
 import time
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from statistics import median
 from urllib.parse import parse_qs, urlsplit
@@ -35,6 +36,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.app import create_app
+from app.database.native import NativeDatabase
 from app.models.orm import CoreBase, Permission, ResponseBase, User
 from app.models.schema.permissions import PERMISSIONS
 from tests.latency_support import LocalKMS, Postgres, docker_postgres, http_server, survey_data
@@ -80,6 +82,34 @@ class Statements:
         @event.listens_for(engine.sync_engine, "connect")
         def connect(dbapi_connection, record) -> None:
             self.counts[f"{name}.connect"] += 1
+
+    def attach_native(self, monkeypatch, settings) -> None:
+        """Observe only application queries, excluding the pool's reset SQL."""
+        acquire = NativeDatabase.acquire
+        seen = set()
+
+        @asynccontextmanager
+        async def measured(database):
+            name = "core" if database.database is settings.database.core else "response"
+
+            def log(record):
+                sql = " ".join(record.query.split())
+                command = sql.rstrip(";").lower()
+                if command in {"begin", "commit", "rollback"}:
+                    self.counts[f"{name}.{command}"] += 1
+                else:
+                    self.counts[f"{name}.sql"] += 1
+                    self.sql.append(f"[{name}] {sql}")
+
+            async with acquire(database) as conn:
+                key = (name, conn.get_server_pid())
+                if key not in seen:
+                    seen.add(key)
+                    self.counts[f"{name}.connect"] += 1
+                with conn.query_logger(log):
+                    yield conn
+
+        monkeypatch.setattr(NativeDatabase, "acquire", measured)
 
     def reset(self) -> None:
         self.counts.clear()
@@ -320,8 +350,9 @@ def test_api_latency(docker_postgres: Postgres, monkeypatch, mock_user_auth):
         tracing={"enabled": False},
         logging={"level": "WARNING"},
     )
-    app = create_app(settings)
     statements = Statements()
+    statements.attach_native(monkeypatch, settings)
+    app = create_app(settings)
     for name, config in zip(("core", "response"), app.plugins.get(SQLAlchemyPlugin).config, strict=True):
         engine = config.get_engine()
         assert isinstance(engine, AsyncEngine)

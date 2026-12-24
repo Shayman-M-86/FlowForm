@@ -1,7 +1,6 @@
 """Survey workflows own their transactions; request state is passed per call."""
 
-from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.features.surveys.errors import SurveyNotFoundError
 from app.features.surveys.repositories import surveys as repository
@@ -10,52 +9,35 @@ from app.helpers import require
 from app.models.schema.types import ProjectId, SurveyId, UserId
 
 
-def read_survey(row: Row) -> SurveyResponse:
-    """A survey read with the number of its published version."""
-    survey = row.Survey
-    return SurveyResponse(
-        id=survey.id,
-        project_id=survey.project_id,
-        title=survey.title,
-        visibility=survey.visibility,
-        public_slug=survey.public_slug,
-        default_response_store_id=survey.default_response_store_id,
-        published_version_number=row.published_version_number,
-        created_by_user_id=survey.created_by_user_id,
-        created_at=survey.created_at,
-        updated_at=survey.updated_at,
-    )
+async def list_surveys(conn: Connection, project_id: ProjectId) -> list[SurveyResponse]:
+    return await repository.list_surveys(conn, project_id)
 
 
-async def list_surveys(session: AsyncSession, project_id: ProjectId) -> list[SurveyResponse]:
-    return [read_survey(row) for row in await repository.list_surveys(session, project_id)]
+async def create_survey(conn: Connection, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> SurveyResponse:
+    async with conn.transaction():
+        row = await repository.create_survey(conn, user_id, project_id, data)
+    return row
 
 
-async def create_survey(session: AsyncSession, user_id: UserId, project_id: ProjectId, data: CreateSurveyRequest) -> SurveyResponse:
-    async with session.begin():
-        row = await repository.create_survey(session, user_id, project_id, data)
-    return read_survey(row)
+async def get_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> SurveyResponse:
+    row = require(await repository.get_survey(conn, project_id, survey_id), SurveyNotFoundError)
+    return row
 
 
-async def get_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyResponse:
-    row = require(await repository.get_survey(session, project_id, survey_id), SurveyNotFoundError)
-    return read_survey(row)
-
-
-async def get_my_permissions(session: AsyncSession, user_id: UserId, project_id: ProjectId, survey_id: SurveyId) -> SurveyPermissionsResponse:
+async def get_my_permissions(conn: Connection, user_id: UserId, project_id: ProjectId, survey_id: SurveyId) -> SurveyPermissionsResponse:
     """What the user's project role and survey role together grant on the survey."""
-    return SurveyPermissionsResponse(permissions=await repository.get_survey_permissions(session, user_id, project_id, survey_id))
+    return SurveyPermissionsResponse(permissions=await repository.get_survey_permissions(conn, user_id, project_id, survey_id))
 
 
-async def update_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: UpdateSurveyRequest) -> SurveyResponse:
-    async with session.begin():
-        row = require(await repository.update_survey(session, project_id, survey_id, data.model_dump(exclude_unset=True)), SurveyNotFoundError)
-    return read_survey(row)
+async def update_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId, data: UpdateSurveyRequest) -> SurveyResponse:
+    async with conn.transaction():
+        row = require(await repository.update_survey(conn, project_id, survey_id, data), SurveyNotFoundError)
+    return row
 
 
-async def delete_survey(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> None:
+async def delete_survey(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> None:
     """Submission sessions hold the only locators to their encrypted responses,
     so a survey with any is not deleted: its responses are deleted first."""
-    async with session.begin():
-        if not await repository.delete_survey(session, project_id, survey_id):
+    async with conn.transaction():
+        if not await repository.delete_survey(conn, project_id, survey_id):
             raise SurveyNotFoundError

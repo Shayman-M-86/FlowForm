@@ -2,8 +2,7 @@
 
 from time import time
 
-from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.capabilities.email.service import EmailService
@@ -16,13 +15,13 @@ from app.features.surveys.errors import (
     SurveyNotFoundError,
 )
 from app.features.surveys.repositories import links as repository
+from app.features.surveys.repositories.links import Link
 from app.features.surveys.schemas import CreateLinkRequest, LinkResponse, LinkUrlResponse, UpdateLinkRequest
 from app.helpers import require
-from app.models.orm import SurveyLink
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
 
 
-def link_url(link: SurveyLink, respond_url: str, intro: SurveyIntro, invitations: SurveyInvitations) -> str:
+def link_url(link: Link, respond_url: str, intro: SurveyIntro, invitations: SurveyInvitations) -> str:
     welcome = welcome_page(intro)
     invitation = invitations.sign(
         {
@@ -38,7 +37,7 @@ def link_url(link: SurveyLink, respond_url: str, intro: SurveyIntro, invitations
     return f"{respond_url}#invitation={invitation}&welcome={welcome.encoded}"
 
 
-def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkResponse:
+def read_link(link: Link) -> LinkResponse:
     return LinkResponse(
         id=link.id,
         name=link.name,
@@ -47,7 +46,7 @@ def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkRespo
         require_authentication=link.require_authentication,
         assignment_source=link.assignment_source,
         assigned_subject_id=link.assigned_subject_id,
-        assigned_subject_email=assigned_subject_email,
+        assigned_subject_email=link.assigned_subject_email,
         expires_at=link.expires_at,
         completion_count=link.completion_count,
         emailed_at=link.emailed_at,
@@ -55,14 +54,13 @@ def read_link(link: SurveyLink, assigned_subject_email: str | None) -> LinkRespo
     )
 
 
-def check_link(row: Row) -> None:
+def check_link(row: Link) -> None:
     """The link as written keeps the link rules. Each workflow writes first and
     checks what the write returned, so a refused change rolls back with its
     transaction. Authenticated assignments need a verifiable recipient."""
-    link = row.SurveyLink
     if (
-        link.require_authentication
-        and link.assigned_subject_id is not None
+        row.require_authentication
+        and row.assigned_subject_id is not None
         and row.assigned_subject_email is None
         and row.assigned_subject_user_id is None
     ):
@@ -77,48 +75,44 @@ class SurveyLinkService(FeatureService):
         self.invitations = invitations
         self.respond_url = f"{site_url.rstrip('/')}/respond"
 
-    async def intro(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
-        row = require(await repository.get_intro(session, project_id, survey_id), SurveyNotFoundError)
-        return SurveyIntro(title=row.title, description=row.description)
+    async def intro(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
+        return require(await repository.get_intro(conn, project_id, survey_id), SurveyNotFoundError)
 
-    async def list_links(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> list[LinkResponse]:
-        return [read_link(row.SurveyLink, row.assigned_subject_email) for row in await repository.list_links(session, project_id, survey_id)]
+    async def list_links(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> list[LinkResponse]:
+        return [read_link(row) for row in await repository.list_links(conn, project_id, survey_id)]
 
-    async def get_url(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
-        link = require(await repository.get_link(session, project_id, survey_id, link_id), LinkNotFoundError)
-        return LinkUrlResponse(url=link_url(link, self.respond_url, await self.intro(session, project_id, survey_id), self.invitations))
+    async def get_url(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
+        link = require(await repository.get_link(conn, project_id, survey_id, link_id), LinkNotFoundError)
+        return LinkUrlResponse(url=link_url(link, self.respond_url, await self.intro(conn, project_id, survey_id), self.invitations))
 
-    async def create_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
-        async with session.begin():
-            row = await repository.insert_link(session, project_id, survey_id, data)
+    async def create_link(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
+        async with conn.transaction():
+            row = await repository.insert_link(conn, project_id, survey_id, data)
             check_link(row)
-        return read_link(row.SurveyLink, row.assigned_subject_email)
+        return read_link(row)
 
     async def update_link(
-        self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, data: UpdateLinkRequest
+        self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId, data: UpdateLinkRequest
     ) -> LinkResponse:
-        async with session.begin():
-            row = require(
-                await repository.update_link(session, project_id, survey_id, link_id, data.model_dump(exclude_unset=True)), LinkNotFoundError
-            )
+        async with conn.transaction():
+            row = require(await repository.update_link(conn, project_id, survey_id, link_id, data.model_dump(exclude_unset=True)), LinkNotFoundError)
             if data.model_fields_set & {"assigned_subject_id", "require_authentication"}:
                 check_link(row)
-        return read_link(row.SurveyLink, row.assigned_subject_email)
+        return read_link(row)
 
-    async def delete_link(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> None:
-        async with session.begin():
-            if not await repository.delete_link(session, project_id, survey_id, link_id):
+    async def delete_link(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> None:
+        async with conn.transaction():
+            if not await repository.delete_link(conn, project_id, survey_id, link_id):
                 raise LinkNotFoundError
 
-    async def send_email(self, session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkResponse:
+    async def send_email(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkResponse:
         """Email the link's url to its assigned subject. ``emailed_at`` is set
         first and commits only once the email is sent, so a refused or failed
         send leaves it unset."""
-        async with session.begin():
-            row = require(await repository.mark_emailed(session, project_id, survey_id, link_id), LinkNotFoundError)
-            recipient = require(row.assigned_subject_email, LinkNoRecipientError)
-            intro = await self.intro(session, project_id, survey_id)
-            link = row.SurveyLink
+        async with conn.transaction():
+            link = require(await repository.mark_emailed(conn, project_id, survey_id, link_id), LinkNotFoundError)
+            recipient = require(link.assigned_subject_email, LinkNoRecipientError)
+            intro = await self.intro(conn, project_id, survey_id)
             await self.email.send(
                 to=recipient,
                 subject=f"You're invited to complete {intro.title}",
@@ -128,4 +122,4 @@ class SurveyLinkService(FeatureService):
                 survey_url=link_url(link, self.respond_url, intro, self.invitations),
                 expires_at=link.expires_at,
             )
-        return read_link(link, recipient)
+        return read_link(link)

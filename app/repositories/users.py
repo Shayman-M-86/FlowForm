@@ -1,30 +1,28 @@
-"""User identity and verification queries shared by account features."""
+"""User identity and verification shared by account workflows."""
 
-from sqlalchemy import Row, bindparam, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+import msgspec
+from asyncpg import Connection
 
-from app.models.orm import User
-from app.models.schema.types import Email, UserId
-
-_GET_IDENTITY = select(User.auth0_user_id, User.email, User.email_verified).where(User.id == bindparam("user_id"))
+from app.models.schema.types import Auth0UserId, Email, UserId
 
 
-async def get_identity(session: AsyncSession, user_id: UserId) -> Row | None:
-    """The user's ``auth0_user_id``, ``email`` and ``email_verified``, or None
-    when the user has been deleted since their token was issued."""
-    return (await session.execute(_GET_IDENTITY, {"user_id": user_id})).one_or_none()
+class Identity(msgspec.Struct, frozen=True):
+    auth0_user_id: Auth0UserId
+    email: Email
+    email_verified: bool
 
 
-# ``email`` names a users column, so the address compared is ``verified_email``.
-_SET_EMAIL_VERIFIED = (
-    update(User)
-    .where(User.id == bindparam("user_id"), User.email == bindparam("verified_email"))
-    .values(email_verified=True)
-    .execution_options(synchronize_session=False)
-)
+_GET_IDENTITY = "SELECT auth0_user_id, email, email_verified FROM users WHERE id = $1"
 
 
-async def set_email_verified(session: AsyncSession, user_id: UserId, email: Email) -> None:
-    """Only while ``email`` is still the user's address, so a verification of an
-    address the user has since changed is not applied to the new one."""
-    await session.execute(_SET_EMAIL_VERIFIED, {"user_id": user_id, "verified_email": email})
+async def get_identity(conn: Connection, user_id: UserId) -> Identity | None:
+    row = await conn.fetchrow(_GET_IDENTITY, user_id)
+    return None if row is None else Identity(**row)
+
+
+# Do not carry verification across a concurrent change of address.
+_SET_EMAIL_VERIFIED = "UPDATE users SET email_verified = true WHERE id = $1 AND email = $2"
+
+
+async def set_email_verified(conn: Connection, user_id: UserId, email: Email) -> None:
+    await conn.execute(_SET_EMAIL_VERIFIED, user_id, email)

@@ -11,9 +11,8 @@ import pytest
 from app.features.projects.errors import ProjectRoleNameConflictError, ProjectRoleNotFoundError, SystemRoleProtectedError
 from app.features.projects.schemas import CreateRoleRequest, RoleResponse, UpdateRoleRequest
 from app.features.projects.services import roles as service
-from app.models.orm import Permission, ProjectRole
 from app.models.schema.types import ProjectId, ProjectRoleId, UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -129,10 +128,6 @@ def role_repository(monkeypatch):
     """The repository the role service uses, over one stored role."""
     state: dict[str, Any] = {"system": False, "exists": True, "permissions": {"survey:view"}, "calls": []}
 
-    async def lock_project_role(session, project_id, role_id):
-        state["calls"].append("lock")
-        return state["system"] if state["exists"] else None
-
     async def update_project_role(session, project_id, role_id, data):
         state["calls"].append("update")
 
@@ -153,13 +148,11 @@ def role_repository(monkeypatch):
         return state["exists"]
 
     async def read_project_role(session, project_id, role_id):
-        role = ProjectRole(project_id=project_id, name="Analyst", is_system_role=state["system"])
-        role.id, role.created_at = role_id, datetime.now(UTC)
-        role.permissions = [Permission(name=name) for name in state["permissions"]]
-        return role
+        return msgspec.structs.replace(
+            ROLE, id=role_id, project_id=project_id, is_system_role=state["system"], permissions=sorted(state["permissions"])
+        )
 
     for function in (
-        lock_project_role,
         is_system_role,
         update_project_role,
         clear_project_permissions,
@@ -172,26 +165,26 @@ def role_repository(monkeypatch):
 
 
 def update(transaction, data):
-    return asyncio.run(service.update_project_role(session(transaction), ProjectId(1), ProjectRoleId(7), data))
+    return asyncio.run(service.update_project_role(connection(transaction), ProjectId(1), ProjectRoleId(7), data))
 
 
 def delete(transaction):
-    return asyncio.run(service.delete_project_role(session(transaction), ProjectId(1), ProjectRoleId(7)))
+    return asyncio.run(service.delete_project_role(connection(transaction), ProjectId(1), ProjectRoleId(7)))
 
 
 def test_role_update_replaces_permissions_only_when_given(role_repository, transaction):
     updated = update(transaction, UpdateRoleRequest(permissions=frozenset({"survey:edit", "submission:view"})))
     assert updated.permissions == ["submission:view", "survey:edit"]
-    assert role_repository["calls"] == ["lock", "update", "clear", "assign"]
+    assert role_repository["calls"] == ["read", "update", "clear", "assign"]
     role_repository["calls"].clear()
     assert update(transaction, UpdateRoleRequest(name="Renamed")).permissions == ["submission:view", "survey:edit"]
-    assert role_repository["calls"] == ["lock", "update"]
+    assert role_repository["calls"] == ["read", "update"]
     assert transaction.outcome == "committed"
 
 
 def test_system_roles_are_never_changed_or_deleted(role_repository):
     role_repository["system"] = True
-    for operation, read in [(lambda t: update(t, UpdateRoleRequest(permissions=frozenset())), "lock"), (delete, "read")]:
+    for operation, read in [(lambda t: update(t, UpdateRoleRequest(permissions=frozenset())), "read"), (delete, "read")]:
         role_repository["calls"].clear()
         transaction = Transaction()
         with pytest.raises(SystemRoleProtectedError):

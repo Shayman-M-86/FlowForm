@@ -7,7 +7,7 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.api.services import Service
-from app.database.sessions import DbSession
+from app.database.native import DbConnection
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse
 from app.features.surveys.services import versions as service
 from app.features.surveys.services.versions import SurveyPublishService
@@ -18,8 +18,8 @@ ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
 
 
 @get(ROUTE + "/versions", opt={"permission": PERMISSIONS.survey.view})
-async def list_versions(project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession) -> list[VersionResponse]:
-    return await service.list_versions(core_session, survey_id)
+async def list_versions(project_id: PathProjectId, survey_id: PathSurveyId, core_conn: DbConnection) -> list[VersionResponse]:
+    return await service.list_versions(core_conn, survey_id)
 
 
 @post(ROUTE + "/versions", opt={"permission": PERMISSIONS.survey.create})
@@ -27,18 +27,18 @@ async def create_version(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
     data: JSONBody[CreateVersionRequest | None] = None,
 ) -> VersionResponse:
     """A new draft: empty, or a copy of the content of version ``copy_from``."""
-    return await service.create_version(core_session, request.user, survey_id, data)
+    return await service.create_version(core_conn, request.user, survey_id, data)
 
 
 @get(ROUTE + "/versions/{version_number:int}", opt={"permission": PERMISSIONS.survey.view})
 async def get_version(
-    project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
+    project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_conn: DbConnection
 ) -> VersionDetailResponse:
-    return await service.get_version(core_session, survey_id, version_number)
+    return await service.get_version(core_conn, survey_id, version_number)
 
 
 @put(ROUTE + "/versions/{version_number:int}/content", opt={"permission": PERMISSIONS.survey.edit})
@@ -47,9 +47,9 @@ async def save_content(
     survey_id: PathSurveyId,
     version_number: PathVersionNumber,
     data: JSONBody[SaveContentRequest],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> VersionResponse:
-    return await service.save_content(core_session, survey_id, version_number, data)
+    return await service.save_content(core_conn, survey_id, version_number, data)
 
 
 @post(
@@ -61,10 +61,10 @@ async def publish_version(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     version_number: PathVersionNumber,
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_publish_service: Service[SurveyPublishService],
 ) -> VersionResponse:
-    return await survey_publish_service.publish_version(core_session, survey_id, version_number)
+    return await survey_publish_service.publish_version(core_conn, survey_id, version_number)
 
 
 @post(
@@ -73,9 +73,9 @@ async def publish_version(
     opt={"permission": PERMISSIONS.survey.archive},
 )
 async def archive_version(
-    project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_session: DbSession
+    project_id: PathProjectId, survey_id: PathSurveyId, version_number: PathVersionNumber, core_conn: DbConnection
 ) -> VersionResponse:
-    return await service.archive_version(core_session, survey_id, version_number)
+    return await service.archive_version(core_conn, survey_id, version_number)
 
 
 router = Router(

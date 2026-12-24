@@ -12,7 +12,7 @@ from app.features.projects.errors import ProjectHasSubmissionsError, ProjectNotF
 from app.features.projects.schemas import ProjectPermissionsResponse, ProjectResponse, UpdateProjectRequest
 from app.features.projects.services import projects as service
 from app.models.schema.types import ProjectId, UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
 
@@ -177,17 +177,17 @@ def project_repository(monkeypatch):
 
 def test_a_project_is_deleted_unless_it_has_submissions(project_repository):
     transaction = Transaction()
-    asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
+    asyncio.run(service.delete_project(connection(transaction), ProjectId(1)))
     assert project_repository["calls"] == ["delete"] and transaction.outcome == "committed"
 
     project_repository["submissions"], transaction = True, Transaction()
     with pytest.raises(ProjectHasSubmissionsError):
-        asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
+        asyncio.run(service.delete_project(connection(transaction), ProjectId(1)))
     assert transaction.outcome == "rolled back"
 
 
 def test_project_update_changes_only_the_supplied_fields(project_repository, transaction):
-    updated = asyncio.run(service.update_project(session(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
+    updated = asyncio.run(service.update_project(connection(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
     assert (updated.name, updated.slug) == ("Renamed", "research")
     assert transaction.outcome == "committed"
 
@@ -195,7 +195,7 @@ def test_project_update_changes_only_the_supplied_fields(project_repository, tra
 def test_missing_project_is_neither_deleted_nor_updated(project_repository, transaction):
     project_repository["exists"] = False
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.delete_project(session(transaction), ProjectId(1)))
+        asyncio.run(service.delete_project(connection(transaction), ProjectId(1)))
     with pytest.raises(ProjectNotFoundError):
-        asyncio.run(service.update_project(session(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
+        asyncio.run(service.update_project(connection(transaction), ProjectId(1), UpdateProjectRequest(name="Renamed")))
     assert project_repository["calls"] == ["delete", "update"]

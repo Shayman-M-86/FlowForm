@@ -5,8 +5,8 @@ import msgspec
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.pagination import PageResponse
-from app.models.orm import SubmissionSession
 from app.models.schema.enums import SubmissionSessionStatus
+from app.models.schema.recovery import SessionMaterial
 from app.models.schema.shared_models import RevisionText, SubmissionSnapshot
 from app.models.schema.survey_document.types import ReadableId, SurveyFieldKey
 from app.models.schema.types import SubjectId, SubmissionSessionId, SurveyLinkId, SurveyVersionNumber, Timestamp
@@ -30,11 +30,11 @@ class SubmissionSessionSummary(msgspec.Struct):
     expires_at: Timestamp
 
 
-def read_session(record: SubmissionSession, version_number: SurveyVersionNumber) -> SubmissionSessionSummary:
+def read_session(record: SessionMaterial) -> SubmissionSessionSummary:
     completion_revision = None if record.completion_revision is None else str(record.completion_revision)
     return SubmissionSessionSummary(
         id=record.id,
-        version_number=version_number,
+        version_number=record.version_number,
         subject_id=record.project_subject_id,
         link_id=record.link_id,
         status=record.session_status,

@@ -1,24 +1,17 @@
-"""Project queries and initial ownership records in the core database."""
+"""Project queries and initial ownership records."""
 
-from collections.abc import Sequence
+import json
 
-from sqlalchemy import bindparam, delete, insert, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.database.config import PLATFORM_RESPONSE_STORE
 from app.database.integrity import constraint_errors
 from app.features.projects.errors import ProjectHasSubmissionsError, ProjectSlugConflictError
-from app.features.projects.schemas import CreateProjectRequest, UpdateProjectRequest
-from app.models.orm import (
-    Permission,
-    Project,
-    ProjectMembership,
-    ProjectRole,
-    ResponseStore,
-    project_role_permissions,
-)
+from app.features.projects.schemas import CreateProjectRequest, ProjectResponse, UpdateProjectRequest
+from app.helpers import require
 from app.models.schema.enums import PermissionName
 from app.models.schema.types import ProjectId, ProjectRoleId, UserId
+from app.repositories.permissions import PROJECT_PERMISSIONS
 
 PROJECT_CONSTRAINTS = {
     "uq_projects_slug": ProjectSlugConflictError,
@@ -29,107 +22,88 @@ PROJECT_CONSTRAINTS = {
     "fk_submission_sessions_store_same_project": ProjectHasSubmissionsError,
 }
 
-_LIST_PROJECTS = (
-    select(Project)
-    .join(ProjectMembership, ProjectMembership.project_id == Project.id)
-    .where(ProjectMembership.user_id == bindparam("user_id"), ProjectMembership.status == "active")
-    .order_by(Project.created_at.desc(), Project.id.desc())
-)
+
+_PROJECTS = """
+    SELECT p.id, p.name, p.slug, p.created_by_user_id, p.created_at FROM projects p
+    JOIN project_memberships m ON m.project_id = p.id
+    WHERE m.user_id = $1 AND m.status = 'active'
+"""
+_LIST_PROJECTS = _PROJECTS + " ORDER BY p.created_at DESC, p.id DESC"
 
 
-async def list_projects(session: AsyncSession, user_id: UserId) -> Sequence[Project]:
-    return (await session.scalars(_LIST_PROJECTS, {"user_id": user_id})).all()
+async def list_projects(conn: Connection, user_id: UserId) -> list[ProjectResponse]:
+    return [ProjectResponse(**row) for row in await conn.fetch(_LIST_PROJECTS, user_id)]
 
 
-_GET_PROJECT = (
-    select(Project)
-    .join(ProjectMembership, ProjectMembership.project_id == Project.id)
-    .where(Project.id == bindparam("project_id"), ProjectMembership.user_id == bindparam("user_id"), ProjectMembership.status == "active")
-)
+_GET_PROJECT = _PROJECTS + " AND p.id = $2"
 
 
-async def get_project(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> Project | None:
-    return await session.scalar(_GET_PROJECT, {"user_id": user_id, "project_id": project_id})
+async def get_project(conn: Connection, user_id: UserId, project_id: ProjectId) -> ProjectResponse | None:
+    row = await conn.fetchrow(_GET_PROJECT, user_id, project_id)
+    return None if row is None else ProjectResponse(**row)
 
 
-_CREATE_PROJECT = (
-    insert(Project)
-    .values(name=bindparam("name"), slug=bindparam("slug"), created_by_user_id=bindparam("user_id"))
-    .returning(Project)
-    .execution_options(dml_strategy="orm")
-)
+_CREATE_PROJECT = "INSERT INTO projects (name, slug, created_by_user_id) VALUES ($1, $2, $3) RETURNING id, name, slug, created_by_user_id, created_at"
 
 
-async def create_project(session: AsyncSession, user_id: UserId, data: CreateProjectRequest) -> Project:
+async def create_project(conn: Connection, user_id: UserId, data: CreateProjectRequest) -> ProjectResponse:
     with constraint_errors(PROJECT_CONSTRAINTS):
-        return (await session.scalars(_CREATE_PROJECT, {"name": data.name, "slug": data.slug, "user_id": user_id})).one()
+        row = await conn.fetchrow(_CREATE_PROJECT, data.name, data.slug, user_id)
+    row = require(row, RuntimeError)
+    return ProjectResponse(**row)
 
 
-# Dynamic: a partial update sets only the columns the request gives, so ``.values()`` is added per call.
-_UPDATE_PROJECT = update(Project).where(Project.id == bindparam("project_id")).returning(Project).execution_options(synchronize_session=False)
+_UPDATE_NAME = "UPDATE projects SET name = $2 WHERE id = $1 RETURNING id, name, slug, created_by_user_id, created_at"
+_UPDATE_SLUG = "UPDATE projects SET slug = $2 WHERE id = $1 RETURNING id, name, slug, created_by_user_id, created_at"
+_UPDATE_BOTH = "UPDATE projects SET name = $2, slug = $3 WHERE id = $1 RETURNING id, name, slug, created_by_user_id, created_at"
 
 
-async def update_project(session: AsyncSession, project_id: ProjectId, data: UpdateProjectRequest) -> Project | None:
+async def update_project(conn: Connection, project_id: ProjectId, data: UpdateProjectRequest) -> ProjectResponse | None:
     with constraint_errors(PROJECT_CONSTRAINTS):
-        # flowcheck: ignore[FF-N-002] partial update: the SET clause holds only the columns the request gives
-        return await session.scalar(_UPDATE_PROJECT.values(data.model_dump(exclude_unset=True)), {"project_id": project_id})
+        if data.name is None:
+            row = await conn.fetchrow(_UPDATE_SLUG, project_id, data.slug)
+        elif data.slug is None:
+            row = await conn.fetchrow(_UPDATE_NAME, project_id, data.name)
+        else:
+            row = await conn.fetchrow(_UPDATE_BOTH, project_id, data.name, data.slug)
+    return None if row is None else ProjectResponse(**row)
 
 
-_DELETE_PROJECT = delete(Project).where(Project.id == bindparam("project_id")).returning(Project.id).execution_options(synchronize_session=False)
+_DELETE_PROJECT = "DELETE FROM projects WHERE id = $1 RETURNING id"
 
 
-async def delete_project(session: AsyncSession, project_id: ProjectId) -> bool:
-    """Whether the project existed. Its submission sessions refuse the delete
-    (RESTRICT, on the project and on each of its surveys), and so does one
-    being created concurrently: its insert holds a key-share lock on the
-    project, so the delete waits and then sees it."""
+async def delete_project(conn: Connection, project_id: ProjectId) -> bool:
     with constraint_errors(PROJECT_CONSTRAINTS):
-        deleted = await session.scalar(_DELETE_PROJECT, {"project_id": project_id})
-    return deleted is not None
+        return await conn.fetchval(_DELETE_PROJECT, project_id) is not None
 
 
-_CREATE_OWNER_ROLE = (
-    insert(ProjectRole)
-    .values(project_id=bindparam("project_id"), name="Owner", is_system_role=True)
-    .returning(ProjectRole.id)
-    .execution_options(dml_strategy="orm")
-)
+_CREATE_OWNER_ROLE = "INSERT INTO project_roles (project_id, name, is_system_role) VALUES ($1, 'Owner', true) RETURNING id"
 
 
-async def create_owner_role(session: AsyncSession, project_id: ProjectId) -> ProjectRoleId:
-    return (await session.execute(_CREATE_OWNER_ROLE, {"project_id": project_id})).scalar_one()
+async def create_owner_role(conn: Connection, project_id: ProjectId) -> ProjectRoleId:
+    return require(await conn.fetchval(_CREATE_OWNER_ROLE, project_id), RuntimeError)
 
 
-def add_membership(session: AsyncSession, user_id: UserId, project_id: ProjectId, role_id: ProjectRoleId) -> None:
-    session.add(ProjectMembership(project_id=project_id, role_id=role_id, user_id=user_id))
+_ADD_MEMBERSHIP = "INSERT INTO project_memberships (project_id, user_id, role_id) VALUES ($1, $2, $3)"
 
 
-def add_response_store(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> None:
-    session.add(
-        ResponseStore(
-            project_id=project_id,
-            name="Platform Primary",
-            store_type="platform_postgres",
-            connection_reference=dict(PLATFORM_RESPONSE_STORE),
-            created_by_user_id=user_id,
-        )
-    )
+async def add_membership(conn: Connection, user_id: UserId, project_id: ProjectId, role_id: ProjectRoleId) -> None:
+    await conn.execute(_ADD_MEMBERSHIP, project_id, user_id, role_id)
 
 
-_GET_PROJECT_PERMISSIONS = (
-    select(Permission.name)
-    .join(project_role_permissions, project_role_permissions.c.permission_id == Permission.id)
-    .join(ProjectMembership, ProjectMembership.role_id == project_role_permissions.c.role_id)
-    .where(
-        ProjectMembership.user_id == bindparam("user_id"),
-        ProjectMembership.project_id == bindparam("project_id"),
-        ProjectMembership.status == "active",
-    )
-    .order_by(Permission.name)
-)
+_STORE_REFERENCE = json.dumps(PLATFORM_RESPONSE_STORE)
+_ADD_STORE = """
+    INSERT INTO response_stores (project_id, name, store_type, connection_reference, created_by_user_id)
+    VALUES ($1, 'Platform Primary', 'platform_postgres', $2, $3)
+"""
 
 
-async def get_project_permissions(session: AsyncSession, user_id: UserId, project_id: ProjectId) -> list[PermissionName]:
-    """The permissions the user's active membership grants in the project (read
-    directly, not through a cached grant)."""
-    return list(await session.scalars(_GET_PROJECT_PERMISSIONS, {"user_id": user_id, "project_id": project_id}))
+async def add_response_store(conn: Connection, user_id: UserId, project_id: ProjectId) -> None:
+    await conn.execute(_ADD_STORE, project_id, _STORE_REFERENCE, user_id)
+
+
+_GET_PROJECT_PERMISSIONS = PROJECT_PERMISSIONS + " ORDER BY p.name"
+
+
+async def get_project_permissions(conn: Connection, user_id: UserId, project_id: ProjectId) -> list[PermissionName]:
+    return [row[0] for row in await conn.fetch(_GET_PROJECT_PERMISSIONS, user_id, project_id)]

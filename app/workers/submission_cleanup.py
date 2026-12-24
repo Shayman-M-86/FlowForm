@@ -7,38 +7,36 @@ The retained session is the retry record after a crash between database commits.
 
 from datetime import datetime
 
-from sqlalchemy import Integer, bindparam, delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.capabilities.encryption.recovery import ResponseRecovery
-from app.models.orm import SubmissionSession, SurveyKeyVersion
+from app.models.schema.recovery import LocatorMaterial
 from app.repositories import responses
 
 IN_FLIGHT_GRACE_SECONDS = 300
 
-_EXPIRED_SESSIONS = (
-    select(SubmissionSession, SurveyKeyVersion)
-    .join(
-        SurveyKeyVersion,
-        (SurveyKeyVersion.survey_id == SubmissionSession.survey_id) & (SurveyKeyVersion.version == SubmissionSession.key_version),
-    )
-    .where(SubmissionSession.expires_at < bindparam("cutoff"), SubmissionSession.store_namespace == bindparam("namespace"))
-    .order_by(SubmissionSession.expires_at, SubmissionSession.id)
-    .limit(bindparam("limit", type_=Integer))
-    .with_for_update(of=SubmissionSession, skip_locked=True)
-)
-_DELETE_SESSION = delete(SubmissionSession).where(SubmissionSession.id == bindparam("session_id")).execution_options(synchronize_session=False)
+_EXPIRED_SESSIONS = """
+    SELECT s.id, s.survey_id, s.key_version, s.protocol_version, s.store_namespace, s.protected_response_locator,
+           k.protocol_version AS key_protocol_version, k.linkage_kms_key_arn, k.wrapped_linkage_private_key
+    FROM submission_sessions s
+    JOIN survey_key_versions k ON k.survey_id = s.survey_id AND k.version = s.key_version
+    WHERE s.expires_at < $1 AND s.store_namespace = $2
+    ORDER BY s.expires_at, s.id LIMIT $3
+"""
+_DELETE_SESSION = "DELETE FROM submission_sessions WHERE id = $1 AND expires_at < $2 AND store_namespace = $3 RETURNING id"
 
 
-async def cleanup_batch(core: AsyncSession, response: AsyncSession, recovery: ResponseRecovery, cutoff: datetime, limit: int) -> int:
-    """Each invocation owns a bounded transaction. Concurrent jobs skip locked rows."""
-    async with core.begin():
-        parameters = {"cutoff": cutoff, "namespace": recovery.namespace, "limit": limit}
-        rows = (await core.execute(_EXPIRED_SESSIONS, parameters)).all()
-        for row in rows:
-            record = row.SubmissionSession
-            locator = await recovery.locator(record, row.SurveyKeyVersion)
-            async with response.begin():
+async def cleanup_batch(core: Connection, response: Connection, recovery: ResponseRecovery, cutoff: datetime, limit: int) -> int:
+    """Recover outside the transaction. Only the worker that deletes a row erases its response."""
+    rows = await core.fetch(_EXPIRED_SESSIONS, cutoff, recovery.namespace, limit)
+    deleted = 0
+    for row in rows:
+        record = LocatorMaterial(**row)
+        locator = await recovery.locator(record, record.linkage_key)
+        async with core.transaction():
+            if await core.fetchval(_DELETE_SESSION, record.id, cutoff, recovery.namespace) is None:
+                continue
+            async with response.transaction():
                 await responses.delete_response(response, locator)
-            await core.execute(_DELETE_SESSION, {"session_id": record.id})
-    return len(rows)
+        deleted += 1
+    return deleted

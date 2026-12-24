@@ -1,11 +1,7 @@
-"""Respondent link HTTP contracts and access/account/recognition workflows.
-
-Repositories are faked; database integration remains deferred.
-"""
+"""Respondent link HTTP contracts, access grants and explicit account association."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -19,11 +15,21 @@ from app.features.respondent import errors
 from app.features.respondent.repositories import resolution as repository
 from app.features.respondent.schemas import PublishedVersion, ResolvedSurveyResponse, RespondentSurvey, SurveyAccessToken
 from app.features.respondent.services import resolution as service
+from app.features.surveys.repositories.links import Link
 from app.features.surveys.services.links import link_url
-from app.models.orm import SurveyLink
-from app.models.schema.responses import from_row, stored_document
-from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyVersionId, UserId
-from tests.conftest import Transaction, session
+from app.models.schema.responses import stored_document
+from app.models.schema.types import (
+    ProjectId,
+    ProtocolVersion,
+    ResponseStoreId,
+    SubjectId,
+    SurveyId,
+    SurveyKeyVersionId,
+    SurveyLinkId,
+    SurveyVersionId,
+    UserId,
+)
+from tests.conftest import Transaction, connection
 
 USER = UserId(UUID(int=11))
 OTHER = UserId(UUID(int=12))
@@ -37,46 +43,26 @@ SECRET = SecretStr("s" * 32)
 SERVICE = service.RespondentLinkService(SurveyInvitations(SECRET), SurveyAccess(SECRET))
 
 
-def entry():
-    """The link, survey, published version and key as the repository reads them."""
-    link = SurveyLink(
+def entry(authenticated=False, assigned=False, owner=None, count=0):
+    return repository.LinkedEntry(
         project_id=ProjectId(1),
         survey_id=SurveyId(2),
-        name="Invitation",
-        is_active=True,
-        require_authentication=False,
-        assignment_source="manual",
-        assigned_subject_id=None,
-        expires_at=None,
-        completion_count=0,
-        emailed_at=None,
-    )
-    link.id, link.created_at = SurveyLinkId(UUID(int=1)), NOW
-    survey = SimpleNamespace(
-        id=2,
-        project_id=1,
         title="Study",
-        visibility="link_only",
-        public_slug=None,
-        default_response_store_id=3,
-        published_version_id=4,
-        created_at=NOW,
-        updated_at=NOW,
-    )
-    version = SimpleNamespace(id=4, status="published", deleted_at=None, answer_definitions="compiled-definitions")
-    key = SimpleNamespace(survey_id=2, version=1, protocol_version=1, public_key=b"E" * 1216, linkage_public_key=b"L" * 1216)
-    # The published document as Postgres returns jsonb text: read without the parsed column.
-    return SimpleNamespace(
-        SurveyLink=link,
-        Survey=survey,
-        SurveyVersion=version,
-        SurveyKeyVersion=key,
+        response_store_id=ResponseStoreId(3),
+        version_id=SurveyVersionId(4),
         content_json='{"title": "Study", "sections": []}',
-        subject=SimpleNamespace(id=SUBJECT, project_id=1, user_id=None, contact_email="ann@x.io", canonical_subject_id=None, subject_code="subject"),
-        previous=None,
-        recognition=None,
-        account_email="ANN@x.io",
-        missing=False,
+        answer_definitions="compiled-definitions",
+        key_version=SurveyKeyVersionId(1),
+        protocol_version=ProtocolVersion(1),
+        public_key=b"E" * 1216,
+        linkage_public_key=b"L" * 1216,
+        link_id=SurveyLinkId(UUID(int=1)),
+        assigned_subject_id=SUBJECT if assigned else None,
+        assigned_user_id=owner,
+        require_authentication=authenticated,
+        is_active=True,
+        expires_at=None,
+        completion_count=count,
     )
 
 
@@ -90,8 +76,9 @@ def http_calls(monkeypatch):
 
     async def resolve_link(self, session, user_id, cache, invitation):
         calls.append((user_id, invitation))
+        assert data.content_json is not None
         return ResolvedSurveyResponse(
-            survey=from_row(RespondentSurvey, data.Survey),
+            survey=RespondentSurvey(data.survey_id, data.title),
             published_version=PublishedVersion(version_id=SurveyVersionId(4), content=stored_document(data.content_json)),
             access=SurveyAccessToken(token="issued-access", expires_at=NOW + timedelta(seconds=300)),
         )
@@ -157,34 +144,43 @@ def test_access_failures_use_problem_responses(feature_client, monkeypatch):
     ],
 )
 def test_resolution_signs_only_the_required_identity(monkeypatch, survey_key_cache, authenticated, assigned, caller, owner):
-    data = entry()
-    data.SurveyLink.require_authentication = authenticated
-    data.SurveyLink.assigned_subject_id = SUBJECT if assigned else None
-    data.assigned_user_id = owner
-
+    data = entry(authenticated, assigned, owner)
     monkeypatch.setattr(repository, "get_entry", AsyncMock(return_value=data))
-    invitation = fragment_invitation(data.SurveyLink)
-    resolved = asyncio.run(SERVICE.resolve_link(session(Transaction()), caller, survey_key_cache, invitation))
+    invitation = fragment_invitation(data)
+    resolved = asyncio.run(SERVICE.resolve_link(connection(Transaction()), caller, survey_key_cache, invitation))
     claims = SERVICE.access.verify(resolved.access.token)
     assert claims.user_id == (caller if authenticated else None)
     assert claims.assigned_subject_id == (SUBJECT if assigned else None)
     assert not hasattr(claims, "identity")
-    assert data.SurveyLink.completion_count == 0
+    assert data.completion_count == 0
 
 
-def fragment_invitation(link):
+def fragment_invitation(data):
+    link = Link(
+        id=data.link_id,
+        is_active=data.is_active,
+        expires_at=data.expires_at,
+        completion_count=data.completion_count,
+        emailed_at=None,
+        created_at=NOW,
+        assigned_subject_email=None,
+        assigned_subject_user_id=data.assigned_user_id,
+        project_id=data.project_id,
+        survey_id=data.survey_id,
+        name="Invitation",
+        assignment_source="manual",
+        assigned_subject_id=data.assigned_subject_id,
+        require_authentication=data.require_authentication,
+    )
     return link_url(link, "https://app.test/respond", SurveyIntro("Study", None), SERVICE.invitations).split("#invitation=")[1].split("&")[0]
 
 
 @pytest.mark.parametrize("count,assigned,refused", [(0, True, False), (1, True, True), (5, False, False)])
 def test_only_completed_assigned_links_deny_resolution(monkeypatch, survey_key_cache, count, assigned, refused):
 
-    data = entry()
-    data.SurveyLink.assigned_subject_id = SUBJECT if assigned else None
-    data.SurveyLink.completion_count = count
-    data.assigned_user_id = None
+    data = entry(assigned=assigned, count=count)
     monkeypatch.setattr(repository, "get_entry", AsyncMock(return_value=data))
-    call = SERVICE.resolve_link(session(Transaction()), None, survey_key_cache, fragment_invitation(data.SurveyLink))
+    call = SERVICE.resolve_link(connection(Transaction()), None, survey_key_cache, fragment_invitation(data))
     if refused:
         with pytest.raises(errors.LinkAlreadyUsedError):
             asyncio.run(call)
@@ -204,15 +200,25 @@ def test_only_completed_assigned_links_deny_resolution(monkeypatch, survey_key_c
 )
 def test_association_is_explicit_verified_and_idempotent(monkeypatch, owner, verified, email, error):
 
-    data = entry()
-    data.SurveyLink.require_authentication = True
-    data.SurveyLink.assigned_subject_id = SUBJECT
-    data.subject.user_id = owner
-    row = SimpleNamespace(SurveyLink=data.SurveyLink, ProjectSubject=data.subject, email_verified=verified, email=email)
+    data = entry(True, True, owner)
+    row = repository.Association(
+        project_id=data.project_id,
+        survey_id=data.survey_id,
+        assigned_subject_id=SUBJECT,
+        assigned_user_id=owner,
+        require_authentication=True,
+        is_active=True,
+        expires_at=None,
+        completion_count=0,
+        canonical_subject_id=None,
+        contact_email="ann@x.io",
+        email_verified=verified,
+        email=email,
+    )
     monkeypatch.setattr(repository, "association", AsyncMock(return_value=row))
     write = AsyncMock()
     monkeypatch.setattr(repository, "associate_account", write)
-    call = SERVICE.associate(session(Transaction()), USER, fragment_invitation(data.SurveyLink))
+    call = SERVICE.associate(connection(Transaction()), USER, fragment_invitation(data))
     if error:
         with pytest.raises(error):
             asyncio.run(call)
@@ -222,7 +228,7 @@ def test_association_is_explicit_verified_and_idempotent(monkeypatch, owner, ver
         if owner is None:
             assert write.await_count == 1
             assert write.await_args is not None
-            assert write.await_args.args[1:] == (USER, SUBJECT)
+            assert write.await_args.args[1:] == (USER, data.link_id, row)
         else:
             write.assert_not_awaited()
-    assert data.SurveyLink.completion_count == 0
+    assert data.completion_count == 0

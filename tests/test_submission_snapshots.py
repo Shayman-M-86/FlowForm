@@ -14,11 +14,10 @@ import cbor2
 import jwt
 import msgspec
 import pytest
+from asyncpg import Connection
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.encryption.claims import decode_definitions, encode_definitions
 from app.capabilities.encryption.errors import InvalidSubmissionCredential
@@ -384,15 +383,14 @@ def test_frozen_profile_fixture_recovers_with_exact_context_bytes():
 def test_postgresql_write_compares_and_returns_revision_without_a_read():
     statements = []
 
-    async def scalar(statement, parameters):
-        statements.append(str(statement.compile(dialect=postgresql.dialect())))
-        assert parameters == {"locator": LOCATOR, "protocol": PROFILE, "revision": 12, "payload": b"encrypted"}
+    async def fetchval(statement, *parameters):
+        statements.append(statement)
+        assert parameters == (LOCATOR, PROFILE, 12, b"encrypted")
         return 12
 
-    session = SimpleNamespace(scalar=scalar)
+    session = SimpleNamespace(fetchval=fetchval)
     assert (
-        asyncio.run(repository.save_snapshot(cast(AsyncSession, session), ResponseLocator(LOCATOR), PROFILE, SnapshotRevision(12), b"encrypted"))
-        == 12
+        asyncio.run(repository.save_snapshot(cast(Connection, session), ResponseLocator(LOCATOR), PROFILE, SnapshotRevision(12), b"encrypted")) == 12
     )
     assert len(statements) == 1
     sql = statements[0]

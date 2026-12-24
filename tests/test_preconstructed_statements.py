@@ -3,22 +3,23 @@ call's values as parameters (docs/architecture/repository-statements.md)."""
 
 import asyncio
 import importlib
+import inspect
 import os
-from types import SimpleNamespace
+import re
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import ClauseElement
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from asyncpg import Connection
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.api.guards.permissions import repository as permissions
 from app.capabilities.survey_access.tokens import SurveyAccessGrant
 from app.features.respondent.repositories import sessions
 from app.features.submissions import repository as submissions
-from app.models.orm import ResponseBase, SubmissionSession
+from app.models.orm import ResponseBase
 from app.models.schema.limits import MAX_REVISION
 from app.models.schema.types import (
     ProjectId,
@@ -35,6 +36,8 @@ from app.models.schema.types import (
     UserId,
 )
 from app.repositories import responses
+from tests.native_db import native_connection
+from tests.test_respondents_postgres import database as database
 
 MODULES = (
     "app.api.guards.permissions.repository",
@@ -55,32 +58,36 @@ MODULES = (
     "app.repositories.users",
     "app.workers.submission_cleanup",
 )
-DIALECT = postgresql.asyncpg.dialect()
 
 
-def module_statements():
-    """Each ``_NAME`` statement of the modules, and each shape of a ``_NAME`` dict of shapes."""
-    for name in MODULES:
-        for attribute, value in vars(importlib.import_module(name)).items():
-            if not (attribute.startswith("_") and attribute.isupper()):
-                continue
-            shapes = value.items() if isinstance(value, dict) else [("", value)]
-            for shape, statement in shapes:
-                if isinstance(statement, ClauseElement):
-                    yield pytest.param(statement, id=f"{name.rpartition('.')[2]}.{attribute}{shape}")
+def statements(name):
+    module = importlib.import_module(name)
+    for function in vars(module).values():
+        if inspect.iscoroutinefunction(function) and function.__module__ == name:
+            for symbol in function.__code__.co_names:
+                sql = vars(module).get(symbol)
+                if isinstance(sql, str) and sql.lstrip().startswith(("SELECT ", "INSERT ", "UPDATE ", "DELETE ", "WITH ")):
+                    yield sql
 
 
-def parameter_names(statement) -> list[str]:
-    """The named (non-anonymous) parameters a call passes."""
-    return sorted(name for name, bind in statement.compile(dialect=DIALECT).binds.items() if not bind.unique)
+@pytest.mark.parametrize("name", MODULES)
+def test_repository_uses_native_statements(name):
+    assert "sqlalchemy" not in inspect.getsource(importlib.import_module(name)).lower()
+    queries = list(statements(name))
+    assert queries
+    for query in queries:
+        assert not re.search(r"\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|(?:KEY\s+)?SHARE)\b|pg_.*advisory.*lock|LOCK\s+TABLE", query, re.I)
 
 
-@pytest.mark.parametrize("statement", list(module_statements()))
-def test_each_statement_compiles_with_the_parameters_it_is_executed_with(statement):
-    # Executing compiles with the parameter names as column keys. In an INSERT
-    # or UPDATE, SQLAlchemy reserves its table's column names for the VALUES or
-    # SET clause, and refuses another parameter with one of those names here.
-    statement.compile(dialect=DIALECT, column_keys=parameter_names(statement))
+@pytest.mark.skipif(not os.environ.get("FLOWFORM_TEST_POSTGRES_URL"), reason="FLOWFORM_TEST_POSTGRES_URL is not set")
+def test_postgres_prepares_repository_statements(database, response_database):
+    async def prepare():
+        async with native_connection() as conn:
+            for name in MODULES:
+                for sql in set(statements(name)):
+                    await conn.prepare(sql)
+
+    asyncio.run(prepare())
 
 
 class Recorder:
@@ -90,10 +97,15 @@ class Recorder:
     def __init__(self):
         self.calls = []
 
-    async def execute(self, statement, parameters=None):
+    async def fetchval(self, statement, *args):
         await asyncio.sleep(0)
-        self.calls.append((statement, parameters))
-        return SimpleNamespace(all=list, one=lambda: SimpleNamespace(available=True, code="code"))
+        self.calls.append((statement, args))
+        return "code"
+
+    async def fetch(self, statement, *args):
+        await asyncio.sleep(0)
+        self.calls.append((statement, args))
+        return []
 
 
 def grant(link: SurveyLinkId | None, subject: SubjectId | None, user: UserId | None, project: int) -> SurveyAccessGrant:
@@ -111,15 +123,16 @@ def grant(link: SurveyLinkId | None, subject: SubjectId | None, user: UserId | N
     )
 
 
-def started(access: SurveyAccessGrant) -> SubmissionSession:
-    record = SimpleNamespace(**{column.key: None for column in sessions.SESSION_COLUMNS})
-    record.id, record.project_id, record.link_id = uuid4(), access.project_id, access.link_id
-    return cast(SubmissionSession, record)
+def started() -> sessions.NewSession:
+    now = datetime.now(UTC)
+    return sessions.NewSession(
+        SubmissionSessionId(uuid4()), "response", "a" * 64, now, now + timedelta(minutes=5), ProtocolVersion(1), b"public", b"private", b"locator"
+    )
 
 
 def test_concurrent_calls_share_each_statement_and_keep_their_own_values():
     recorder = Recorder()
-    session = cast(AsyncSession, recorder)
+    session = cast(Connection, recorder)
     users = [UserId(uuid4()) for _ in range(4)]
     accesses = [
         grant(link, subject, user, project)
@@ -135,20 +148,23 @@ def test_concurrent_calls_share_each_statement_and_keep_their_own_values():
             start=10,
         )
     ]
-    batches = [([], None), ([SubmissionSessionId(uuid4())], None), (None, SubmissionSessionId(uuid4())), (None, None)]
+    batches = [([], None), ([SubmissionSessionId(uuid4())], SubmissionSessionId(uuid4())), (None, SubmissionSessionId(uuid4())), (None, None)]
+    export_statements = (submissions._EXPORT_SELECTED, submissions._EXPORT_SELECTED_AFTER, submissions._EXPORT_AFTER, submissions._EXPORT_ALL)
     shared = [
-        permissions._GET_PROJECT_GRANT,
-        permissions._GET_SURVEY_GRANT,
-        *sessions._CREATE_SESSION.values(),
-        *submissions._EXPORT_BATCH.values(),
+        permissions.PROJECT_PERMISSIONS,
+        permissions.SURVEY_PERMISSIONS,
+        sessions._CREATE_SESSION,
+        *export_statements,
     ]
-    keys = [statement._generate_cache_key() for statement in shared]
 
     async def run():
         for _ in range(2):  # repeated: the second round reuses what the first used
             await asyncio.gather(
-                *(permissions.get_grant(session, user, ProjectId(index), SurveyId(index) if index % 2 else None) for index, user in enumerate(users)),
-                *(sessions.create_session(session, access, started(access)) for access in accesses),
+                *(
+                    permissions.get_grant(cast(Connection, recorder), user, ProjectId(index), SurveyId(index) if index % 2 else None)
+                    for index, user in enumerate(users)
+                ),
+                *(sessions.create_session(cast(Connection, recorder), access, started()) for access in accesses),
                 *(submissions.export_batch(session, ProjectId(1), SurveyId(index), ids, after) for index, (ids, after) in enumerate(batches)),
             )
 
@@ -156,28 +172,29 @@ def test_concurrent_calls_share_each_statement_and_keep_their_own_values():
 
     assert len(recorder.calls) == 2 * (len(users) + len(accesses) + len(batches))
     assert all(statement in shared for statement, _ in recorder.calls)
-    assert [statement._generate_cache_key() for statement in shared] == keys
     # Every call passed its own parameters, holding its own values.
     assert len({id(parameters) for _, parameters in recorder.calls}) == len(recorder.calls)
-    grants = [(statement, parameters) for statement, parameters in recorder.calls if parameters.keys() == {"user_id", "project_id", "survey_id"}]
+    grants = [
+        (statement, parameters)
+        for statement, parameters in recorder.calls
+        if statement in (permissions.PROJECT_PERMISSIONS, permissions.SURVEY_PERMISSIONS)
+    ]
     for statement, parameters in grants:
-        index = parameters["project_id"]
-        assert parameters == {"user_id": users[index], "project_id": index, "survey_id": index if index % 2 else None}
-        assert statement is (permissions._GET_SURVEY_GRANT if index % 2 else permissions._GET_PROJECT_GRANT)
-    starts = [(statement, parameters) for statement, parameters in recorder.calls if "new_subject_id" in parameters]
-    assert {statement for statement, _ in starts} == {
-        sessions._CREATE_SESSION[access.link_id is not None, access.assigned_subject_id is not None, access.user_id is not None]
-        for access in accesses
-    }
-    for statement, parameters in starts:
-        access = accesses[parameters["project_id"] - 10]
-        assert statement is sessions._CREATE_SESSION[access.link_id is not None, access.assigned_subject_id is not None, access.user_id is not None]
-        assert (parameters["link_id"], parameters["user_id"], parameters["session_link_id"]) == (access.link_id, access.user_id, access.link_id)
-    exports = [(statement, parameters) for statement, parameters in recorder.calls if "session_ids" in parameters]
+        index = parameters[1]
+        assert parameters == ((users[index], index, index) if index % 2 else (users[index], index))
+        assert statement is (permissions.SURVEY_PERMISSIONS if index % 2 else permissions.PROJECT_PERMISSIONS)
+    starts = [parameters for statement, parameters in recorder.calls if statement is sessions._CREATE_SESSION]
+    assert len(starts) == 2 * len(accesses)
+    for parameters in starts:
+        access = accesses[parameters[0] - 10]
+        assert parameters[4:7] == (access.link_id, access.assigned_subject_id, access.user_id)
+    assert len({params[7] for params in starts}) == len(starts)
+    exports = [(statement, parameters) for statement, parameters in recorder.calls if statement in export_statements]
+    assert len(exports) == 2 * len(batches)
     for statement, parameters in exports:
-        ids, after = batches[parameters["survey_id"]]
-        assert statement is submissions._EXPORT_BATCH[ids is not None, after is not None]
-        assert (parameters["session_ids"], parameters["after"]) == (ids, after)
+        index = parameters[1]
+        assert statement is export_statements[index]
+        assert parameters[2:] == tuple(value for value in batches[index] if value is not None)
 
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
@@ -193,7 +210,7 @@ def response_database():
             await connection.run_sync(ResponseBase.metadata.create_all)
 
     asyncio.run(reset())
-    yield async_sessionmaker(engine, expire_on_commit=False)
+    yield native_connection
 
     async def teardown():
         async with engine.begin() as connection:
@@ -209,8 +226,8 @@ def test_concurrent_response_writes_each_keep_their_own_values(response_database
     protocol = ProtocolVersion(1)
 
     async def save(locator: ResponseLocator, revision: int) -> int | None:
-        # One session per task: concurrent tasks never share an AsyncSession.
-        async with response_database() as session, session.begin():
+        # Each concurrent task owns its connection.
+        async with response_database() as session, session.transaction():
             return await responses.save_snapshot(session, locator, protocol, SnapshotRevision(revision), locator + revision.to_bytes(8))
 
     async def read(locator: ResponseLocator):
@@ -236,7 +253,7 @@ def test_concurrent_response_writes_each_keep_their_own_values(response_database
             chosen = await responses.get_responses(session, set(locators[3:6]))
             assert set(chosen) == set(locators[3:6])
 
-        async with response_database() as session, session.begin():
+        async with response_database() as session, session.transaction():
             await responses.erase_response(session, locators[1], protocol)
             await responses.delete_response(session, locators[2])
         assert await save(locators[1], MAX_REVISION - 1) is None

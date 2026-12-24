@@ -1,97 +1,160 @@
-"""Respondent access, account association and catalogue queries."""
+"""One read per resolution. Association writes only if the validated identity still matches."""
 
-from sqlalchemy import Integer, Row, bindparam, func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer, load_only
+import json
 
-from app.models.orm import ProjectSubject, Survey, SurveyKeyVersion, SurveyLink, SurveyVersion, User, document_json
-from app.models.schema.types import Slug, SubjectId, SurveyLinkId, UserId
+import msgspec
+from asyncpg import Connection
 
-# An entry reads its published document as JSON text (``content_json``) to send
-# it on unparsed; the parsed ``content`` is never loaded, and touching it raises.
-SENT_DOCUMENT = defer(SurveyVersion.content, raiseload=True)
-# An entry reads its survey's active key for the access token, public keys
-# only; touching a wrapped private key raises.
-PUBLIC_KEYS = load_only(
-    SurveyKeyVersion.survey_id,
-    SurveyKeyVersion.version,
-    SurveyKeyVersion.protocol_version,
-    SurveyKeyVersion.public_key,
-    SurveyKeyVersion.linkage_public_key,
-    raiseload=True,
-)
-
-# The survey with its published version and active key; a link or a public slug
-# completes it below.
-ENTRY = (
-    select(Survey, SurveyVersion, document_json(SurveyVersion.content).label("content_json"), SurveyKeyVersion)
-    .select_from(Survey)
-    .outerjoin(SurveyVersion, SurveyVersion.id == Survey.published_version_id)
-    .outerjoin(SurveyKeyVersion, (SurveyKeyVersion.survey_id == Survey.id) & SurveyKeyVersion.retired_at.is_(None))
-    .options(SENT_DOCUMENT, PUBLIC_KEYS)
+from app.database.config import PLATFORM_RESPONSE_STORE
+from app.features.respondent.schemas import PublicSurvey
+from app.models.schema.types import (
+    Email,
+    ProjectId,
+    ProtocolVersion,
+    ResponseStoreId,
+    Slug,
+    SubjectId,
+    SurveyId,
+    SurveyKeyVersionId,
+    SurveyLinkId,
+    SurveyTitle,
+    SurveyVersionId,
+    Timestamp,
+    UserId,
 )
 
 
+class Entry(msgspec.Struct, frozen=True):
+    project_id: ProjectId
+    survey_id: SurveyId
+    title: SurveyTitle
+    response_store_id: ResponseStoreId | None
+    version_id: SurveyVersionId | None
+    content_json: str | None
+    answer_definitions: str | None
+    key_version: SurveyKeyVersionId | None
+    protocol_version: ProtocolVersion | None
+    public_key: bytes | None
+    linkage_public_key: bytes | None
+
+
+class LinkedEntry(Entry, frozen=True):
+    link_id: SurveyLinkId
+    assigned_subject_id: SubjectId | None
+    assigned_user_id: UserId | None
+    require_authentication: bool
+    is_active: bool
+    expires_at: Timestamp | None
+    completion_count: int
+
+
+class Association(msgspec.Struct, frozen=True):
+    project_id: ProjectId
+    survey_id: SurveyId
+    assigned_subject_id: SubjectId
+    assigned_user_id: UserId | None
+    require_authentication: bool
+    is_active: bool
+    expires_at: Timestamp | None
+    completion_count: int
+    canonical_subject_id: SubjectId | None
+    contact_email: Email | None
+    email: Email
+    email_verified: bool
+
+
+# Leave missing publication, destination and key distinguishable from a missing
+# survey. Send stored JSON verbatim and never load private keys for resolution.
+_STORE_REFERENCE = json.dumps(PLATFORM_RESPONSE_STORE)
+_ENTRY = """
+    SELECT s.project_id, s.id AS survey_id, s.title, r.id AS response_store_id,
+           v.id AS version_id, NULLIF(v.content::text, 'null') AS content_json, v.answer_definitions,
+           k.version AS key_version, k.protocol_version, k.public_key, k.linkage_public_key
+"""
+_ENTRY_FROM = """
+    FROM surveys s
+    LEFT JOIN survey_versions v ON v.id = s.published_version_id AND v.survey_id = s.id
+        AND v.status = 'published' AND v.deleted_at IS NULL
+    LEFT JOIN response_stores r ON r.id = s.default_response_store_id AND r.project_id = s.project_id
+        AND r.is_active AND r.connection_reference = $2::jsonb
+    LEFT JOIN survey_key_versions k ON k.survey_id = s.id AND k.retired_at IS NULL
+"""
 _GET_ENTRY = (
-    ENTRY.add_columns(SurveyLink, ProjectSubject.user_id.label("assigned_user_id"))
-    .join(SurveyLink, SurveyLink.survey_id == Survey.id)
-    .outerjoin(ProjectSubject, ProjectSubject.id == SurveyLink.assigned_subject_id)
-    .where(SurveyLink.id == bindparam("link_id"))
+    _ENTRY
+    + """
+    , l.id AS link_id, l.assigned_subject_id, p.user_id AS assigned_user_id,
+      l.require_authentication, l.is_active, l.expires_at, l.completion_count
+"""
+    + _ENTRY_FROM
+    + """
+    JOIN survey_links l ON l.survey_id = s.id AND l.project_id = s.project_id
+    LEFT JOIN project_subjects p ON p.id = l.assigned_subject_id AND p.project_id = l.project_id
+    WHERE l.id = $1
+"""
 )
 
 
-async def get_entry(session: AsyncSession, link_id: SurveyLinkId) -> Row | None:
-    return (await session.execute(_GET_ENTRY, {"link_id": link_id})).one_or_none()
+async def get_entry(conn: Connection, link_id: SurveyLinkId) -> LinkedEntry | None:
+    row = await conn.fetchrow(_GET_ENTRY, link_id, _STORE_REFERENCE)
+    return None if row is None else LinkedEntry(**row)
 
 
-_GET_PUBLIC_ENTRY = ENTRY.where(Survey.visibility == "general", Survey.public_slug == bindparam("public_slug"))
+_GET_PUBLIC_ENTRY = _ENTRY + _ENTRY_FROM + " WHERE s.visibility = 'general' AND s.public_slug = $1"
 
 
-async def get_public_entry(session: AsyncSession, public_slug: Slug) -> Row | None:
-    return (await session.execute(_GET_PUBLIC_ENTRY, {"public_slug": public_slug})).one_or_none()
+async def get_public_entry(conn: Connection, public_slug: Slug) -> Entry | None:
+    row = await conn.fetchrow(_GET_PUBLIC_ENTRY, public_slug, _STORE_REFERENCE)
+    return None if row is None else Entry(**row)
 
 
-_LIST_PUBLIC = (
-    select(Survey)
-    .where(Survey.visibility == "general")
-    .order_by(Survey.id)
-    .offset(bindparam("offset", type_=Integer))
-    .limit(bindparam("limit", type_=Integer))
-)
+_LIST_PUBLIC = """
+    SELECT id, title, public_slug FROM surveys
+    WHERE visibility = 'general' ORDER BY id OFFSET $1 LIMIT $2
+"""
 
 
-async def list_public(session: AsyncSession, offset: int, limit: int) -> list[Survey]:
-    return list(await session.scalars(_LIST_PUBLIC, {"offset": offset, "limit": limit}))
+async def list_public(conn: Connection, offset: int, limit: int) -> list[PublicSurvey]:
+    return [PublicSurvey(**row) for row in await conn.fetch(_LIST_PUBLIC, offset, limit)]
 
 
-_COUNT_PUBLIC = select(func.count()).select_from(Survey).where(Survey.visibility == "general")
+_COUNT_PUBLIC = "SELECT count(*) FROM surveys WHERE visibility = 'general'"
 
 
-async def count_public(session: AsyncSession) -> int:
-    return await session.scalar(_COUNT_PUBLIC) or 0
+async def count_public(conn: Connection) -> int:
+    return await conn.fetchval(_COUNT_PUBLIC) or 0
 
 
-_ASSOCIATION = (
-    select(SurveyLink, ProjectSubject, User.email, User.email_verified)
-    .join(ProjectSubject, ProjectSubject.id == SurveyLink.assigned_subject_id)
-    .join(User, User.id == bindparam("user_id"))
-    .where(SurveyLink.id == bindparam("link_id"), SurveyLink.require_authentication)
-    .with_for_update()
-)
+_ASSOCIATION = """
+    SELECT l.project_id, l.survey_id, l.assigned_subject_id, l.require_authentication,
+           l.is_active, l.expires_at, l.completion_count, p.user_id AS assigned_user_id,
+           p.canonical_subject_id, p.contact_email, u.email, u.email_verified
+    FROM survey_links l
+    JOIN project_subjects p ON p.id = l.assigned_subject_id AND p.project_id = l.project_id
+    JOIN users u ON u.id = $1
+    WHERE l.id = $2 AND l.require_authentication
+"""
 
 
-async def association(session: AsyncSession, user_id: UserId, link_id: SurveyLinkId) -> Row | None:
-    return (await session.execute(_ASSOCIATION, {"user_id": user_id, "link_id": link_id})).one_or_none()
+async def association(conn: Connection, user_id: UserId, link_id: SurveyLinkId) -> Association | None:
+    row = await conn.fetchrow(_ASSOCIATION, user_id, link_id)
+    return None if row is None else Association(**row)
 
 
-_ASSOCIATE_ACCOUNT = (
-    update(ProjectSubject)
-    .where(ProjectSubject.id == bindparam("subject_id"))
-    .values(user_id=bindparam("user_id"))
-    .execution_options(synchronize_session=False)
-)
+_ASSOCIATE_ACCOUNT = """
+    UPDATE project_subjects p SET user_id = $1
+    FROM survey_links l, users u
+    WHERE p.id = $2 AND p.canonical_subject_id IS NULL AND p.contact_email = $3
+      AND (p.user_id IS NULL OR p.user_id = $1)
+      AND l.id = $4 AND l.assigned_subject_id = p.id AND l.project_id = p.project_id
+      AND l.require_authentication AND l.is_active AND l.completion_count = 0
+      AND (l.expires_at IS NULL OR l.expires_at > statement_timestamp())
+      AND u.id = $1 AND u.email_verified AND u.email = $5
+    RETURNING p.id
+"""
 
 
-async def associate_account(session: AsyncSession, user_id: UserId, subject_id: SubjectId) -> None:
-    """The association query holds the subject lock until commit."""
-    await session.execute(_ASSOCIATE_ACCOUNT, {"user_id": user_id, "subject_id": subject_id})
+async def associate_account(conn: Connection, user_id: UserId, link_id: SurveyLinkId, association: Association) -> bool:
+    return (
+        await conn.fetchval(_ASSOCIATE_ACCOUNT, user_id, association.assigned_subject_id, association.contact_email, link_id, association.email)
+        is not None
+    )

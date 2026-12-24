@@ -11,8 +11,9 @@ from app.capabilities.encryption.errors import InvalidProtectedMaterialError, Su
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.snapshots import decrypt_snapshot, key_context, locator_context, open_locator, suite
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.models.orm import EncryptedResponse, SubmissionSession, SurveyKeyVersion
+from app.models.schema.recovery import LinkageKey, LocatorMaterial, RecoveryKey, SessionMaterial
 from app.models.schema.shared_models import SubmissionSnapshot
+from app.models.schema.stored_response import StoredResponse
 from app.models.schema.types import ResponseLocator
 
 
@@ -20,7 +21,7 @@ class ResponseRecovery:
     def __init__(self, keys: SurveyKeys, namespace: str) -> None:
         self.keys, self.namespace = keys, namespace
 
-    async def locator(self, record: SubmissionSession, key: SurveyKeyVersion, *, linkage: HybridPrivateKey | None = None) -> ResponseLocator:
+    async def locator(self, record: LocatorMaterial, key: LinkageKey, *, linkage: HybridPrivateKey | None = None) -> ResponseLocator:
         if record.store_namespace != self.namespace:
             raise SubmissionUnavailable("Historical response namespace is not configured")
         linkage = await self.keys.linkage(key) if linkage is None else linkage
@@ -33,9 +34,9 @@ class ResponseRecovery:
 
     async def decrypt(
         self,
-        record: SubmissionSession,
-        key: SurveyKeyVersion,
-        row: EncryptedResponse,
+        record: SessionMaterial,
+        key: RecoveryKey,
+        row: StoredResponse,
         locator: ResponseLocator,
         *,
         survey_private: HybridPrivateKey | None = None,

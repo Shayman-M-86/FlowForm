@@ -13,7 +13,7 @@ from app.features.projects.errors import MemberNotFoundError, MemberSelfActionEr
 from app.features.projects.schemas import MemberResponse, UpdateMemberRequest
 from app.features.projects.services import members as service
 from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
 OTHER = UserId(UUID(int=202))
@@ -154,11 +154,11 @@ def member_repository(monkeypatch):
 
 
 def update(transaction, data, actor=ACTOR):
-    return asyncio.run(service.update_member(session(transaction), actor, ProjectId(1), MembershipId(9), data))
+    return asyncio.run(service.update_member(connection(transaction), actor, ProjectId(1), MembershipId(9), data))
 
 
 def remove(transaction, actor=ACTOR):
-    return asyncio.run(service.remove_member(session(transaction), actor, ProjectId(1), MembershipId(9)))
+    return asyncio.run(service.remove_member(connection(transaction), actor, ProjectId(1), MembershipId(9)))
 
 
 def test_a_member_is_updated_and_read_back_or_removed(member_repository):

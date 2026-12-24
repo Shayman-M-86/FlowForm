@@ -45,7 +45,7 @@ from app.features.surveys.services.compilation import compile_claim
 from app.models.schema.enums import SurveyPermission
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import ProjectId, SubjectId, SurveyId, SurveyLinkId, SurveyRoleId, UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 NOW = datetime.now(UTC)
 SUBJECT = UUID(int=7)
@@ -96,13 +96,13 @@ STORED_DOCUMENT = '{"title": "Study", "sections": []}'
 COMPILED = compile_claim(SurveyContent.model_validate_json(STORED_DOCUMENT))
 
 
-def locked(stored, has_key=True):
-    """A version as lock_for_publishing reads it: with its document as text
+def publication(stored, has_key=True):
+    """A version as get_publication reads it: with its document as text
     and whether its survey has an active key."""
     if stored is None:
         return None
     content_json = None if stored.content is None else STORED_DOCUMENT
-    return SimpleNamespace(SurveyVersion=stored, content_json=content_json, has_key=has_key, next_key_version=1)
+    return SimpleNamespace(id=stored.id, status=stored.status, content_json=content_json, has_key=has_key, next_key_version=1)
 
 
 class Keys:
@@ -122,21 +122,21 @@ class Keys:
 
 def publish(monkeypatch, repo: Recorder, keys: Keys, transaction: Transaction):
     monkeypatch.setattr(versions, "publishing", repo)
-    return run(versions.SurveyPublishService(cast(Any, keys)).publish_version(session(transaction), SURVEY, 2))
+    return run(versions.SurveyPublishService(cast(Any, keys)).publish_version(connection(transaction), SURVEY, 2))
 
 
 def test_new_drafts_copy_an_existing_version(monkeypatch, transaction):
     content = SurveyContent(title="Study", sections=[])
     repo = Recorder(get_version=version(status="published", content=content), create_version=version())
     monkeypatch.setattr(versions, "repository", repo)
-    run(versions.create_version(session(transaction), USER, SURVEY, CreateVersionRequest(copy_from=1)))
-    assert repo.calls == [("lock_survey", 5), ("get_version", 5, 1), ("create_version", USER, 5, content)]
+    run(versions.create_version(connection(transaction), USER, SURVEY, CreateVersionRequest(copy_from=1)))
+    assert repo.calls == [("get_version", 5, 1), ("create_version", USER, 5, content)]
     assert transaction.outcome == "committed"
 
     missing = Transaction()
     monkeypatch.setattr(versions, "repository", Recorder())
     with pytest.raises(VersionNotFoundError):
-        run(versions.create_version(session(missing), USER, SURVEY, CreateVersionRequest(copy_from=9)))
+        run(versions.create_version(connection(missing), USER, SURVEY, CreateVersionRequest(copy_from=9)))
     assert missing.outcome == "rolled back"
 
 
@@ -147,11 +147,11 @@ def test_content_saves_only_over_the_read_revision_of_a_draft(monkeypatch):
         (version(status="published", revision=2), VersionNotDraftError),
         (None, VersionNotFoundError),
     ]:
-        repo = Recorder(lock_version=stored)
+        repo = Recorder(get_metadata=stored)
         monkeypatch.setattr(versions, "repository", repo)
         with pytest.raises(error):
-            run(versions.save_content(session(Transaction()), SURVEY, 2, request))
-        assert "save_content" not in repo.names
+            run(versions.save_content(connection(Transaction()), SURVEY, 2, request))
+        assert repo.names == ["save_content", "get_metadata"]
 
 
 def test_only_a_draft_with_content_is_published(monkeypatch):
@@ -160,40 +160,41 @@ def test_only_a_draft_with_content_is_published(monkeypatch):
         (version(status="published", content={}), VersionNotPublishableError),
         (version(content=None), VersionHasNoContentError),
     ]:
-        repo = Recorder(lock_for_publishing=locked(stored))
+        repo = Recorder(get_publication=publication(stored))
         with pytest.raises(error):
             publish(monkeypatch, repo, Keys(), Transaction())
-        assert repo.names == ["lock_for_publishing"]
+        assert repo.names == ["get_publication"]
 
 
 def test_publishing_archives_the_previous_version_and_creates_the_first_key(monkeypatch):
     published = version(status="published", content={})
     keys, transaction = Keys(), Transaction()
-    repo = Recorder(lock_for_publishing=locked(version(content={})), set_published=published)
+    repo = Recorder(get_publication=publication(version(content={})), publish=published)
     assert publish(monkeypatch, repo, keys, transaction).status == "published"
-    assert repo.calls == [("lock_for_publishing", 5, 2), ("archive_published", 5), ("set_published_version", 5, 40), ("set_published", 40, COMPILED)]
+    assert repo.calls == [("get_publication", 5, 2), ("publish", 5, repo.results["get_publication"], COMPILED)]
     assert keys.created == []
 
-    repo = Recorder(lock_for_publishing=locked(version(content={}), has_key=False), set_published=published)
+    repo = Recorder(get_publication=publication(version(content={}), has_key=False), publish=published)
     publish(monkeypatch, repo, keys, transaction)
     assert keys.created == [(5, 1)]
-    assert repo.names == ["lock_for_publishing", "insert_key", "archive_published", "set_published_version", "set_published"]
+    assert repo.names == ["get_publication", "insert_key", "publish"]
     assert transaction.outcome == "committed"
 
-    refused, repo = Transaction(), Recorder(lock_for_publishing=locked(version(content={}), has_key=False))
+    refused, repo = Transaction(), Recorder(get_publication=publication(version(content={}), has_key=False))
     with pytest.raises(SubmissionUnavailable):
         publish(monkeypatch, repo, Keys(configured=False), refused)
-    assert repo.names == ["lock_for_publishing"] and refused.outcome == "rolled back"
+    assert repo.names == ["get_publication"] and refused.outcome is None
 
 
 def test_archiving_unpublishes_and_refuses_an_archived_version(monkeypatch, transaction):
-    repo = Recorder(lock_for_archiving=version(status="published", content={}), set_status=version(status="archived"))
+    repo = Recorder(archive=version(status="archived"))
     monkeypatch.setattr(versions, "publishing", repo)
-    run(versions.archive_version(session(transaction), SURVEY, 2))
-    assert repo.calls[1:] == [("unpublish", 5, 40), ("set_status", 40, "archived")]
-    monkeypatch.setattr(versions, "publishing", Recorder(lock_for_archiving=version(status="archived")))
+    run(versions.archive_version(connection(transaction), SURVEY, 2))
+    assert repo.calls == [("archive", 5, 2)]
+    monkeypatch.setattr(versions, "publishing", Recorder())
+    monkeypatch.setattr(versions, "repository", Recorder(get_metadata=version(status="archived")))
     with pytest.raises(VersionAlreadyArchivedError):
-        run(versions.archive_version(session(transaction), SURVEY, 2))
+        run(versions.archive_version(connection(transaction), SURVEY, 2))
 
 
 # Links -----------------------------------------------------------------------
@@ -215,7 +216,7 @@ def link_row(email=None, subject=SUBJECT, link_type="private", visibility="link_
         emailed_at=NOW,
         created_at=NOW,
     )
-    return SimpleNamespace(SurveyLink=link, survey_visibility=visibility, assigned_subject_email=email, assigned_subject_user_id=account)
+    return SimpleNamespace(**vars(link), assigned_subject_email=email, assigned_subject_user_id=account)
 
 
 def intro_row(title="Study", description=None):
@@ -253,8 +254,8 @@ def test_authenticated_assignments_require_a_reachable_subject():
 
 
 def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(monkeypatch):
-    repo = Recorder(get_link=link_row().SurveyLink, get_intro=intro_row("Sleep study", "How do you sleep?"))
-    path, invitation, welcome = fragment(run(link_service(monkeypatch, repo).get_url(session(None), PROJECT, SURVEY, LINK)).url)
+    repo = Recorder(get_link=link_row(), get_intro=intro_row("Sleep study", "How do you sleep?"))
+    path, invitation, welcome = fragment(run(link_service(monkeypatch, repo).get_url(connection(None), PROJECT, SURVEY, LINK)).url)
     assert repo.names == ["get_link", "get_intro"]
     assert path == "https://app.test/respond"
     assert unpack(welcome) == {"title": "Sleep study", "description": "How do you sleep?"}
@@ -265,20 +266,20 @@ def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(m
     assert claims["welcome"] == base64.urlsafe_b64encode(hashlib.sha256(welcome.encode()).digest()).rstrip(b"=").decode()
 
     monkeypatch.setattr(links, "time", lambda: 1_798_000_000)
-    service = link_service(monkeypatch, Recorder(get_link=link_row().SurveyLink, get_intro=intro_row()))
-    first, again = (run(service.get_url(session(None), PROJECT, SURVEY, LINK)).url for _ in range(2))
+    service = link_service(monkeypatch, Recorder(get_link=link_row(), get_intro=intro_row()))
+    first, again = (run(service.get_url(connection(None), PROJECT, SURVEY, LINK)).url for _ in range(2))
     assert first == again, "the same URL within the same second"
     assert unpack(fragment(first)[2]) == {"title": "Study"}
 
     repo = Recorder(get_intro=intro_row())
     with pytest.raises(LinkNotFoundError):
-        run(link_service(monkeypatch, repo).get_url(session(None), PROJECT, SURVEY, LINK))
+        run(link_service(monkeypatch, repo).get_url(connection(None), PROJECT, SURVEY, LINK))
     assert repo.names == ["get_link"]
 
 
 def test_links_are_listed_without_their_token_or_url(monkeypatch):
     repo = Recorder(list_links=[link_row(), link_row(subject=None, link_type="general"), link_row("p@x.io")])
-    listed = run(link_service(monkeypatch, repo).list_links(session(None), PROJECT, SURVEY))
+    listed = run(link_service(monkeypatch, repo).list_links(connection(None), PROJECT, SURVEY))
     assert len(listed) == 3 and repo.names == ["list_links"]
     assert all({"url", "token"}.isdisjoint(msgspec.structs.asdict(link)) for link in listed)
 
@@ -286,7 +287,7 @@ def test_links_are_listed_without_their_token_or_url(monkeypatch):
 def test_sending_emails_the_subject_its_url_then_marks_the_link(monkeypatch, transaction):
     email = Email()
     repo = Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row(title="Sleep study"))
-    sent = run(link_service(monkeypatch, repo, email).send_email(session(transaction), PROJECT, SURVEY, LINK))
+    sent = run(link_service(monkeypatch, repo, email).send_email(connection(transaction), PROJECT, SURVEY, LINK))
     assert sent.emailed_at == NOW and "url" not in msgspec.structs.asdict(sent)
     assert email.sent[0]["to"] == "p@x.io" and email.sent[0]["survey_name"] == "Sleep study"
     assert fragment(email.sent[0]["survey_url"])[0] == "https://app.test/respond"
@@ -299,7 +300,7 @@ def test_a_link_is_not_sent_without_a_recipient_or_a_sender(monkeypatch):
     with pytest.raises(LinkNoRecipientError):
         run(
             link_service(monkeypatch, Recorder(mark_emailed=link_row(None), get_intro=intro_row()), email).send_email(
-                session(transaction), PROJECT, SURVEY, LINK
+                connection(transaction), PROJECT, SURVEY, LINK
             )
         )
     assert email.sent == [] and transaction.outcome == "rolled back"
@@ -307,19 +308,19 @@ def test_a_link_is_not_sent_without_a_recipient_or_a_sender(monkeypatch):
     transaction = Transaction()
     service = link_service(monkeypatch, Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row()), EmailService(None, "ap-southeast-2"))
     with pytest.raises(EmailNotConfiguredError):
-        run(service.send_email(session(transaction), PROJECT, SURVEY, LINK))
+        run(service.send_email(connection(transaction), PROJECT, SURVEY, LINK))
     assert transaction.outcome == "rolled back"
 
 
 def test_a_link_update_is_one_write_checked_as_it_leaves_the_link(monkeypatch, transaction):
     repo = Recorder(update_link=link_row("p@x.io"))
     assert (
-        run(link_service(monkeypatch, repo).update_link(session(transaction), PROJECT, SURVEY, LINK, UpdateLinkRequest(name="Renamed"))).name
+        run(link_service(monkeypatch, repo).update_link(connection(transaction), PROJECT, SURVEY, LINK, UpdateLinkRequest(name="Renamed"))).name
         == "Wave"
     )
     assert repo.names == ["update_link"]
     with pytest.raises(LinkNotFoundError):
-        run(link_service(monkeypatch, Recorder()).update_link(session(transaction), PROJECT, SURVEY, LINK, UpdateLinkRequest(name="Renamed")))
+        run(link_service(monkeypatch, Recorder()).update_link(connection(transaction), PROJECT, SURVEY, LINK, UpdateLinkRequest(name="Renamed")))
 
 
 # Members, roles and participants ----------------------------------------------
@@ -333,21 +334,23 @@ def test_deleting_what_the_project_lacks_is_not_found(monkeypatch):
     ]:
         monkeypatch.setattr(module, "repository", Recorder())
         with pytest.raises(error):
-            run(call(session(Transaction())))
+            run(call(connection(Transaction())))
 
 
 def test_members_are_listed_without_looking_up_a_survey_that_has_them(monkeypatch, transaction):
     repo = Recorder(list_assignments=["member"])
     monkeypatch.setattr(members, "repository", repo)
-    assert run(members.list_survey_members(session(transaction), PROJECT, SURVEY)) == ["member"]
+    assert run(members.list_survey_members(connection(transaction), PROJECT, SURVEY)) == ["member"]
     assert repo.names == ["list_assignments"]
     monkeypatch.setattr(members, "repository", Recorder(list_assignments=[], survey_exists=False))
     with pytest.raises(SurveyNotFoundError):
-        run(members.list_survey_members(session(transaction), PROJECT, SURVEY))
+        run(members.list_survey_members(connection(transaction), PROJECT, SURVEY))
 
 
 def test_a_new_role_is_read_from_what_was_written(monkeypatch):
-    role = SimpleNamespace(id=3, project_id=1, name="Reviewer", description=None, is_system_role=False, created_at=NOW)
+    role = SimpleNamespace(
+        permissions=["survey:edit", "survey:view"], id=3, project_id=1, name="Reviewer", description=None, is_system_role=False, created_at=NOW
+    )
     permissions: frozenset[SurveyPermission] = frozenset({"survey:view", "survey:edit"})
     for kind, request in [("project", CreateRoleRequest), ("survey", CreateSurveyRoleRequest)]:
         repo = Recorder(**{f"create_{kind}_role": role})
@@ -355,7 +358,8 @@ def test_a_new_role_is_read_from_what_was_written(monkeypatch):
             monkeypatch.setattr(role_repository, name, getattr(repo, name))
         transaction = Transaction()
         read = run(getattr(roles, f"create_{kind}_role")(transaction, PROJECT, request(name="Reviewer", permissions=permissions)))
-        assert read.permissions == ["survey:edit", "survey:view"]
+        assert read is role
+        assert repo.calls[1][2] == permissions
         assert repo.names == [f"create_{kind}_role", f"assign_{kind}_permissions"]
         assert transaction.outcome == "committed"
 
@@ -363,6 +367,6 @@ def test_a_new_role_is_read_from_what_was_written(monkeypatch):
 def test_a_participant_is_created_as_a_subject_enrolled_with_its_email(monkeypatch, transaction):
     repo = Recorder(insert_participant="participant")
     monkeypatch.setattr(participants, "repository", repo)
-    run(participants.create_participant(session(transaction), PROJECT, CreateParticipantRequest(email="ann@example.com")))
+    run(participants.create_participant(connection(transaction), PROJECT, CreateParticipantRequest(email="ann@example.com")))
     columns = repo.calls[0][2]
     assert columns["contact_email"] == "ann@example.com" and columns["subject_code"].startswith("sub_")

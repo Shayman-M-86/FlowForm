@@ -1,4 +1,4 @@
-"""Start executes a signed identity plan in one atomic write; saves remain independent."""
+"""Start executes a verified access grant in one atomic write; saves remain independent."""
 
 import time
 from datetime import UTC, datetime
@@ -6,8 +6,8 @@ from secrets import token_urlsafe
 from typing import cast
 from uuid import uuid4
 
+from asyncpg import Connection
 from flowform_cache import SurveyPublicKeyCache
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.services import FeatureService
 from app.capabilities.encryption.errors import MalformedKeyMaterialError
@@ -31,12 +31,12 @@ from app.features.respondent.schemas import (
     StartSessionResponse,
 )
 from app.helpers import decode_base64url, require, token_hash
-from app.models.orm import SubmissionSession
+from app.models.schema.session_completion import Completion
 from app.models.schema.types import ProtocolVersion, SubmissionSessionId, Timestamp, UserId
 from app.repositories import responses
 
 
-def already_completed(record: SubmissionSession, revision: int) -> bool:
+def already_completed(record: Completion, revision: int) -> bool:
     """Whether this completion already happened, so it is answered again.
     Raises when the session cannot complete at this revision now."""
     if record.session_status == "completed":
@@ -64,19 +64,17 @@ class SessionService(FeatureService):
         self.environment = recovery.keys.environment
 
     # flowcheck: ignore[FF-C-004] protected material, issued credentials, subject and session insertion share one transaction
-    async def start(
-        self, session: AsyncSession, user_id: UserId | None, cache: SurveyPublicKeyCache, data: StartSessionRequest
-    ) -> StartSessionResponse:
+    async def start(self, conn: Connection, user_id: UserId | None, cache: SurveyPublicKeyCache, data: StartSessionRequest) -> StartSessionResponse:
         access = self.access.verify(data.access_token)
         if access.user_id is not None and access.user_id != user_id:
             raise SurveyAccessAccountError
         self.issuer.require_enabled()
 
-        async with session.begin():
+        async with conn.transaction():
             digest = decode_base64url(access.public_keys_digest)
             keys = cache.get(access.survey_id, access.key_version, expected_digest=digest)
             if keys is None:
-                key = require(await repository.get_public_keys(session, access.survey_id, access.key_version), SurveyUnavailableError)
+                key = require(await repository.get_public_keys(conn, access.survey_id, access.key_version), SurveyUnavailableError)
                 if cache.insert(key.survey_id, key.version, key.protocol_version, key.public_key, key.linkage_public_key) != digest:
                     raise MalformedKeyMaterialError("stored survey public keys differ from those resolution signed")
                 keys = (key.protocol_version, key.public_key, key.linkage_public_key)
@@ -91,23 +89,18 @@ class SessionService(FeatureService):
             token = self.issuer.issue(material.public_key, material.locator, self.namespace, protocol, access.answer_definitions, issued_at)
 
             completion_token = token_urlsafe(32)
-            record = SubmissionSession(
-                project_id=access.project_id,
-                survey_id=access.survey_id,
-                survey_version_id=access.version_id,
-                response_store_id=access.response_store_id,
-                key_version=access.key_version,
+            record = repository.NewSession(
+                id=session_id,
+                started_at=started_at,
                 protocol_version=protocol,
                 session_public_key=material.public_key,
                 protected_private_key=material.protected_private_key,
                 protected_response_locator=material.protected_locator,
-                link_id=access.link_id,
                 store_namespace=self.namespace,
                 completion_token_hash=token_hash(completion_token),
                 expires_at=expires_at,
             )
-            record.id, record.started_at = session_id, started_at
-            subject_code = await repository.create_session(session, access, record)
+            subject_code = await repository.create_session(conn, access, record)
 
         return StartSessionResponse(
             started_at=started_at,
@@ -119,34 +112,25 @@ class SessionService(FeatureService):
 
     async def complete(
         self,
-        session: AsyncSession,
-        response_session: AsyncSession,
+        conn: Connection,
+        response_conn: Connection,
         data: CompleteSessionRequest,
     ) -> CompleteSessionResponse:
-        async with session.begin():
-            locked = require(await repository.lock_completion(session, token_hash(data.completion_token)), SessionNotFoundError)
-            record, key = locked.SubmissionSession, locked.SurveyKeyVersion
+        digest = token_hash(data.completion_token)
+        record = require(await repository.get_completion(conn, digest), SessionNotFoundError)
+        revision = int(data.revision)
+        if already_completed(record, revision):
+            return CompleteSessionResponse(completed_at=cast(Timestamp, record.completed_at), revision=data.revision)
 
-            revision = int(data.revision)
-            if already_completed(record, revision):
-                return CompleteSessionResponse(
-                    completed_at=cast(Timestamp, record.completed_at),
-                    revision=data.revision,
-                )
-
-            locator = await self.recovery.locator(record, key)
-
-            async with response_session.begin():
-                stored = await responses.revision(response_session, locator)
-
-            if stored != (record.protocol_version, revision):
-                raise SnapshotRevisionError
-
+        locator = await self.recovery.locator(record, record.linkage_key)
+        stored = await responses.revision(response_conn, locator)
+        if stored == (record.protocol_version, revision):
             completed_at = max(datetime.now(UTC), record.started_at)
+            if await repository.mark_completed(conn, record, revision, completed_at):
+                return CompleteSessionResponse(completed_at=completed_at, revision=data.revision)
 
-            await repository.mark_completed(session, record, revision, completed_at)
-
-            return CompleteSessionResponse(
-                completed_at=completed_at,
-                revision=data.revision,
-            )
+        # A competing request may have completed this revision while we read the snapshot.
+        current = require(await repository.get_completion(conn, digest), SessionNotFoundError)
+        if already_completed(current, revision):
+            return CompleteSessionResponse(completed_at=cast(Timestamp, current.completed_at), revision=data.revision)
+        raise SnapshotRevisionError

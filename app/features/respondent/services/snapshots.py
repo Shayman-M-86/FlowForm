@@ -2,7 +2,7 @@
 
 import asyncio
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.capabilities.encryption.snapshots import encrypt_snapshot
@@ -84,7 +84,7 @@ class SnapshotService(FeatureService):
     def __init__(self, verifier: SubmissionVerifier) -> None:
         self.verifier = verifier
 
-    async def save(self, session: AsyncSession, data: SaveSnapshotRequest) -> SavedSnapshotResponse:
+    async def save(self, conn: Connection, data: SaveSnapshotRequest) -> SavedSnapshotResponse:
         async with asyncio.timeout(30):
             protocol, namespace, public_key, locator, definitions = self.verifier.verify(data.submission_token)
             revision = SnapshotRevision(int(data.revision))
@@ -93,6 +93,6 @@ class SnapshotService(FeatureService):
                 payload = encrypt_snapshot(data, public_key, protocol, namespace, locator, revision)
             except ValueError as error:
                 raise InvalidSnapshotError from error
-            async with session.begin():
-                accepted = require(await responses.save_snapshot(session, locator, protocol, revision, payload), StaleSnapshotError)
+            async with conn.transaction():
+                accepted = require(await responses.save_snapshot(conn, locator, protocol, revision, payload), StaleSnapshotError)
             return SavedSnapshotResponse(revision=str(accepted))

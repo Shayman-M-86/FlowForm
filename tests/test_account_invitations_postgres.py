@@ -28,6 +28,7 @@ from app.integrations.auth0.errors import IdentityProviderUnavailableError
 from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.orm import CoreBase
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
+from tests.native_db import native_connection
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
@@ -102,13 +103,13 @@ def run(test):
 
             @staticmethod
             async def invite(address: str, role_id: ProjectRoleId | None = EDITOR_ROLE) -> tuple[InvitationId, str]:
-                async with sessions() as session:
+                async with native_connection() as session:
                     sent = await sender.send_invitation(session, OWNER, ProjectId(1), SendInvitationRequest(email=address, role_id=role_id))
                 return sent.id, email.tokens[-1]
 
             @staticmethod
             async def call(function, *args):
-                async with sessions() as session:
+                async with native_connection() as session:
                     return await function(session, *args)
 
             @staticmethod
@@ -148,6 +149,8 @@ def test_accepting_or_declining_settles_the_invitation_once():
         with pytest.raises(InvitationUnavailableError):
             await db.call(db.invitations.decline_invitation, ANN, invitation_id)
 
+        # A member cannot be invited again. Remove the accepted membership before testing decline.
+        await db.sql("DELETE FROM project_memberships WHERE id = :id RETURNING id", id=membership.id)
         invitation_id, _ = await db.invite("ann@x.io")
         await db.call(db.invitations.decline_invitation, ANN, invitation_id)
         assert await db.sql("select status from project_invitations where id = :id", id=invitation_id) == "declined"

@@ -15,7 +15,6 @@ import msgspec
 import pytest
 from litestar.testing import TestClient
 from openai import APIConnectionError, AsyncOpenAI
-from sqlalchemy.dialects import postgresql
 
 from app.core.app import create_app
 from app.features.respondent.repositories import resolution as public_repository
@@ -40,7 +39,7 @@ from app.models.schema.types import (
     SurveyVersionId,
 )
 from app.repositories import responses
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 from tests.settings_values import make_settings
 
 ACTOR = str(UUID(int=101))
@@ -74,6 +73,9 @@ CONTENT = {
 def session_record():
     """A stored submission session, as export reads it."""
     return SimpleNamespace(
+        key=SimpleNamespace(survey_id=5, version=1),
+        linkage_key=SimpleNamespace(survey_id=5, version=1),
+        version_number=2,
         id=SubmissionSessionId(UUID(int=7)),
         survey_version_id=SurveyVersionId(2),
         project_subject_id=SubjectId(UUID(int=8)),
@@ -135,12 +137,13 @@ def test_public_directory_is_anonymous_and_paged(feature_client, monkeypatch):
 
 
 def test_public_directory_queries_only_public_surveys():
-    session = AsyncMock()
-    session.scalars.return_value = []
-    assert asyncio.run(public_repository.list_public(session, 20, 10)) == []
-    statement, parameters = session.scalars.call_args.args
-    assert statement.compile(dialect=postgresql.dialect()).params["visibility_1"] == "general"
-    assert parameters == {"offset": 20, "limit": 10}
+    conn = AsyncMock()
+    conn.fetch.return_value = [{"id": 2, "title": "Study", "public_slug": "study"}]
+    result = asyncio.run(public_repository.list_public(conn, 20, 10))
+    assert result[0].public_slug == "study"
+    statement, offset, limit = conn.fetch.call_args.args
+    assert "visibility = 'general'" in statement
+    assert (offset, limit) == (20, 10)
 
 
 # AI import
@@ -223,10 +226,7 @@ def test_export_rows_keep_typed_values_and_csv_is_safe():
 
 def export_reads(monkeypatch, sessions: int = 1) -> AsyncMock:
     """One batch of sessions on version 2, then none; returns the document read."""
-    batch = [
-        SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=SimpleNamespace(survey_id=5, version=1), version_number=2)
-        for _ in range(sessions)
-    ]
+    batch = [session_record() for _ in range(sessions)]
     monkeypatch.setattr("app.features.submissions.repository.export_batch", AsyncMock(side_effect=[batch, []]))
     documents = AsyncMock(return_value={SurveyVersionId(2): ((FIELD, "name"),)})
     monkeypatch.setattr("app.features.submissions.repository.get_export_fields", documents)
@@ -266,20 +266,21 @@ def test_export_decrypts_only_when_asked(monkeypatch):
 
 def test_export_selection_is_scoped_and_empty_means_empty():
     session = AsyncMock()
-    session.execute.return_value = SimpleNamespace(all=lambda: [])
+    session.fetch.return_value = []
     assert asyncio.run(result_repository.export_batch(session, ProjectId(1), SurveyId(5), [], None)) == []
-    statement, parameters = session.execute.call_args.args
-    assert {"project_id", "survey_id", "session_ids"} <= statement.compile(dialect=postgresql.dialect()).params.keys()
-    assert (parameters["project_id"], parameters["survey_id"], parameters["session_ids"]) == (1, 5, [])
+    statement, *args = session.fetch.call_args.args
+    assert "s.project_id = $1 AND s.survey_id = $2" in statement
+    assert "ANY($3::uuid[])" in statement
+    assert args == [1, 5, []]
 
 
 def test_result_returns_the_recovered_canonical_snapshot(monkeypatch):
     snapshot = one_answer({"type": "string", "field_key": FIELD, "state": "answered", "answer_value": "Good"})
-    material = SimpleNamespace(SubmissionSession=session_record(), SurveyKeyVersion=object(), SurveyVersion=SimpleNamespace(version_number=2))
+    material = session_record()
     monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
     monkeypatch.setattr(responses, "get_response", AsyncMock(return_value=SimpleNamespace(revision=3)))
     recovery = SimpleNamespace(locator=AsyncMock(return_value=b"L" * 32), decrypt=AsyncMock(return_value=snapshot))
-    result = asyncio.run(results(recovery).get(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), material.SubmissionSession.id))
+    result = asyncio.run(results(recovery).get(AsyncMock(), AsyncMock(), ProjectId(1), SurveyId(5), material.id))
     assert result.snapshot is snapshot
     assert json.loads(msgspec.json.encode(result))["snapshot"] == json.loads(msgspec.json.encode(snapshot))
 
@@ -289,12 +290,12 @@ def test_result_returns_the_recovered_canonical_snapshot(monkeypatch):
 
 def delete(core: Transaction, response: Transaction, recovery: Any = None):
     service = ResultService(recovery or AsyncMock())
-    return asyncio.run(service.delete(session(core), session(response), ProjectId(1), SurveyId(5), SubmissionSessionId(UUID(int=7))))
+    return asyncio.run(service.delete(connection(core), connection(response), ProjectId(1), SurveyId(5), SubmissionSessionId(UUID(int=7))))
 
 
-def test_delete_erases_the_response_before_deleting_the_core_session(monkeypatch):
+def test_delete_commits_response_erasure_before_core_deletion(monkeypatch):
     steps = []
-    material = SimpleNamespace(SubmissionSession=SimpleNamespace(protocol_version=1), SurveyKeyVersion=object())
+    material = SimpleNamespace(protocol_version=1, linkage_key=object())
     monkeypatch.setattr("app.features.submissions.repository.get_material", AsyncMock(return_value=material))
     core, response = Transaction(), Transaction()
 
@@ -302,13 +303,13 @@ def test_delete_erases_the_response_before_deleting_the_core_session(monkeypatch
         steps.append("response")
 
     async def delete_session(*args):
-        assert response.outcome == "committed"
         steps.append("core")
+        return True
 
     monkeypatch.setattr(responses, "erase_response", erase)
     monkeypatch.setattr("app.features.submissions.repository.delete_session", delete_session)
     delete(core, response, AsyncMock(locator=AsyncMock(return_value=b"L" * 32)))
-    assert steps == ["response", "core"] and core.outcome == "committed"
+    assert steps == ["core", "response"] and response.outcome == core.outcome == "committed"
 
     core, failing = Transaction(), AsyncMock()
     monkeypatch.setattr(responses, "erase_response", AsyncMock(side_effect=RuntimeError("response unavailable")))
@@ -316,7 +317,7 @@ def test_delete_erases_the_response_before_deleting_the_core_session(monkeypatch
     with pytest.raises(RuntimeError, match="response unavailable"):
         delete(core, Transaction())
     assert core.outcome == "rolled back"
-    failing.assert_not_awaited()
+    failing.assert_awaited_once()
 
 
 def test_delete_missing_or_wrong_scope_never_erases(monkeypatch, transaction):
@@ -327,15 +328,14 @@ def test_delete_missing_or_wrong_scope_never_erases(monkeypatch, transaction):
     with pytest.raises(ResponseNotFoundError):
         delete(transaction, Transaction())
     assert lookup.call_args.args[1:] == (1, 5, UUID(int=7))
-    assert lookup.call_args.kwargs == {"lock": True}
+    assert lookup.call_args.kwargs == {}
     erase.assert_not_awaited()
-    assert transaction.outcome == "rolled back"
+    assert transaction.outcome is None
 
 
 def test_erasure_blocks_future_saves_without_retaining_ciphertext():
     session = AsyncMock()
     asyncio.run(responses.erase_response(session, ResponseLocator(b"L" * 32), ProtocolVersion(1)))
-    statement = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
-    assert "ON CONFLICT" in str(statement)
-    assert statement.params["revision"] == MAX_REVISION
-    assert statement.params["encrypted_payload"] == b"\x00"
+    statement, locator, protocol, revision, payload = session.execute.call_args.args
+    assert "ON CONFLICT" in statement
+    assert (locator, protocol, revision, payload) == (b"L" * 32, 1, MAX_REVISION, b"\x00")

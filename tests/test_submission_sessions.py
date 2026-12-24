@@ -33,8 +33,8 @@ from app.features.submissions.services.export import batch_snapshots
 from app.features.surveys.services.compilation import compile_claim
 from app.helpers import decode_base64url, encode_base64url
 from app.integrations.kms import KMS
-from app.models.orm import EncryptedResponse
 from app.models.schema.shared_models import SubmissionSnapshot
+from app.models.schema.stored_response import StoredResponse
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import (
     ProjectId,
@@ -49,7 +49,7 @@ from app.models.schema.types import (
 )
 from app.repositories import responses
 from app.workers.submission_cleanup import cleanup_batch
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 
 def grant(subject_id: Any, link_id: Any, single_use: bool, key: Any = None, definitions: str = "compiled") -> SurveyAccessGrant:
@@ -89,19 +89,34 @@ class MemoryKMS(KMS):
         return self.root.decrypt(ciphertext[:12], ciphertext[12:], json.dumps(context, sort_keys=True).encode())
 
 
+def stored_session(access, record):
+    return SimpleNamespace(
+        **msgspec.structs.asdict(record),
+        project_id=access.project_id,
+        survey_id=access.survey_id,
+        survey_version_id=access.version_id,
+        response_store_id=access.response_store_id,
+        key_version=access.key_version,
+        link_id=access.link_id,
+        project_subject_id=access.assigned_subject_id,
+        session_status="in_progress",
+        completed_at=None,
+        completion_revision=None,
+    )
+
+
 @pytest.fixture
 def issued(monkeypatch, transaction, credential, survey_key_cache):
     kms = MemoryKMS()
     keys = SurveyKeys(kms, "test", "encryption-arn", "linkage-arn")
-    rows = {}
+    rows: dict[str, Any] = {}
     # Publishing compiled the version's answer definitions.
     version = SimpleNamespace(id=4, answer_definitions=credential.claim)
     link = SimpleNamespace(id=UUID(int=5), assigned_subject_id=UUID(int=6))
     subject = SimpleNamespace(id=UUID(int=6), subject_code="subject")
 
     async def create_session(session, access, record):
-        record.project_subject_id = subject.id
-        rows["record"] = record
+        rows["record"] = stored_session(access, record)
         return subject.subject_code
 
     # Publishing created the survey's key; resolution cached its public keys.
@@ -117,6 +132,7 @@ def issued(monkeypatch, transaction, credential, survey_key_cache):
         rows["record"].session_status = "completed"
         rows["record"].completion_revision = revision
         rows["record"].completed_at = completed_at
+        return True
 
     monkeypatch.setattr(repository, "mark_completed", mark_completed)
     access = SurveyAccess(SecretStr("s" * 32))
@@ -230,7 +246,7 @@ def test_full_recovery_survives_reconstructing_capabilities(issued):
     locator = asyncio.run(recovery.locator(issued.record, issued.key))
     snapshot = SubmissionSnapshot(answers=())
     payload = encrypt_snapshot(snapshot, issued.record.session_public_key, issued.record.protocol_version, "response", locator, 12)
-    row = EncryptedResponse(
+    row = StoredResponse(
         protocol_version=issued.record.protocol_version, response_locator=locator, revision=SnapshotRevision(12), encrypted_payload=payload
     )
     assert asyncio.run(recovery.decrypt(issued.record, issued.key, row, locator)) == SubmissionSnapshot(answers=())
@@ -238,18 +254,17 @@ def test_full_recovery_survives_reconstructing_capabilities(issued):
 
 
 def test_completion_checks_the_revision_and_is_idempotent_without_revoking_writes(issued, monkeypatch):
-    monkeypatch.setattr(
-        repository, "lock_completion", AsyncMock(return_value=SimpleNamespace(SubmissionSession=issued.record, SurveyKeyVersion=issued.key))
-    )
+    issued.record.linkage_key = issued.key
+    monkeypatch.setattr(repository, "get_completion", AsyncMock(return_value=issued.record))
     data = CompleteSessionRequest(completion_token=issued.response.completion_token, revision="12")
     monkeypatch.setattr(responses, "revision", AsyncMock(return_value=(1, 15)))
     transaction = Transaction()
     with pytest.raises(SnapshotRevisionError):
-        asyncio.run(issued.service.complete(session(transaction), session(Transaction()), data))
-    assert transaction.outcome == "rolled back" and issued.record.session_status == "in_progress", "an unobserved revision is not claimed"
+        asyncio.run(issued.service.complete(connection(transaction), connection(Transaction()), data))
+    assert transaction.outcome is None and issued.record.session_status == "in_progress", "an unobserved revision is not claimed"
 
     monkeypatch.setattr(responses, "revision", AsyncMock(return_value=(1, 12)))
-    first, again = (asyncio.run(issued.service.complete(session(Transaction()), session(Transaction()), data)) for _ in range(2))
+    first, again = (asyncio.run(issued.service.complete(connection(Transaction()), connection(Transaction()), data)) for _ in range(2))
     assert first == again and first.revision == "12"
     assert issued.verifier.verify(issued.response.submission_token)[0] == 1
     assert issued.record.session_status == "completed"
@@ -257,11 +272,7 @@ def test_completion_checks_the_revision_and_is_idempotent_without_revoking_write
 
 
 def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch, transaction):
-    material = SimpleNamespace(
-        SubmissionSession=issued.record,
-        SurveyKeyVersion=issued.key,
-        SurveyVersion=SimpleNamespace(version_number=1, content=SurveyContent(title="Study", sections=[])),
-    )
+    material = SimpleNamespace(**vars(issued.record), key=issued.key, version_number=1)
     monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
     monkeypatch.setattr(responses, "get_response", AsyncMock(return_value=None))
     result = asyncio.run(
@@ -337,18 +348,33 @@ def test_result_routes_require_current_plaintext_permission(feature_client, gran
 def test_cleanup_preserves_recovery_material_until_response_deletion_commits(issued, monkeypatch, transaction):
     core, response = type(transaction)(), type(transaction)()
     issued.record.expires_at = datetime.now(UTC) - timedelta(days=31)
-    material = SimpleNamespace(SubmissionSession=issued.record, SurveyKeyVersion=issued.key)
-    query_result = SimpleNamespace(all=lambda: [material])
-    core.execute = AsyncMock(side_effect=[query_result, RuntimeError("core deletion failed")])
-    delete_response = AsyncMock()
+    core.fetch = AsyncMock(
+        return_value=[
+            {
+                "id": issued.record.id,
+                "survey_id": issued.record.survey_id,
+                "key_version": issued.record.key_version,
+                "protocol_version": issued.record.protocol_version,
+                "store_namespace": issued.record.store_namespace,
+                "protected_response_locator": issued.record.protected_response_locator,
+                "key_protocol_version": issued.key.protocol_version,
+                "linkage_kms_key_arn": issued.key.linkage_kms_key_arn,
+                "wrapped_linkage_private_key": issued.key.wrapped_linkage_private_key,
+            }
+        ]
+    )
+    core.fetchval = AsyncMock(return_value=issued.record.id)
+    delete_response = AsyncMock(side_effect=[RuntimeError("response deletion failed"), None])
     monkeypatch.setattr(responses, "delete_response", delete_response)
     recovery = ResponseRecovery(issued.keys, "response")
     cutoff = datetime.now(UTC) - timedelta(days=30)
-    with pytest.raises(RuntimeError, match="core deletion failed"):
+    with pytest.raises(RuntimeError, match="response deletion failed"):
         asyncio.run(cleanup_batch(core, response, recovery, cutoff, 25))
-    assert response.outcome == "committed" and core.outcome == "rolled back"
-    core.execute = AsyncMock(side_effect=[query_result, None])
+    assert response.outcome == core.outcome == "rolled back"
     assert asyncio.run(cleanup_batch(core, response, recovery, cutoff, 25)) == 1
+    assert response.outcome == core.outcome == "committed"
+    core.fetchval = AsyncMock(return_value=None)
+    assert asyncio.run(cleanup_batch(core, response, recovery, cutoff, 25)) == 0
     assert delete_response.await_count == 2
     assert "flowform:survey-private-key" not in issued.kms.opens
 
@@ -358,7 +384,7 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
     current = [issued.key]
 
     async def collect(session, access, record):
-        records.append((record, current[0]))
+        records.append((stored_session(access, record), current[0]))
 
     monkeypatch.setattr(repository, "create_session", collect)
     asyncio.run(issued.service.start(transaction, None, issued.cache, issued.request))
@@ -370,13 +396,13 @@ def test_export_batch_reuses_keys_by_version_without_retaining_them(issued, monk
     assert records[-1][0].key_version == 2
     recovery = ResponseRecovery(issued.keys, "response")
     snapshot = SubmissionSnapshot(answers=())
-    batch: Any = [SimpleNamespace(SubmissionSession=record, SurveyKeyVersion=key) for record, key in records]
+    batch: Any = [SimpleNamespace(**vars(record), key=key, linkage_key=key) for record, key in records]
     for with_responses in (True, False):
         stored = {}
         if with_responses:
             for record, key in records:
                 locator = asyncio.run(recovery.locator(record, key))
-                stored[bytes(locator)] = EncryptedResponse(
+                stored[bytes(locator)] = StoredResponse(
                     response_locator=locator,
                     protocol_version=record.protocol_version,
                     revision=SnapshotRevision(1),

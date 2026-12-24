@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.capabilities.email.errors import EmailSendError
 from app.capabilities.email.service import EmailService
@@ -30,6 +30,7 @@ from app.features.projects.schemas import InvitationResponse, SendInvitationRequ
 from app.features.projects.services.invitations import InvitationService
 from app.models.orm import CoreBase
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
+from tests.native_db import native_connection
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
@@ -75,20 +76,19 @@ def run(test):
             await connection.run_sync(CoreBase.metadata.create_all, tables=TABLES)
             for statement in SEED:
                 await connection.execute(text(statement), {"actor": ACTOR, "member": MEMBER})
-        sessions = async_sessionmaker(engine, expire_on_commit=False)
         email = Email()
         service = InvitationService(cast(EmailService, email), "https://app.flowform.test")
 
         async def send(project_id: int = 1, **fields):
-            async with sessions() as session:
+            async with native_connection() as session:
                 return await service.send_invitation(session, ACTOR, ProjectId(project_id), SendInvitationRequest(**fields))
 
         async def revoke(project_id: int, invitation_id: int):
-            async with sessions() as session:
+            async with native_connection() as session:
                 await service.revoke_invitation(session, ProjectId(project_id), InvitationId(invitation_id))
 
         async def list_pending(project_id: int = 1):
-            async with sessions() as session:
+            async with native_connection() as session:
                 return await service.list_invitations(session, ProjectId(project_id))
 
         try:

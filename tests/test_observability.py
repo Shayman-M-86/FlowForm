@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -34,7 +35,6 @@ from opentelemetry.test.globals_test import (
 from opentelemetry.trace import SpanKind, StatusCode
 from pydantic import SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
@@ -42,6 +42,7 @@ from app.core.app import create_app
 from app.database.sessions import DbSession
 from app.integrations.observability import audit_log
 from app.models.schema.types import UserId
+from tests.conftest import connection as fake_connection
 from tests.settings_values import make_settings
 
 SECRET_PARAMETER = "s3cr3t-value"
@@ -281,7 +282,7 @@ def test_authorization_span_records_only_low_cardinality_outcomes(traced_app, ex
         return next(lookups)
 
     monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
-    guard = PermissionGuard(SecretStr("test-only-permission-signing-key-32-bytes"), async_sessionmaker())
+    guard = PermissionGuard(SecretStr("test-only-permission-signing-key-32-bytes"), lambda: nullcontext(fake_connection(None)))
     # Duck-typed stand-ins for the Litestar handler and connection.
     handler: Any = SimpleNamespace(opt={"permission": "survey:view"})
 

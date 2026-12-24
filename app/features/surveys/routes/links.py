@@ -6,7 +6,7 @@ from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission
 from app.api.services import Service
-from app.database.sessions import DbSession
+from app.database.native import DbConnection
 from app.features.surveys.schemas import CreateLinkRequest, LinkResponse, LinkUrlResponse, UpdateLinkRequest
 from app.features.surveys.services.links import SurveyLinkService
 from app.models.schema.types import PathProjectId, PathSurveyId, PathSurveyLinkId
@@ -20,9 +20,9 @@ ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
 
 @get(ROUTE + "/links", opt=VIEW)
 async def list_links(
-    project_id: PathProjectId, survey_id: PathSurveyId, core_session: DbSession, survey_link_service: Service[SurveyLinkService]
+    project_id: PathProjectId, survey_id: PathSurveyId, core_conn: DbConnection, survey_link_service: Service[SurveyLinkService]
 ) -> list[LinkResponse]:
-    return await survey_link_service.list_links(core_session, project_id, survey_id)
+    return await survey_link_service.list_links(core_conn, project_id, survey_id)
 
 
 @get(ROUTE + "/links/{link_id:uuid}/url", opt=VIEW)
@@ -30,12 +30,12 @@ async def get_url(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     link_id: PathSurveyLinkId,
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> LinkUrlResponse:
     """The link's respondent url, which carries its signed invitation. Link reads
     elsewhere never include it."""
-    return await survey_link_service.get_url(core_session, project_id, survey_id, link_id)
+    return await survey_link_service.get_url(core_conn, project_id, survey_id, link_id)
 
 
 @post(ROUTE + "/links", opt=EDIT)
@@ -43,10 +43,10 @@ async def create_link(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     data: JSONBody[CreateLinkRequest],
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> LinkResponse:
-    return await survey_link_service.create_link(core_session, project_id, survey_id, data)
+    return await survey_link_service.create_link(core_conn, project_id, survey_id, data)
 
 
 @patch(ROUTE + "/links/{link_id:uuid}", opt=EDIT)
@@ -55,10 +55,10 @@ async def update_link(
     survey_id: PathSurveyId,
     link_id: PathSurveyLinkId,
     data: JSONBody[UpdateLinkRequest],
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> LinkResponse:
-    return await survey_link_service.update_link(core_session, project_id, survey_id, link_id, data)
+    return await survey_link_service.update_link(core_conn, project_id, survey_id, link_id, data)
 
 
 @delete(ROUTE + "/links/{link_id:uuid}", opt=EDIT)
@@ -66,10 +66,10 @@ async def delete_link(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     link_id: PathSurveyLinkId,
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> None:
-    await survey_link_service.delete_link(core_session, project_id, survey_id, link_id)
+    await survey_link_service.delete_link(core_conn, project_id, survey_id, link_id)
 
 
 @post(ROUTE + "/links/{link_id:uuid}/send-email", status_code=200, opt=EDIT)
@@ -77,11 +77,11 @@ async def send_email(
     project_id: PathProjectId,
     survey_id: PathSurveyId,
     link_id: PathSurveyLinkId,
-    core_session: DbSession,
+    core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> LinkResponse:
     """Email the link's url to its assigned subject; the link is returned with ``emailed_at`` set."""
-    return await survey_link_service.send_email(core_session, project_id, survey_id, link_id)
+    return await survey_link_service.send_email(core_conn, project_id, survey_id, link_id)
 
 
 router = Router(

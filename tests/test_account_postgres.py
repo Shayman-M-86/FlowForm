@@ -21,6 +21,7 @@ from app.integrations.auth0.errors import IdentityConflictError
 from app.integrations.auth0.management import Auth0Management, IdentityEmail
 from app.models.orm import CoreBase
 from app.models.schema.types import UserId
+from tests.native_db import native_connection
 
 URL = os.environ.get("FLOWFORM_TEST_POSTGRES_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
@@ -74,7 +75,7 @@ def run(test):
         service = AccountService(cast(Auth0Management, auth0))
 
         async def account(method: str, *args):
-            async with sessions() as session:
+            async with native_connection() as session:
                 return await getattr(service, method)(session, *args)
 
         async def sql(query: str, **parameters):

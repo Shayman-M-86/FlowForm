@@ -1,142 +1,104 @@
+"""Scoped submission metadata, recovery material and ordered export batches."""
+
 from collections.abc import Collection
 
 import msgspec
-from sqlalchemy import Integer, Row, Select, bindparam, delete, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
-from app.features.submissions.schemas import ExportFields
-from app.models.orm import SubmissionSession, SurveyKeyVersion, SurveyVersion, document_json
+from app.features.submissions.schemas import ExportFields, SubmissionSessionSummary
+from app.models.schema.recovery import SessionMaterial
 from app.models.schema.survey_document.types import SurveyFieldKey
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
 
-_LIST_SESSIONS = (
-    select(SubmissionSession, SurveyVersion.version_number)
-    .join(
-        SurveyVersion,
-        (SurveyVersion.survey_id == SubmissionSession.survey_id) & (SurveyVersion.id == SubmissionSession.survey_version_id),
-    )
-    .where(SubmissionSession.project_id == bindparam("project_id"), SubmissionSession.survey_id == bindparam("survey_id"))
-    .order_by(SubmissionSession.started_at.desc(), SubmissionSession.id)
-    .offset(bindparam("offset", type_=Integer))
-    .limit(bindparam("limit", type_=Integer))
-)
+_LIST_SESSIONS = """
+    SELECT s.id, v.version_number, s.project_subject_id AS subject_id, s.link_id, s.session_status AS status,
+           s.started_at, s.completed_at, s.completion_revision::text AS completion_revision, s.expires_at
+    FROM submission_sessions s
+    JOIN survey_versions v ON v.survey_id = s.survey_id AND v.id = s.survey_version_id
+    WHERE s.project_id = $1 AND s.survey_id = $2
+    ORDER BY s.started_at DESC, s.id OFFSET $3 LIMIT $4
+"""
 
 
-async def list_sessions(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int) -> list[Row]:
-    """Each session with the number of its version."""
-    parameters = {"project_id": project_id, "survey_id": survey_id, "offset": offset, "limit": limit}
-    return list((await session.execute(_LIST_SESSIONS, parameters)).all())
+async def list_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int) -> list[SubmissionSessionSummary]:
+    rows = await conn.fetch(_LIST_SESSIONS, project_id, survey_id, offset, limit)
+    return [SubmissionSessionSummary(**row) for row in rows]
 
 
-_COUNT_SESSIONS = (
-    select(func.count())
-    .select_from(SubmissionSession)
-    .where(SubmissionSession.project_id == bindparam("project_id"), SubmissionSession.survey_id == bindparam("survey_id"))
-)
+_COUNT_SESSIONS = "SELECT count(*) FROM submission_sessions WHERE project_id = $1 AND survey_id = $2"
 
 
-async def count_sessions(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId) -> int:
-    return (await session.execute(_COUNT_SESSIONS, {"project_id": project_id, "survey_id": survey_id})).scalar_one()
+async def count_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> int:
+    return await conn.fetchval(_COUNT_SESSIONS, project_id, survey_id) or 0
 
 
-_GET_MATERIAL = (
-    select(SubmissionSession, SurveyKeyVersion, SurveyVersion)
-    .join(
-        SurveyKeyVersion,
-        (SurveyKeyVersion.survey_id == SubmissionSession.survey_id) & (SurveyKeyVersion.version == SubmissionSession.key_version),
-    )
-    .join(SurveyVersion, (SurveyVersion.survey_id == SubmissionSession.survey_id) & (SurveyVersion.id == SubmissionSession.survey_version_id))
-    .where(
-        SubmissionSession.project_id == bindparam("project_id"),
-        SubmissionSession.survey_id == bindparam("survey_id"),
-        SubmissionSession.id == bindparam("session_id"),
-    )
-)
-_LOCK_MATERIAL = _GET_MATERIAL.with_for_update(of=SubmissionSession)
+_MATERIAL = """
+    SELECT s.id, s.survey_id, s.survey_version_id, v.version_number, s.project_subject_id, s.link_id,
+           s.session_status, s.started_at, s.completed_at, s.completion_revision, s.expires_at,
+           s.key_version, s.protocol_version, s.store_namespace, s.protected_response_locator,
+           s.session_public_key, s.protected_private_key, k.protocol_version AS key_protocol_version,
+           k.linkage_kms_key_arn, k.wrapped_linkage_private_key, k.wrapped_private_key, k.encryption_kms_key_arn
+    FROM submission_sessions s
+    JOIN survey_key_versions k ON k.survey_id = s.survey_id AND k.version = s.key_version
+    JOIN survey_versions v ON v.survey_id = s.survey_id AND v.id = s.survey_version_id
+    WHERE s.project_id = $1 AND s.survey_id = $2
+"""
+_GET_MATERIAL = _MATERIAL + " AND s.id = $3"
 
 
-async def get_material(
-    session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId, *, lock: bool = False
-) -> Row | None:
-    statement = _LOCK_MATERIAL if lock else _GET_MATERIAL
-    return (await session.execute(statement, {"project_id": project_id, "survey_id": survey_id, "session_id": session_id})).one_or_none()
+async def get_material(conn: Connection, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId) -> SessionMaterial | None:
+    row = await conn.fetchrow(_GET_MATERIAL, project_id, survey_id, session_id)
+    return None if row is None else SessionMaterial(**row)
 
 
-def export_batch_statement(selected: bool, after: bool) -> Select:
-    """The export batch, limited to the selected sessions and to those after a cursor when given."""
-    conditions = [SubmissionSession.project_id == bindparam("project_id"), SubmissionSession.survey_id == bindparam("survey_id")]
-    if selected:
-        conditions.append(SubmissionSession.id.in_(bindparam("session_ids", expanding=True)))
-    if after:
-        conditions.append(SubmissionSession.id > bindparam("after"))
-    return (
-        select(SubmissionSession, SurveyKeyVersion, SurveyVersion.version_number)
-        .join(
-            SurveyKeyVersion,
-            (SurveyKeyVersion.survey_id == SubmissionSession.survey_id) & (SurveyKeyVersion.version == SubmissionSession.key_version),
-        )
-        .join(SurveyVersion, (SurveyVersion.survey_id == SubmissionSession.survey_id) & (SurveyVersion.id == SubmissionSession.survey_version_id))
-        .where(*conditions)
-        .order_by(SubmissionSession.id)
-        .limit(100)
-    )
-
-
-# One statement per shape, by (selected, after).
-_EXPORT_BATCH = {shape: export_batch_statement(*shape) for shape in ((False, False), (False, True), (True, False), (True, True))}
+_BATCH_END = " ORDER BY s.id LIMIT 100"
+_EXPORT_ALL = _MATERIAL + _BATCH_END
+_EXPORT_AFTER = _MATERIAL + " AND s.id > $3" + _BATCH_END
+_SELECTED = _MATERIAL + " AND s.id = ANY($3::uuid[])"
+_EXPORT_SELECTED = _SELECTED + _BATCH_END
+_EXPORT_SELECTED_AFTER = _SELECTED + " AND s.id > $4" + _BATCH_END
 
 
 async def export_batch(
-    session: AsyncSession,
-    project_id: ProjectId,
-    survey_id: SurveyId,
-    session_ids: list[SubmissionSessionId] | None,
-    after: SubmissionSessionId | None,
-) -> list[Row]:
-    """Up to 100 sessions after ``after``, each with its key and its version's
-    number. Documents are read once per version (``get_export_fields``), not per session."""
-    statement = _EXPORT_BATCH[session_ids is not None, after is not None]
-    parameters = {"project_id": project_id, "survey_id": survey_id, "session_ids": session_ids, "after": after}
-    return list((await session.execute(statement, parameters)).all())
+    conn: Connection, project_id: ProjectId, survey_id: SurveyId, session_ids: list[SubmissionSessionId] | None, after: SubmissionSessionId | None
+) -> list[SessionMaterial]:
+    """An empty selection matches nothing. Keep cursor predicates indexable."""
+    if session_ids is None:
+        if after is None:
+            rows = await conn.fetch(_EXPORT_ALL, project_id, survey_id)
+        else:
+            rows = await conn.fetch(_EXPORT_AFTER, project_id, survey_id, after)
+    elif after is None:
+        rows = await conn.fetch(_EXPORT_SELECTED, project_id, survey_id, session_ids)
+    else:
+        rows = await conn.fetch(_EXPORT_SELECTED_AFTER, project_id, survey_id, session_ids, after)
+    return [SessionMaterial(**row) for row in rows]
 
 
-_GET_EXPORT_FIELDS = select(SurveyVersion.id, document_json(SurveyVersion.content).label("content_json")).where(
-    SurveyVersion.survey_id == bindparam("survey_id"), SurveyVersion.id.in_(bindparam("version_ids", expanding=True))
-)
+_GET_EXPORT_FIELDS = """
+    SELECT id, NULLIF(content::text, 'null') FROM survey_versions
+    WHERE survey_id = $1 AND id = ANY($2::bigint[])
+"""
 
 
-async def get_export_fields(
-    session: AsyncSession, survey_id: SurveyId, version_ids: Collection[SurveyVersionId]
-) -> dict[SurveyVersionId, ExportFields]:
-    """Field keys and readable IDs in document order, read once per version.
-
-    Documents were validated on write. Reading their stored JSON avoids the
-    ORM type's reconstruction and validation of the complete authored document.
-    """
-    rows = await session.execute(_GET_EXPORT_FIELDS, {"survey_id": survey_id, "version_ids": list(version_ids)})
+async def get_export_fields(conn: Connection, survey_id: SurveyId, version_ids: Collection[SurveyVersionId]) -> dict[SurveyVersionId, ExportFields]:
+    """Read each validated document once per version, preserving authored field order."""
+    rows = await conn.fetch(_GET_EXPORT_FIELDS, survey_id, list(version_ids))
     return {
-        row.id: tuple(
+        version_id: tuple(
             (SurveyFieldKey(block["field"]["key"]), block["field"]["id"])
-            for section in msgspec.json.decode(row.content_json)["sections"]
+            for section in msgspec.json.decode(document)["sections"]
             for block in section["blocks"]
             if block["type"] == "input"
         )
-        if row.content_json is not None
+        if document is not None
         else ()
-        for row in rows
+        for version_id, document in rows
     }
 
 
-_DELETE_SESSION = (
-    delete(SubmissionSession)
-    .where(
-        SubmissionSession.project_id == bindparam("project_id"),
-        SubmissionSession.survey_id == bindparam("survey_id"),
-        SubmissionSession.id == bindparam("session_id"),
-    )
-    .execution_options(synchronize_session=False)
-)
+_DELETE_SESSION = "DELETE FROM submission_sessions WHERE project_id = $1 AND survey_id = $2 AND id = $3 RETURNING id"
 
 
-async def delete_session(session: AsyncSession, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId) -> None:
-    await session.execute(_DELETE_SESSION, {"project_id": project_id, "survey_id": survey_id, "session_id": session_id})
+async def delete_session(conn: Connection, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId) -> bool:
+    return await conn.fetchval(_DELETE_SESSION, project_id, survey_id, session_id) is not None

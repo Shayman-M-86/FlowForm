@@ -28,13 +28,14 @@ was reused).
 """
 
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 
+from asyncpg import Connection
 from litestar.connection import ASGIConnection
 from litestar.exceptions import PermissionDeniedException
 from litestar.handlers import BaseRouteHandler
 from opentelemetry import trace
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guards.permissions import repository, tokens
 from app.api.guards.permissions.permission_set import PermissionName
@@ -51,13 +52,13 @@ async def require_permission(connection: ASGIConnection, handler: BaseRouteHandl
 
 
 class PermissionGuard:
-    def __init__(self, secret: SecretStr, sessions: Callable[[], AsyncSession]) -> None:
+    def __init__(self, secret: SecretStr, acquire: Callable[[], AbstractAsyncContextManager[Connection]]) -> None:
         self.tokens = tokens.PermissionTokens(secret)
-        self.sessions = sessions
+        self.acquire = acquire
 
     def __deepcopy__(self, memo: dict[int, object]) -> PermissionGuard:
         # Litestar deep-copies routers on registration. Stay one shared
-        # instance: a copied session factory would open its own pool.
+        # instance: a copied connection factory would open its own pool.
         return self
 
     # Denials are expected outcomes, recorded as attributes rather than errors.
@@ -91,10 +92,10 @@ class PermissionGuard:
         cached = grant is not None and grant.applies_to(user_id, project_id, survey_id)
         span.set_attribute(f"{AUTHZ}.cache", "hit" if cached else "miss")
 
-        # 2. Otherwise ask the database. A session is only opened here.
+        # 2. Otherwise ask the database. A connection is only opened here.
         if not cached:
-            async with self.sessions() as session:
-                grant = await repository.get_grant(session, user_id, project_id, survey_id)
+            async with self.acquire() as conn:
+                grant = await repository.get_grant(conn, user_id, project_id, survey_id)
 
         # 3. Decide.
         if grant is None or permission not in grant.permissions:

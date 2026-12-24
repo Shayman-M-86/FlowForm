@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import nullcontext
 from itertools import count
 from time import time
 from types import SimpleNamespace
@@ -17,7 +18,6 @@ from litestar.exceptions import ClientException, PermissionDeniedException
 from litestar.params import FromPath
 from litestar.testing import TestClient
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.guards.machine import MachineClientGuard, require_machine_scope
 from app.api.guards.permissions import tokens
@@ -30,6 +30,7 @@ from app.features.respondent.errors import LinkNotFoundError
 from app.features.respondent.services import resolution as respondent_links
 from app.integrations.auth0.auth0 import create_auth0_client
 from app.models.schema.types import UserId
+from tests.conftest import connection as fake_connection
 from tests.settings_values import make_settings
 
 ISSUER = "https://tenant.auth0.com/"
@@ -133,7 +134,7 @@ def test_sdk_verifies_signatures_claims_and_caches_discovery(key):
 
 
 @pytest.fixture
-def configured_client(monkeypatch, key):
+def configured_client(monkeypatch, key, stub_native_connections):
     original_client = httpx.AsyncClient
     provider = {"available": True}
 
@@ -208,7 +209,7 @@ def configured_client(monkeypatch, key):
         calls.append("undeclared")
 
     # Probe routes sit under /probe so they don't collide with the real survey routes.
-    guard = PermissionGuard(SecretStr(SECRET), async_sessionmaker())
+    guard = PermissionGuard(SecretStr(SECRET), lambda: nullcontext(fake_connection(None)))
     app = create_app(settings)
     app.register(
         Router(

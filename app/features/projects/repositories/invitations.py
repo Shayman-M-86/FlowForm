@@ -1,143 +1,97 @@
-"""Project invitation queries, each scoped to the invitation's project. Email
-addresses are compared case-insensitively."""
+"""Project invitation queries. The service owns the send transaction."""
 
-from sqlalchemy import Row, String, bindparam, exists, func, select, text, update
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+import asyncpg
+import msgspec
 
-from app.core.errors import NotFoundError
 from app.database.integrity import constraint_errors
 from app.features.projects.errors import ProjectNotFoundError, ProjectRoleNotFoundError
 from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
-from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
-from app.models.schema.responses import from_row
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
-# The columns of ``InvitationResponse`` an invitation row holds; the inviter's name
-# comes from ``users``.
-INVITATION_COLUMNS = (
-    ProjectInvitation.id,
-    ProjectInvitation.invited_email.label("email"),
-    ProjectInvitation.role_id,
-    ProjectInvitation.invite_message.label("message"),
-    ProjectInvitation.invited_by_user_id,
-    ProjectInvitation.created_at,
-)
 
-# The insert's foreign keys hold the project and role until commit. One it
-# violates names what was deleted after ``get_send_facts`` read it.
-MISSING_REFERENCE: dict[str, type[NotFoundError]] = {
+class SendFacts(msgspec.Struct, frozen=True):
+    project_name: str
+    is_member: bool
+    role_is_system: bool | None  # No role requested or no matching project role.
+
+
+_LIST_PENDING = """
+    SELECT i.id, i.invited_email AS email, i.role_id, i.invite_message AS message,
+           i.invited_by_user_id, u.display_name AS invited_by_name, i.created_at
+    FROM project_invitations AS i
+    LEFT JOIN users AS u ON u.id = i.invited_by_user_id
+    WHERE i.project_id = $1 AND i.status = 'pending'
+    ORDER BY i.created_at, i.id
+"""
+
+
+async def list_pending(conn: asyncpg.Connection, project_id: ProjectId) -> list[InvitationResponse]:
+    rows = await conn.fetch(_LIST_PENDING, project_id)
+    return [InvitationResponse(**row) for row in rows]
+
+
+_GET_SEND_FACTS = """
+    SELECT p.name AS project_name,
+           EXISTS (
+               SELECT 1
+               FROM project_memberships AS m
+               JOIN users AS u ON u.id = m.user_id
+               WHERE m.project_id = p.id AND lower(u.email) = $2
+           ) AS is_member,
+           r.is_system_role AS role_is_system
+    FROM projects AS p
+    LEFT JOIN project_roles AS r ON r.project_id = p.id AND r.id = $3
+    WHERE p.id = $1
+"""
+
+
+async def get_send_facts(conn: asyncpg.Connection, project_id: ProjectId, data: SendInvitationRequest) -> SendFacts | None:
+    """Return None only if the project does not exist."""
+    row = await conn.fetchrow(_GET_SEND_FACTS, project_id, data.email.lower(), data.role_id)
+    return None if row is None else SendFacts(**row)
+
+
+# Either reference can disappear between the facts read and the insert.
+MISSING_REFERENCE = {
     "project_invitations_project_id_fkey": ProjectNotFoundError,
     "fk_project_invitations_role_same_project": ProjectRoleNotFoundError,
 }
 
-_LIST_PENDING = (
-    select(*INVITATION_COLUMNS, User.display_name.label("invited_by_name"))
-    .outerjoin(User, User.id == ProjectInvitation.invited_by_user_id)
-    .where(ProjectInvitation.project_id == bindparam("project_id"), ProjectInvitation.status == "pending")
-    .order_by(ProjectInvitation.created_at, ProjectInvitation.id)
-)
-
-
-async def list_pending(session: AsyncSession, project_id: ProjectId) -> list[InvitationResponse]:
-    rows = (await session.execute(_LIST_PENDING, {"project_id": project_id})).mappings()
-    return [from_row(InvitationResponse, row) for row in rows]
-
-
-_GET_SEND_FACTS = select(
-    Project.name.label("project_name"),
-    exists()
-    .where(
-        ProjectMembership.project_id == bindparam("project_id"),
-        ProjectMembership.user_id == User.id,
-        func.lower(User.email) == bindparam("email", type_=String),
-    )
-    .label("is_member"),
-    select(ProjectRole.is_system_role)
-    .where(ProjectRole.project_id == bindparam("project_id"), ProjectRole.id == bindparam("role_id"))
-    .scalar_subquery()
-    .label("role_is_system"),
-).where(Project.id == bindparam("project_id"))
-
-
-async def get_send_facts(session: AsyncSession, project_id: ProjectId, data: SendInvitationRequest) -> Row | None:
-    """What the sending rules need: ``project_name``, ``is_member`` (the address
-    is a member's), ``role_is_system`` (NULL when the project has no such role,
-    or none was asked for). None when the project does not exist. Nothing is
-    locked: the insert's foreign keys hold the project and role."""
-    parameters = {"project_id": project_id, "email": data.email.lower(), "role_id": data.role_id}
-    return (await session.execute(_GET_SEND_FACTS, parameters)).one_or_none()
-
-
-_INSERT_INVITATION = (
-    insert(ProjectInvitation)
-    .values(
-        project_id=bindparam("project_id"),
-        invited_email=bindparam("email"),
-        role_id=bindparam("role_id"),
-        invited_by_user_id=bindparam("user_id"),
-        invite_message=bindparam("message"),
-        token_hash=bindparam("token_hash"),
-    )
-    .on_conflict_do_nothing(
-        index_elements=[ProjectInvitation.project_id, func.lower(ProjectInvitation.invited_email)],
-        # A literal, not a parameter: PostgreSQL matches the partial index by its predicate.
-        index_where=text("status = 'pending'"),
-    )
-    .returning(
-        *INVITATION_COLUMNS,
-        select(User.display_name).where(User.id == bindparam("user_id")).scalar_subquery().label("invited_by_name"),
-    )
-    .execution_options(dml_strategy="orm")
-)
+_INSERT_INVITATION = """
+    INSERT INTO project_invitations
+        (project_id, invited_email, role_id, invited_by_user_id, invite_message, token_hash)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (project_id, lower(invited_email)) WHERE status = 'pending' DO NOTHING
+    RETURNING id, invited_email AS email, role_id, invite_message AS message,
+              invited_by_user_id, (SELECT display_name FROM users WHERE id = $4) AS invited_by_name,
+              created_at
+"""
 
 
 async def insert_invitation(
-    session: AsyncSession,
+    conn: asyncpg.Connection,
     user_id: UserId,
     project_id: ProjectId,
     data: SendInvitationRequest,
     token_hash: str,
 ) -> InvitationResponse | None:
-    """The inserted invitation, or None when the
-    address already has a pending invitation to the project (the pending-email
-    index, so concurrent sends cannot both insert). A project or role deleted
-    since ``get_send_facts`` read it is not found."""
-    parameters = {
-        "project_id": project_id,
-        "email": data.email,
-        "role_id": data.role_id,
-        "user_id": user_id,
-        "message": data.message,
-        "token_hash": token_hash,
-    }
+    """Return None if another pending invitation already covers this email."""
     with constraint_errors(MISSING_REFERENCE):
-        row = (await session.execute(_INSERT_INVITATION, parameters)).mappings().one_or_none()
-    return None if row is None else from_row(InvitationResponse, row)
+        row = await conn.fetchrow(_INSERT_INVITATION, project_id, data.email, data.role_id, user_id, data.message, token_hash)
+    return None if row is None else InvitationResponse(**row)
 
 
-# ``project_id`` names a project_invitations column, so the project is ``where_project_id``.
-_REVOKE_PENDING = (
-    update(ProjectInvitation)
-    .where(
-        ProjectInvitation.project_id == bindparam("where_project_id"),
-        ProjectInvitation.id == bindparam("invitation_id"),
-        ProjectInvitation.status == "pending",
-    )
-    .values(status="revoked")
-    .returning(ProjectInvitation.id)
-    .execution_options(synchronize_session=False)
-)
-_INVITATION_EXISTS = select(
-    exists().where(ProjectInvitation.project_id == bindparam("project_id"), ProjectInvitation.id == bindparam("invitation_id"))
-)
+_REVOKE_PENDING = """
+    UPDATE project_invitations SET status = 'revoked'
+    WHERE project_id = $1 AND id = $2 AND status = 'pending'
+    RETURNING id
+"""
+_INVITATION_EXISTS = "SELECT EXISTS (SELECT 1 FROM project_invitations WHERE project_id = $1 AND id = $2)"
 
 
-async def revoke_pending(session: AsyncSession, project_id: ProjectId, invitation_id: InvitationId) -> bool | None:
-    """Whether the invitation was pending and is now revoked, or None when the
-    project has no such invitation. Existence is checked only when nothing was
-    revoked."""
-    if await session.scalar(_REVOKE_PENDING, {"where_project_id": project_id, "invitation_id": invitation_id}) is not None:
+async def revoke_pending(conn: asyncpg.Connection, project_id: ProjectId, invitation_id: InvitationId) -> bool | None:
+    """True if revoked, False if already settled, None if absent from this project."""
+    if await conn.fetchval(_REVOKE_PENDING, project_id, invitation_id) is not None:
         return True
-    found = await session.scalar(_INVITATION_EXISTS, {"project_id": project_id, "invitation_id": invitation_id})
+    found = await conn.fetchval(_INVITATION_EXISTS, project_id, invitation_id)
     return False if found else None

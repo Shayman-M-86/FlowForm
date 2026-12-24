@@ -252,7 +252,7 @@ project_subjects                            -- one person within a project; a pa
 ```
 
 Session start creates or reuses the project subject. Explicit account association
-locks the invitation, subject and account. The project account key prevents a
+checks the current invitation, subject and account in the write. The project account key prevents a
 second subject from claiming the same account.
 
 ## Sessions

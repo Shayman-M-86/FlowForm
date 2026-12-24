@@ -46,6 +46,7 @@ from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.config import database_configs
+from app.database.native import NativeDatabase
 from app.features.account.services.account import AccountService
 from app.features.account.services.invitations import AccountInvitationService
 from app.features.projects.services.invitations import InvitationService
@@ -78,13 +79,15 @@ def create_app(settings: Settings | None = None) -> Litestar:
     )
     openai_lifespans = [openai] if openai is not None else []
     core_db, response_db = database_configs(settings)
+    core_pg = NativeDatabase(settings.database.core)
+    response_pg = NativeDatabase(settings.database.response)
     telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
     auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
     kms = KMS(settings.flowform.aws.region, settings.flowform.encryption.kms_key_arn is not None)
 
     # ── 3. Guards ───────────────────────────────────────────────────────────────
     # Shared instances the route guards delegate to through app state.
-    permission_guard = PermissionGuard(settings.flowform.permission.signing_secret, core_db.create_session_maker())
+    permission_guard = PermissionGuard(settings.flowform.permission.signing_secret, core_pg.acquire)
     machine_client_guard = MachineClientGuard(settings.flowform.auth0.provisioning_client_id)
 
     # ── 4. Capabilities ─────────────────────────────────────────────────────────
@@ -130,6 +133,8 @@ def create_app(settings: Settings | None = None) -> Litestar:
         before_send=[attach_permission_token, attach_request_id],
         state=State({"permission_guard": permission_guard, "machine_client_guard": machine_client_guard}),
         dependencies={
+            "core_conn": Provide(core_pg.provide),
+            "response_conn": Provide(response_pg.provide),
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
             **provide_services(
                 invitation_service,
@@ -150,6 +155,8 @@ def create_app(settings: Settings | None = None) -> Litestar:
         ],
         plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), RouteDocumentation(), *telemetry_plugins],
         lifespan=[
+            core_pg.lifespan,
+            response_pg.lifespan,
             partial(http_lifespan, http=http),
             partial(key_cache_lifespan, settings=settings),
             partial(email_lifespan, email=email),

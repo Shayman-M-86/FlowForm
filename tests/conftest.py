@@ -1,9 +1,11 @@
 import time
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
 import pytest
+from asyncpg import Connection
 from auth0_api_python.errors import MissingAuthorizationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -17,6 +19,7 @@ from app.capabilities.encryption.claims import encode_definitions
 from app.capabilities.encryption.keys import HybridPrivateKey
 from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.core.app import create_app
+from app.database.native import NativeDatabase
 from app.models.schema.enums import PermissionName
 from app.models.schema.survey_document.definitions import IntegerDefinition
 from app.models.schema.survey_document.types import SurveyFieldKey
@@ -70,7 +73,16 @@ def mock_user_auth(monkeypatch):
 
 
 @pytest.fixture
-def feature_client(mock_user_auth):
+def stub_native_connections(monkeypatch):
+    @asynccontextmanager
+    async def acquire(self):
+        yield Transaction()
+
+    monkeypatch.setattr(NativeDatabase, "acquire", acquire)
+
+
+@pytest.fixture
+def feature_client(mock_user_auth, stub_native_connections):
     """A client for feature routes whose services are stubbed: the real
     application, middleware and guards on unused in-memory databases."""
     with TestClient(create_app(make_settings())) as client:
@@ -97,6 +109,9 @@ class Transaction:
     def __init__(self) -> None:
         self.outcome: str | None = None
 
+    def transaction(self, *, isolation: str | None = None):
+        return self
+
     def begin(self):
         return self
 
@@ -105,6 +120,10 @@ class Transaction:
 
     async def __aexit__(self, error_type, error, traceback):
         self.outcome = "rolled back" if error else "committed"
+
+
+def connection(fake: Any) -> Connection:
+    return cast(Connection, fake)
 
 
 def session(fake: Any) -> AsyncSession:

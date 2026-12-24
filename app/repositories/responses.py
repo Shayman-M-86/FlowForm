@@ -1,101 +1,70 @@
-"""Write, read and delete response rows by locator; never resolve core identities."""
+"""Encrypted responses keyed only by locator."""
 
 from collections.abc import Collection
 
-from sqlalchemy import bindparam, delete, select
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.dml import ReturningInsert
+from asyncpg import Connection
 
-from app.models.orm import EncryptedResponse
 from app.models.schema.limits import MAX_REVISION
+from app.models.schema.stored_response import StoredResponse
 from app.models.schema.types import ProtocolVersion, ResponseLocator, SnapshotRevision
 
-
-def save_snapshot_statement() -> ReturningInsert[SnapshotRevision]:
-    """The upsert's conflict clause refers to the insert it extends."""
-    statement = insert(EncryptedResponse).values(
-        response_locator=bindparam("locator"),
-        protocol_version=bindparam("protocol"),
-        revision=bindparam("revision"),
-        encrypted_payload=bindparam("payload"),
-    )
-    return (
-        statement.on_conflict_do_update(
-            index_elements=[EncryptedResponse.response_locator],
-            set_={
-                "protocol_version": statement.excluded.protocol_version,
-                "revision": statement.excluded.revision,
-                "encrypted_payload": statement.excluded.encrypted_payload,
-            },
-            where=(statement.excluded.revision > EncryptedResponse.revision)
-            & (statement.excluded.protocol_version == EncryptedResponse.protocol_version),
-        )
-        .returning(EncryptedResponse.revision)
-        .execution_options(dml_strategy="orm")
-    )
-
-
-_SAVE_SNAPSHOT = save_snapshot_statement()
+_SAVE_SNAPSHOT = """
+    INSERT INTO encrypted_responses (response_locator, protocol_version, revision, encrypted_payload)
+    VALUES ($1, $2, $3, $4)
+    ON CONFLICT (response_locator) DO UPDATE
+    SET revision = excluded.revision, encrypted_payload = excluded.encrypted_payload
+    WHERE excluded.revision > encrypted_responses.revision
+      AND excluded.protocol_version = encrypted_responses.protocol_version
+    RETURNING encrypted_responses.revision
+"""
 
 
 async def save_snapshot(
-    session: AsyncSession, locator: ResponseLocator, protocol: ProtocolVersion, revision: SnapshotRevision, payload: bytes
+    conn: Connection, locator: ResponseLocator, protocol: ProtocolVersion, revision: SnapshotRevision, payload: bytes
 ) -> int | None:
-    """The revision written, or None when the stored snapshot is not older or
-    belongs to another protocol version: the one conditional write a save makes."""
-    return await session.scalar(_SAVE_SNAPSHOT, {"locator": locator, "protocol": protocol, "revision": revision, "payload": payload})
+    return await conn.fetchval(_SAVE_SNAPSHOT, locator, protocol, revision, payload)
 
 
-_REVISION = select(EncryptedResponse.protocol_version, EncryptedResponse.revision).where(EncryptedResponse.response_locator == bindparam("locator"))
+_REVISION = "SELECT protocol_version, revision FROM encrypted_responses WHERE response_locator = $1"
 
 
-async def revision(session: AsyncSession, locator: ResponseLocator) -> tuple[int, int] | None:
-    row = (await session.execute(_REVISION, {"locator": locator})).one_or_none()
-    return None if row is None else (row.protocol_version, row.revision)
+async def revision(conn: Connection, locator: ResponseLocator) -> tuple[int, int] | None:
+    row = await conn.fetchrow(_REVISION, locator)
+    return None if row is None else (row[0], row[1])
 
 
-_GET_RESPONSE = select(EncryptedResponse).where(EncryptedResponse.response_locator == bindparam("locator"))
+_RESPONSE = "SELECT response_locator, protocol_version, revision, encrypted_payload FROM encrypted_responses WHERE response_locator "
+_GET_RESPONSE = _RESPONSE + "= $1"
 
 
-async def get_response(session: AsyncSession, locator: ResponseLocator) -> EncryptedResponse | None:
-    return await session.scalar(_GET_RESPONSE, {"locator": locator})
+async def get_response(conn: Connection, locator: ResponseLocator) -> StoredResponse | None:
+    row = await conn.fetchrow(_GET_RESPONSE, locator)
+    return None if row is None else StoredResponse(**row)
 
 
-_GET_RESPONSES = select(EncryptedResponse).where(EncryptedResponse.response_locator.in_(bindparam("locators", expanding=True)))
+_GET_RESPONSES = _RESPONSE + "= ANY($1::bytea[])"
 
 
-async def get_responses(session: AsyncSession, locators: Collection[ResponseLocator]) -> dict[bytes, EncryptedResponse]:
-    """The stored responses among ``locators``, by locator: one read for an export batch."""
-    rows = await session.scalars(_GET_RESPONSES, {"locators": list(locators)})
-    return {bytes(row.response_locator): row for row in rows}
+async def get_responses(conn: Connection, locators: Collection[ResponseLocator]) -> dict[bytes, StoredResponse]:
+    rows = await conn.fetch(_GET_RESPONSES, list(locators))
+    return {row["response_locator"]: StoredResponse(**row) for row in rows}
 
 
-_DELETE_RESPONSE = (
-    delete(EncryptedResponse).where(EncryptedResponse.response_locator == bindparam("locator")).execution_options(synchronize_session=False)
-)
+_DELETE_RESPONSE = "DELETE FROM encrypted_responses WHERE response_locator = $1"
 
 
-async def delete_response(session: AsyncSession, locator: ResponseLocator) -> None:
-    await session.execute(_DELETE_RESPONSE, {"locator": locator})
+async def delete_response(conn: Connection, locator: ResponseLocator) -> None:
+    await conn.execute(_DELETE_RESPONSE, locator)
 
 
-_ERASE_RESPONSE = (
-    insert(EncryptedResponse)
-    .values(response_locator=bindparam("locator"), protocol_version=bindparam("protocol"), revision=MAX_REVISION, encrypted_payload=b"\x00")
-    .on_conflict_do_update(
-        index_elements=[EncryptedResponse.response_locator],
-        set_={"revision": MAX_REVISION, "encrypted_payload": b"\x00"},
-    )
-    .execution_options(dml_strategy="orm")
-)
+_ERASE_RESPONSE = """
+    INSERT INTO encrypted_responses (response_locator, protocol_version, revision, encrypted_payload)
+    VALUES ($1, $2, $3, $4)
+    ON CONFLICT (response_locator) DO UPDATE
+    SET revision = excluded.revision, encrypted_payload = excluded.encrypted_payload
+"""
 
 
-async def erase_response(session: AsyncSession, locator: ResponseLocator, protocol: ProtocolVersion) -> None:
-    """Erase ciphertext and block outstanding stateless save tokens permanently.
-
-    A one-byte marker at the maximum revision satisfies table constraints and
-    cannot pass a save's strictly-greater-revision condition. Upsert also
-    handles sessions which have not saved yet and concurrent in-flight saves.
-    """
-    await session.execute(_ERASE_RESPONSE, {"locator": locator, "protocol": protocol})
+async def erase_response(conn: Connection, locator: ResponseLocator, protocol: ProtocolVersion) -> None:
+    """The maximum revision blocks even outstanding save tokens from recreating erased data."""
+    await conn.execute(_ERASE_RESPONSE, locator, protocol, MAX_REVISION, b"\x00")

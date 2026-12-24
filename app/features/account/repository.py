@@ -1,210 +1,155 @@
-"""Queries on ``users`` rows: provisioning, and the acting user's own row; and
-invitation queries from the invitee's side. An invitation is the acting user's
-when it is addressed to their email, compared case-insensitively."""
+"""Account provisioning and invitations addressed to the acting user's email."""
 
-from sqlalchemy import Row, String, bindparam, delete, exists, func, select, update
-from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+import msgspec
+from asyncpg import Connection
 
 from app.database.integrity import constraint_errors
 from app.features.account.errors import AlreadyMemberError
 from app.features.account.schemas import InvitationPreviewResponse, MembershipResponse, MyInvitationResponse, ProvisionUserRequest
-from app.models.orm import Project, ProjectInvitation, ProjectMembership, ProjectRole, User
-from app.models.schema.responses import from_row
-from app.models.schema.types import DisplayName, Email, InvitationId, UserId
+from app.helpers import require
+from app.models.schema.types import DisplayName, Email, InvitationId, ProjectId, ProjectRoleId, UserId
+from app.repositories.users import Identity
 
 MEMBERSHIP_CONSTRAINTS = {"uq_project_memberships_user_project": AlreadyMemberError}
 
-_GET_ACCOUNT = select(User.id, User.auth0_user_id, User.email, User.display_name, User.email_verified).where(User.id == bindparam("user_id"))
+
+class Account(Identity, frozen=True):
+    id: UserId
+    display_name: DisplayName | None
 
 
-async def get_account(session: AsyncSession, user_id: UserId) -> Row | None:
-    """The user's ``id``, ``auth0_user_id``, ``email``, ``display_name`` and ``email_verified``."""
-    return (await session.execute(_GET_ACCOUNT, {"user_id": user_id})).one_or_none()
+class AcceptedInvitation(msgspec.Struct, frozen=True):
+    project_id: ProjectId
+    role_id: ProjectRoleId | None
 
 
-_SET_DISPLAY_NAME = (
-    update(User).where(User.id == bindparam("user_id")).values(display_name=bindparam("display_name")).execution_options(synchronize_session=False)
-)
+_GET_ACCOUNT = "SELECT id, auth0_user_id, email, display_name, email_verified FROM users WHERE id = $1"
 
 
-async def set_display_name(session: AsyncSession, user_id: UserId, display_name: DisplayName) -> None:
-    await session.execute(_SET_DISPLAY_NAME, {"user_id": user_id, "display_name": display_name})
+async def get_account(conn: Connection, user_id: UserId) -> Account | None:
+    row = await conn.fetchrow(_GET_ACCOUNT, user_id)
+    return None if row is None else Account(**row)
 
 
-_CHANGE_EMAIL = (
-    update(User)
-    .where(User.id == bindparam("user_id"))
-    .values(email=bindparam("email"), email_verified=False)
-    .execution_options(synchronize_session=False)
-)
+_SET_DISPLAY_NAME = "UPDATE users SET display_name = $2 WHERE id = $1"
 
 
-async def change_email(session: AsyncSession, user_id: UserId, email: Email) -> None:
-    """A new address is unverified until the user proves it."""
-    await session.execute(_CHANGE_EMAIL, {"user_id": user_id, "email": email})
+async def set_display_name(conn: Connection, user_id: UserId, display_name: DisplayName) -> None:
+    await conn.execute(_SET_DISPLAY_NAME, user_id, display_name)
 
 
-_OWNS_PROJECTS = select(
-    exists().where(
-        ProjectMembership.user_id == bindparam("user_id"),
-        ProjectRole.project_id == ProjectMembership.project_id,
-        ProjectRole.id == ProjectMembership.role_id,
-        ProjectRole.is_system_role,
+_CHANGE_EMAIL = "UPDATE users SET email = $2, email_verified = false WHERE id = $1"
+
+
+async def change_email(conn: Connection, user_id: UserId, email: Email) -> None:
+    await conn.execute(_CHANGE_EMAIL, user_id, email)
+
+
+_OWNS_PROJECTS = """
+    SELECT EXISTS (
+        SELECT 1 FROM project_memberships m
+        JOIN project_roles r ON r.project_id = m.project_id AND r.id = m.role_id
+        WHERE m.user_id = $1 AND r.is_system_role
     )
-)
+"""
 
 
-async def owns_projects(session: AsyncSession, user_id: UserId) -> bool:
-    """Whether the user holds the Owner role (the system role) in any project."""
-    return bool(await session.scalar(_OWNS_PROJECTS, {"user_id": user_id}))
+async def owns_projects(conn: Connection, user_id: UserId) -> bool:
+    return bool(await conn.fetchval(_OWNS_PROJECTS, user_id))
 
 
-_DELETE_USER = delete(User).where(User.id == bindparam("user_id")).execution_options(synchronize_session=False)
+_DELETE_USER = "DELETE FROM users WHERE id = $1"
 
 
-async def delete_user(session: AsyncSession, user_id: UserId) -> None:
-    """Memberships go with the user; references elsewhere are cleared (``SCHEMA.md``)."""
-    await session.execute(_DELETE_USER, {"user_id": user_id})
+async def delete_user(conn: Connection, user_id: UserId) -> None:
+    await conn.execute(_DELETE_USER, user_id)
 
 
-_CREATE_USER = (
-    insert(User)
-    .values(
-        auth0_user_id=bindparam("auth0_user_id"),
-        email=bindparam("email"),
-        email_verified=bindparam("email_verified"),
-        display_name=bindparam("display_name"),
-    )
-    .on_conflict_do_nothing(index_elements=[User.auth0_user_id])
-    .returning(User.id)
-    .execution_options(dml_strategy="orm")
-)
-_FIND_USER = select(User.id).where(User.auth0_user_id == bindparam("auth0_user_id"))
+_CREATE_USER = """
+    INSERT INTO users (auth0_user_id, email, email_verified, display_name)
+    VALUES ($1, $2, $3, $4) ON CONFLICT (auth0_user_id) DO NOTHING RETURNING id
+"""
+_FIND_USER = "SELECT id FROM users WHERE auth0_user_id = $1"
 
 
-async def create_or_get_user(session: AsyncSession, user: ProvisionUserRequest) -> UserId:
-    """Insert the user unless one already has this Auth0 ID; return its ID either way.
-
-    A concurrent insert of the same Auth0 ID waits for the other transaction,
-    then conflicts, so one Auth0 user never gets two rows. An existing row is
-    left unchanged.
-    """
-    parameters = {
-        "auth0_user_id": user.auth0_user_id,
-        "email": user.email,
-        "email_verified": user.email_verified,
-        "display_name": user.display_name,
-    }
-    created = await session.scalar(_CREATE_USER, parameters)
+async def create_or_get_user(conn: Connection, user: ProvisionUserRequest) -> UserId:
+    created = await conn.fetchval(_CREATE_USER, user.auth0_user_id, user.email, user.email_verified, user.display_name)
     if created is not None:
         return created
-    return (await session.execute(_FIND_USER, {"auth0_user_id": user.auth0_user_id})).scalar_one()
+    # A new statement sees the concurrent insert that won the conflict.
+    existing = await conn.fetchval(_FIND_USER, user.auth0_user_id)
+    if existing is None:
+        raise RuntimeError("Provisioned user disappeared after an insert conflict")
+    return existing
 
 
-# ── Invitations ───────────────────────────────────────────────────────────────
-
-# An invitation addressed to the user: ``email`` is their address, lower-cased.
-# ``lower()`` has no SQL type of its own, so the parameter names its type.
-ADDRESSED = func.lower(ProjectInvitation.invited_email) == bindparam("email", type_=String)
-
-_LIST_PENDING = (
-    select(
-        ProjectInvitation.id,
-        ProjectInvitation.project_id,
-        Project.name.label("project_name"),
-        ProjectInvitation.role_id,
-        ProjectInvitation.invite_message.label("message"),
-        ProjectInvitation.invited_by_user_id,
-        User.display_name.label("invited_by_name"),
-        ProjectInvitation.expires_at,
-        ProjectInvitation.created_at,
-    )
-    .join(Project, Project.id == ProjectInvitation.project_id)
-    .outerjoin(User, User.id == ProjectInvitation.invited_by_user_id)
-    .where(ADDRESSED, ProjectInvitation.status == "pending")
-    .order_by(ProjectInvitation.created_at, ProjectInvitation.id)
-)
+_LIST_PENDING = """
+    SELECT i.id, i.project_id, p.name AS project_name, i.role_id, i.invite_message AS message,
+           i.invited_by_user_id, u.display_name AS invited_by_name, i.expires_at, i.created_at
+    FROM project_invitations i
+    JOIN projects p ON p.id = i.project_id
+    LEFT JOIN users u ON u.id = i.invited_by_user_id
+    WHERE lower(i.invited_email) = $1 AND i.status = 'pending'
+    ORDER BY i.created_at, i.id
+"""
 
 
-async def list_pending(session: AsyncSession, email: Email) -> list[MyInvitationResponse]:
-    return [from_row(MyInvitationResponse, row) for row in (await session.execute(_LIST_PENDING, {"email": email.lower()})).mappings()]
+async def list_pending(conn: Connection, email: Email) -> list[MyInvitationResponse]:
+    return [MyInvitationResponse(**row) for row in await conn.fetch(_LIST_PENDING, email.lower())]
 
 
-_FIND_BY_TOKEN = select(ProjectInvitation.id).where(ProjectInvitation.token_hash == bindparam("token_hash"))
+# The hash has no unique index. A scalar subquery rejects ambiguous tokens.
+_FIND_INVITATION = "SELECT (SELECT id FROM project_invitations WHERE token_hash = $1)"
 
 
-async def find_by_token(session: AsyncSession, token_hash: str) -> InvitationId | None:
-    return await session.scalar(_FIND_BY_TOKEN, {"token_hash": token_hash})
+async def find_by_token(conn: Connection, token_hash: str) -> InvitationId | None:
+    return await conn.fetchval(_FIND_INVITATION, token_hash)
 
 
-_GET_PREVIEW = (
-    select(
-        ProjectInvitation.invited_email.label("email"),
-        Project.name.label("project_name"),
-        User.display_name.label("invited_by_name"),
-        ProjectInvitation.status,
-        ProjectInvitation.expires_at,
-    )
-    .join(Project, Project.id == ProjectInvitation.project_id)
-    .outerjoin(User, User.id == ProjectInvitation.invited_by_user_id)
-    .where(ProjectInvitation.token_hash == bindparam("token_hash"))
-)
+_GET_PREVIEW = """
+    SELECT i.invited_email AS email, p.name AS project_name, u.display_name AS invited_by_name, i.status, i.expires_at
+    FROM project_invitations i
+    JOIN projects p ON p.id = i.project_id
+    LEFT JOIN users u ON u.id = i.invited_by_user_id
+    WHERE i.id = (SELECT id FROM project_invitations WHERE token_hash = $1)
+"""
 
 
-async def get_preview(session: AsyncSession, token_hash: str) -> InvitationPreviewResponse | None:
-    row = (await session.execute(_GET_PREVIEW, {"token_hash": token_hash})).mappings().one_or_none()
-    return None if row is None else from_row(InvitationPreviewResponse, row)
+async def get_preview(conn: Connection, token_hash: str) -> InvitationPreviewResponse | None:
+    row = await conn.fetchrow(_GET_PREVIEW, token_hash)
+    return None if row is None else InvitationPreviewResponse(**row)
 
 
-_ACCEPT_PENDING = (
-    update(ProjectInvitation)
-    .where(ProjectInvitation.id == bindparam("invitation_id"), ADDRESSED, ProjectInvitation.status == "pending")
-    .values(status="accepted", accepted_by_user_id=bindparam("user_id"), accepted_at=func.now())
-    .returning(ProjectInvitation.project_id, ProjectInvitation.role_id)
-    .execution_options(synchronize_session=False)
-)
+_ACCEPT_PENDING = """
+    UPDATE project_invitations SET status = 'accepted', accepted_by_user_id = $3, accepted_at = now()
+    WHERE id = $1 AND lower(invited_email) = $2 AND status = 'pending'
+    RETURNING project_id, role_id
+"""
 
 
-async def accept_pending(session: AsyncSession, user_id: UserId, email: Email, invitation_id: InvitationId) -> Row | None:
-    """Mark the invitation accepted by the user. Its ``project_id`` and
-    ``role_id``, or None when no pending invitation with this id is addressed to
-    ``email``."""
-    parameters = {"user_id": user_id, "email": email.lower(), "invitation_id": invitation_id}
-    return (await session.execute(_ACCEPT_PENDING, parameters)).one_or_none()
+async def accept_pending(conn: Connection, user_id: UserId, email: Email, invitation_id: InvitationId) -> AcceptedInvitation | None:
+    row = await conn.fetchrow(_ACCEPT_PENDING, invitation_id, email.lower(), user_id)
+    return None if row is None else AcceptedInvitation(**row)
 
 
-_DECLINE_PENDING = (
-    update(ProjectInvitation)
-    .where(ProjectInvitation.id == bindparam("invitation_id"), ADDRESSED, ProjectInvitation.status == "pending")
-    .values(status="declined")
-    .returning(ProjectInvitation.id)
-    .execution_options(synchronize_session=False)
-)
+_DECLINE_PENDING = """
+    UPDATE project_invitations SET status = 'declined'
+    WHERE id = $1 AND lower(invited_email) = $2 AND status = 'pending' RETURNING id
+"""
 
 
-async def decline_pending(session: AsyncSession, email: Email, invitation_id: InvitationId) -> bool:
-    """Whether a pending invitation with this id, addressed to ``email``, was declined."""
-    return await session.scalar(_DECLINE_PENDING, {"email": email.lower(), "invitation_id": invitation_id}) is not None
+async def decline_pending(conn: Connection, email: Email, invitation_id: InvitationId) -> bool:
+    return await conn.fetchval(_DECLINE_PENDING, invitation_id, email.lower()) is not None
 
 
-_INSERT_MEMBERSHIP = (
-    insert(ProjectMembership)
-    .values(project_id=bindparam("project_id"), user_id=bindparam("user_id"), role_id=bindparam("role_id"))
-    .returning(
-        ProjectMembership.id,
-        ProjectMembership.project_id,
-        ProjectMembership.role_id,
-        ProjectMembership.status,
-        ProjectMembership.created_at.label("joined_at"),
-    )
-    .execution_options(dml_strategy="orm")
-)
+_INSERT_MEMBERSHIP = """
+    INSERT INTO project_memberships (project_id, user_id, role_id) VALUES ($1, $2, $3)
+    RETURNING id, project_id, role_id, status, created_at AS joined_at
+"""
 
 
-async def insert_membership(session: AsyncSession, user_id: UserId, invitation: Row) -> MembershipResponse:
-    """The user's new membership of the invitation's project, with its role."""
-    parameters = {"project_id": invitation.project_id, "user_id": user_id, "role_id": invitation.role_id}
+async def insert_membership(conn: Connection, user_id: UserId, invitation: AcceptedInvitation) -> MembershipResponse:
     with constraint_errors(MEMBERSHIP_CONSTRAINTS):
-        row = (await session.execute(_INSERT_MEMBERSHIP, parameters)).mappings().one()
-    return from_row(MembershipResponse, row)
+        row = await conn.fetchrow(_INSERT_MEMBERSHIP, invitation.project_id, user_id, invitation.role_id)
+    row = require(row, RuntimeError)
+    return MembershipResponse(**row)

@@ -1,6 +1,4 @@
-"""Survey version drafting and publishing. Creating a version takes the
-survey's lock, so version numbers are given one at a time. A draft is edited
-whole, each save over the revision the editor read.
+"""Draft edits and publications use the revision read by the caller.
 
 Publishing a draft archives the version published before it; archiving the
 published version leaves the survey unpublished. An archived version stays
@@ -8,8 +6,7 @@ archived. A survey's first publication also creates its first encryption key,
 so every published survey can start submission sessions; without configured
 KMS keys that publication is refused."""
 
-from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.capabilities.encryption.survey_keys import SurveyKeys
@@ -26,87 +23,67 @@ from app.features.surveys.repositories import versions as repository
 from app.features.surveys.schemas import CreateVersionRequest, SaveContentRequest, VersionDetailResponse, VersionResponse
 from app.features.surveys.services.compilation import compile_claim
 from app.helpers import require
-from app.models.orm import SurveyVersion
-from app.models.schema.responses import from_row, stored_document
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SurveyId, UserId
 
 
-def found(version: SurveyVersion | None) -> SurveyVersion:
+def found(version: VersionResponse | None) -> VersionResponse:
     return require(version, VersionNotFoundError)
 
 
-def check_revision(version: SurveyVersion, expected_revision: int) -> None:
-    if version.status != "draft":
-        raise VersionNotDraftError
-    if version.revision != expected_revision:
-        raise RevisionConflictError
+async def list_versions(conn: Connection, survey_id: SurveyId) -> list[VersionResponse]:
+    return await repository.list_versions(conn, survey_id)
 
 
-async def list_versions(session: AsyncSession, survey_id: SurveyId) -> list[VersionResponse]:
-    return [from_row(VersionResponse, version) for version in await repository.list_versions(session, survey_id)]
-
-
-async def get_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionDetailResponse:
+async def get_version(conn: Connection, survey_id: SurveyId, version_number: int) -> VersionDetailResponse:
     """The version and its document, sent as the JSON text it is stored as."""
-    row = require(await repository.get_version_detail(session, survey_id, version_number), VersionNotFoundError)
-    version = row.SurveyVersion
-    return VersionDetailResponse(
-        id=version.id,
-        version_number=version.version_number,
-        revision=version.revision,
-        status=version.status,
-        published_at=version.published_at,
-        created_at=version.created_at,
-        updated_at=version.updated_at,
-        content=None if row.content_json is None else stored_document(row.content_json),
-    )
+    return require(await repository.get_version_detail(conn, survey_id, version_number), VersionNotFoundError)
 
 
-async def start_content(session: AsyncSession, survey_id: SurveyId, data: CreateVersionRequest | None) -> SurveyContent | None:
+async def start_content(conn: Connection, survey_id: SurveyId, data: CreateVersionRequest | None) -> SurveyContent | None:
     """What a new draft starts with: nothing, or the content of version ``copy_from``."""
     if data is None or data.copy_from is None:
         return None
-    return found(await repository.get_version(session, survey_id, data.copy_from)).content
+    return require(await repository.get_version(conn, survey_id, data.copy_from), VersionNotFoundError).content
 
 
-async def create_version(session: AsyncSession, user_id: UserId, survey_id: SurveyId, data: CreateVersionRequest | None) -> VersionResponse:
-    async with session.begin():
-        await repository.lock_survey(session, survey_id)
-        content = await start_content(session, survey_id, data)
-        return from_row(VersionResponse, await repository.create_version(session, user_id, survey_id, content))
+async def create_version(conn: Connection, user_id: UserId, survey_id: SurveyId, data: CreateVersionRequest | None) -> VersionResponse:
+    async with conn.transaction():
+        content = await start_content(conn, survey_id, data)
+        return await repository.create_version(conn, user_id, survey_id, content)
 
 
-async def save_content(session: AsyncSession, survey_id: SurveyId, version_number: int, data: SaveContentRequest) -> VersionResponse:
-    async with session.begin():
-        version = found(await repository.lock_version(session, survey_id, version_number))
-        check_revision(version, data.expected_revision)
-        return from_row(VersionResponse, await repository.save_content(session, version.id, data.content))
+async def save_content(conn: Connection, survey_id: SurveyId, version_number: int, data: SaveContentRequest) -> VersionResponse:
+    async with conn.transaction():
+        saved = await repository.save_content(conn, survey_id, version_number, data.expected_revision, data.content)
+        if saved is not None:
+            return saved
+        version = found(await repository.get_metadata(conn, survey_id, version_number))
+        if version.status != "draft":
+            raise VersionNotDraftError
+        raise RevisionConflictError
 
 
-def check_publishable(locked: Row | None) -> tuple[Row, str]:
-    """The locked row and its answer definitions, compiled once at publication."""
-    if locked is None:
+def check_publishable(draft: publishing.Publication | None) -> tuple[publishing.Publication, str]:
+    """The draft row and its answer definitions, compiled once at publication."""
+    if draft is None:
         raise VersionNotFoundError
-    if locked.SurveyVersion.status != "draft":
+    if draft.status != "draft":
         raise VersionNotPublishableError
-    if locked.content_json is None:
+    if draft.content_json is None:
         raise VersionHasNoContentError
-    return locked, compile_claim(SurveyContent.model_validate_json(locked.content_json))
+    return draft, compile_claim(SurveyContent.model_validate_json(draft.content_json))
 
 
-def check_archivable(version: SurveyVersion | None) -> SurveyVersion:
-    version = found(version)
-    if version.status == "archived":
-        raise VersionAlreadyArchivedError
-    return version
-
-
-async def archive_version(session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
-    async with session.begin():
-        version = check_archivable(await publishing.lock_for_archiving(session, survey_id, version_number))
-        await publishing.unpublish(session, survey_id, version.id)
-        return from_row(VersionResponse, await publishing.set_status(session, version.id, "archived"))
+async def archive_version(conn: Connection, survey_id: SurveyId, version_number: int) -> VersionResponse:
+    async with conn.transaction():
+        archived = await publishing.archive(conn, survey_id, version_number)
+        if archived is not None:
+            return archived
+        version = found(await repository.get_metadata(conn, survey_id, version_number))
+        if version.status == "archived":
+            raise VersionAlreadyArchivedError
+        raise RevisionConflictError
 
 
 class SurveyPublishService(FeatureService):
@@ -115,11 +92,10 @@ class SurveyPublishService(FeatureService):
     def __init__(self, keys: SurveyKeys) -> None:
         self.keys = keys
 
-    async def publish_version(self, session: AsyncSession, survey_id: SurveyId, version_number: int) -> VersionResponse:
-        async with session.begin():
-            locked, definitions = check_publishable(await publishing.lock_for_publishing(session, survey_id, version_number))
-            if not locked.has_key:
-                await publishing.insert_key(session, await self.keys.create(survey_id, locked.next_key_version))
-            await publishing.archive_published(session, survey_id)
-            await publishing.set_published_version(session, survey_id, locked.SurveyVersion.id)
-            return from_row(VersionResponse, await publishing.set_published(session, locked.SurveyVersion.id, definitions))
+    async def publish_version(self, conn: Connection, survey_id: SurveyId, version_number: int) -> VersionResponse:
+        draft, definitions = check_publishable(await publishing.get_publication(conn, survey_id, version_number))
+        key = None if draft.has_key else await self.keys.create(survey_id, draft.next_key_version)
+        async with conn.transaction():
+            if key is not None:
+                await publishing.insert_key(conn, key)
+            return await publishing.publish(conn, survey_id, draft, definitions)

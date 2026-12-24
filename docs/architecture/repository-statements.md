@@ -2,120 +2,64 @@
 
 **Define above. Construct once. Bind at execution.**
 
-A repository function executes a SQL statement built once, when its module is
-imported. It does not build one per call. Building a SQLAlchemy expression is
-Python work: objects, allocations, garbage collection. A statement's shape does
-not change between requests, so that work belongs to import time. SQLAlchemy's
-compilation cache and the driver's prepared statements stay as they are; this
-convention only removes the work in front of them.
+## Native PostgreSQL repositories
+
+Use a module-level SQL string and positional asyncpg parameters for all
+repository queries. Litestar supplies `core_conn` or `response_conn` to a route. The
+service owns `async with conn.transaction()` and passes the same connection
+to each repository call in that transaction. The permission guard borrows
+a core connection only on a cache miss or when a fresh grant is required.
 
 ```python
-_GET_ENTRY = (
-    ENTRY.add_columns(SurveyLink, ProjectSubject.user_id.label("assigned_user_id"))
-    .join(SurveyLink, SurveyLink.survey_id == Survey.id)
-    .outerjoin(ProjectSubject, ProjectSubject.id == SurveyLink.assigned_subject_id)
-    .where(SurveyLink.id == bindparam("link_id"))
-)
+_GET_PROJECT = _PROJECTS + " AND p.id = $2"
 
 
-async def get_entry(session: AsyncSession, link_id: SurveyLinkId) -> Row | None:
-    return (await session.execute(_GET_ENTRY, {"link_id": link_id})).one_or_none()
+async def get_project(conn: Connection, user_id: UserId, project_id: ProjectId) -> ProjectResponse | None:
+    row = await conn.fetchrow(_GET_PROJECT, user_id, project_id)
+    return None if row is None else ProjectResponse(**row)
 ```
 
-## The convention
+Combine only fixed SQL fragments. Bind every runtime value separately.
+Use `fetch` for lists, `fetchrow` for a single row, `fetchval` for a scalar
+and `execute` for writes without a result. Ensure the query guarantees
+cardinality because `fetchrow` returns the first match. Use column aliases
+to match DTO fields. Preserve the difference between an omitted field and
+an explicit null. Map known constraint names through `constraint_errors`.
 
-- **Above its function.** Each statement sits directly above the function that
-  runs it. Its name is the function's name in capitals with a leading
-  underscore: `get_entry` runs `_GET_ENTRY`. A function that runs two
-  statements names each after what it does (`mark_completed` runs
-  `_COMPLETE_LINK` and `_COMPLETE_SESSION`). There are no statement modules or
-  registries.
-- **Complete.** Joins, predicates, loader options, locks, `RETURNING`, conflict
-  clauses, ordering, limit and offset (`bindparam("limit", type_=Integer)`) and
-  execution options are all part of the module-level statement. A per-call
-  `.where()`, `.values()` or `.options()` on it means it was only partly built.
-- **Values are parameters.** Each runtime value is a named `bindparam()`. The
-  call passes a new dict of values: `session.execute(_STATEMENT, {...})`. Never
-  call `.params()` per call, and never format values into SQL.
-- **Shared pieces.** An expression several statements use, such as a scope
-  tuple, a column list or a subquery, may sit at module level once (`LIVE`,
-  `SCOPE`, `MEMBERS`, `PLATFORM_STORE`).
-- **Builders run at import.** A statement that needs several steps, such as an
-  upsert whose conflict clause names `excluded` or a chain of CTEs, is built by
-  a function that only module-level code calls: `_SAVE_SNAPSHOT =
-  save_snapshot_statement()`.
-- **A few shapes: build each.** When the statement's shape depends on a few
-  flags, build every shape and choose one with ordinary control flow:
-  `_CREATE_SESSION[linked, assigned, authenticated]`,
-  `_EXPORT_BATCH[selected, after]`, `_GET_MATERIAL` or `_LOCK_MATERIAL`. Do not
-  merge structurally different queries into one with optional `OR` predicates.
-- **Collections.** A variable-length `IN` uses
-  `bindparam("ids", expanding=True)`, and the call passes a list.
-- **Only expressions are shared.** Sessions, connections, results and
-  parameter dicts are never module-level. Results are not cached.
+Each worker opens separate asyncpg pools for core and response data on
+demand, up to 15 connections per pool in addition to SQLAlchemy capacity.
+All feature repositories and the submission cleanup worker use native
+connections. SQLAlchemy still supports schema definitions, migrations and
+health checks. Keep each transaction on one driver. For cross-database
+deletion, recover the locator first. Delete the core row inside a transaction
+and erase the response only if the delete won. Commit the response transaction
+first. An erasure failure rolls back the core deletion so recovery can retry.
 
-## SQLAlchemy behaviour the convention depends on
+## Concurrent writes
 
-Each item below was confirmed on SQLAlchemy 2.1.9.
+Use conditional writes and unique constraints instead of explicit locking reads.
+A draft save checks its revision and status. Publication also compares the
+previous publication ID. A competing creation retries version allocation up to
+eight attempts. Role edits use serializable transactions with up to three
+attempts to keep concurrent permission replacements separate. Exhausted
+attempts return a conflict.
 
-1. **INSERT and UPDATE reserve their table's column names.** When a statement
-   runs, its parameter names are compiled as column keys. In an `INSERT` or
-   `UPDATE`, a parameter named after a column of the written table is taken as
-   that column's value. A `WHERE` parameter with such a name raises
-   `CompileError`. So a predicate parameter in an `UPDATE` uses another name:
-   `where_project_id` (`SurveyLink.project_id == bindparam("where_project_id")`)
-   or a descriptive one (`verified_email`). A value parameter may share its
-   column's name (`.values(email=bindparam("email"))`).
-2. **ORM synchronisation cannot see execution parameters.** An ORM `update()`
-   or `delete()` synchronises objects already in the session. With the default
-   `synchronize_session="auto"`, it evaluates the `WHERE` clause in Python using
-   each placeholder's construction value, which is `None`. That never matches,
-   and it still costs time on every call. `"fetch"` would match the right rows,
-   but would then write `None` into them for each `SET` placeholder. So ORM
-   `UPDATE` and `DELETE` statements set `synchronize_session=False`. A function
-   that needs the changed row returns it with `RETURNING`, adding
-   `populate_existing=True` for an entity. No current flow reads a synchronised
-   object after its update.
-3. **An ORM INSERT with parameters is a bulk INSERT.**
-   `session.execute(insert(Entity)..., {...})` takes SQLAlchemy's ORM bulk
-   INSERT path even for a single dict. Entity `INSERT` statements set
-   `execution_options(dml_strategy="orm")`, the path they took before they had
-   parameters.
-4. **Some expressions have no SQL type.** `func.lower()` has no type of its own,
-   so a parameter compared with it names one:
-   `bindparam("email", type_=String)`. A placeholder in a select list does the
-   same: `bindparam("role_id", type_=BigInteger)`.
+A session completion updates only an in-progress session. Only that update
+can increment the link count. Concurrent retries read the winning result.
+PostgreSQL still coordinates conflicting writes and foreign keys internally.
 
-## Dynamic statements
+Use named projections for typed records. Read survey documents as JSON text
+for delivery and export. Parse them when copying or compiling a draft.
+Translate only known database constraints and propagate unexpected errors.
 
-Most statements have a fixed shape. The ones below do not, and they suppress
-FlowCheck's FF-N-002 with the reason:
+## Verification
 
-| Functions | Why the shape varies | What is preconstructed |
-| --- | --- | --- |
-| `update_link`, `update_survey`, `update_subject`, `update_participant`, `update_member`, `update_project`, `update_project_role`, `update_survey_role` | A partial update sets only the columns the request gives. | `WHERE`, `RETURNING` and options; `.values(columns)` is added per call |
-| `list_subjects`, `count_subjects` | Three independent filters make 18 shapes. | The statement and each condition; the conditions in use are added with one `.where()` |
+`tests/test_preconstructed_statements.py` checks native query use and
+concurrent parameter isolation. With `FLOWFORM_TEST_POSTGRES_URL` set to a
+disposable database, it prepares repository statements against PostgreSQL
+and exercises concurrent response writes. The fixtures recreate tables.
 
-Outside the repositories, `seed_permissions` builds a multi-row insert once at
-startup, and the health check runs `text("SELECT 1")`. Neither runs per
-request on a hot path, so both are left as they are.
-
-## Enforcement
-
-- FlowCheck **FF-N-002** reports SQLAlchemy construction in code that runs per
-  call. That code is each repository coroutine and the module functions it
-  reaches, including calls into a statement-building function in another app
-  module. A function only module-level code calls is a builder, and is not
-  reported.
-- `tests/test_preconstructed_statements.py` compiles every module-level
-  statement for PostgreSQL with the parameter names it is executed with, which
-  catches item 1 without a database. It runs every conditional shape
-  concurrently with different values and checks that each call passes its own
-  parameters and that no statement changes. With `FLOWFORM_TEST_POSTGRES_URL`
-  set, it also runs concurrent, repeated, empty and nullable response-store
-  operations against PostgreSQL.
-
-## Measured effect
+## Historical SQLAlchemy preconstruction benchmark
 
 `scripts/profile-api.sh run --profiler none --allocations`, 48 clients for
 15 s per scenario, two baseline runs alternated with two runs of this change

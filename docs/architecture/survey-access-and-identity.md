@@ -62,8 +62,11 @@ Direct URL access to a general survey follows the unauthenticated general rule.
 Incidental login never associates participation with an account.
 
 Resolution evaluates access and determines the subject action without changing
-identity relationships. Submission start revalidates access, creates any
-required subject and creates the session. Creating a new account-associated
+identity relationships. Start verifies the signed grant and its account binding, then
+uses its pinned identifiers to create the subject if needed and insert the
+session in one statement. Revoking a link or changing the survey after
+resolution does not invalidate an unexpired grant. Referenced rows must
+still exist. Creating a new account-associated
 subject for authenticated general access is distinct from associating an
 account with an existing assigned subject.
 
@@ -126,8 +129,8 @@ Access, start and completion are distinct events:
 | Consumed on completion | No | Yes |
 
 An assigned link permits one successful completion. Once consumed, it denies
-new access, new starts and completion by another session. The limit applies per
-link.
+new resolutions and completion by another session. An outstanding valid grant
+can still start an attempt. The completion limit applies per link.
 
 A respondent can open and start on a phone, then open and start independently on
 a laptop. Completing on the laptop consumes the assigned link. The phone's

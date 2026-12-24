@@ -14,9 +14,7 @@ import msgspec
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.pagination import PageResponse
-from app.models.orm import Survey
 from app.models.schema.limits import MAX_REVISION
-from app.models.schema.responses import from_row
 from app.models.schema.shared_models import RevisionText, SubmissionModel, SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import (
@@ -64,10 +62,6 @@ class ResolvedSurveyResponse(msgspec.Struct):
     survey: RespondentSurvey
     published_version: PublishedVersion
     access: SurveyAccessToken
-
-
-def survey_resolution(survey: Survey, published: PublishedVersion, access: SurveyAccessToken) -> ResolvedSurveyResponse:
-    return ResolvedSurveyResponse(survey=from_row(RespondentSurvey, survey), published_version=published, access=access)
 
 
 class PublicSurvey(msgspec.Struct):

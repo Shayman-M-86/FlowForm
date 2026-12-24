@@ -8,7 +8,7 @@ from litestar.datastructures import State
 from litestar.params import JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission, require_user
-from app.database.sessions import DbSession
+from app.database.native import DbConnection
 from app.features.projects.schemas import (
     CreateProjectRequest,
     CreateRoleRequest,
@@ -31,35 +31,35 @@ ROUTE = "/projects"
 async def create_project(
     data: JSONBody[CreateProjectRequest],
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> ProjectResponse:
-    return await projects.create_project(core_session, request.user, data)
+    return await projects.create_project(core_conn, request.user, data)
 
 
 @get(ROUTE)
 async def list_projects(
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> list[ProjectResponse]:
-    return await projects.list_projects(core_session, request.user)
+    return await projects.list_projects(core_conn, request.user)
 
 
 @get(ROUTE + "/{project_id:int}")
 async def get_project(
     project_id: PathProjectId,
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> ProjectResponse:
-    return await projects.get_project(core_session, request.user, project_id)
+    return await projects.get_project(core_conn, request.user, project_id)
 
 
 @get(ROUTE + "/{project_id:int}/my-permissions")
 async def get_my_permissions(
     project_id: PathProjectId,
     request: Request[UserId, dict, State],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> ProjectPermissionsResponse:
-    return await projects.get_my_permissions(core_session, request.user, project_id)
+    return await projects.get_my_permissions(core_conn, request.user, project_id)
 
 
 @patch(
@@ -70,9 +70,9 @@ async def get_my_permissions(
 async def update_project(
     project_id: PathProjectId,
     data: JSONBody[UpdateProjectRequest],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> ProjectResponse:
-    return await projects.update_project(core_session, project_id, data)
+    return await projects.update_project(core_conn, project_id, data)
 
 
 @delete(
@@ -82,9 +82,9 @@ async def update_project(
 )
 async def delete_project(
     project_id: PathProjectId,
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> None:
-    await projects.delete_project(core_session, project_id)
+    await projects.delete_project(core_conn, project_id)
 
 
 router = Router(
@@ -96,13 +96,13 @@ router = Router(
 
 
 @get(ROUTE + "/{project_id:int}/roles", opt=MANAGE_ROLES)
-async def list_roles(project_id: PathProjectId, core_session: DbSession) -> list[RoleResponse]:
-    return await roles.list_project_roles(core_session, project_id)
+async def list_roles(project_id: PathProjectId, core_conn: DbConnection) -> list[RoleResponse]:
+    return await roles.list_project_roles(core_conn, project_id)
 
 
 @post(ROUTE + "/{project_id:int}/roles", opt=MANAGE_ROLES)
-async def create_role(project_id: PathProjectId, data: JSONBody[CreateRoleRequest], core_session: DbSession) -> RoleResponse:
-    return await roles.create_project_role(core_session, project_id, data)
+async def create_role(project_id: PathProjectId, data: JSONBody[CreateRoleRequest], core_conn: DbConnection) -> RoleResponse:
+    return await roles.create_project_role(core_conn, project_id, data)
 
 
 @patch(ROUTE + "/{project_id:int}/roles/{role_id:int}", opt=MANAGE_ROLES)
@@ -110,14 +110,14 @@ async def update_role(
     project_id: PathProjectId,
     role_id: PathProjectRoleId,
     data: JSONBody[UpdateRoleRequest],
-    core_session: DbSession,
+    core_conn: DbConnection,
 ) -> RoleResponse:
-    return await roles.update_project_role(core_session, project_id, role_id, data)
+    return await roles.update_project_role(core_conn, project_id, role_id, data)
 
 
 @delete(ROUTE + "/{project_id:int}/roles/{role_id:int}", opt=MANAGE_ROLES)
-async def delete_role(project_id: PathProjectId, role_id: PathProjectRoleId, core_session: DbSession) -> None:
-    await roles.delete_project_role(core_session, project_id, role_id)
+async def delete_role(project_id: PathProjectId, role_id: PathProjectRoleId, core_conn: DbConnection) -> None:
+    await roles.delete_project_role(core_conn, project_id, role_id)
 
 
 role_router = Router(

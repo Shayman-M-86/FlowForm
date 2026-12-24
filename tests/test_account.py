@@ -29,7 +29,7 @@ from app.integrations.auth0.errors import (
 )
 from app.integrations.auth0.management import Auth0Management
 from app.models.schema.types import UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -171,46 +171,46 @@ def run(coroutine):
 
 def test_an_email_change_writes_locally_then_in_auth0_inside_the_transaction(account):
     transaction = Transaction()
-    run(service(account).change_email(session(transaction), ACTOR, ChangeEmailRequest(email="New@X.io")))
+    run(service(account).change_email(connection(transaction), ACTOR, ChangeEmailRequest(email="New@X.io")))
     assert account["log"] == ["db.change_email", "auth0.change_email"]
     assert transaction.outcome == "committed"
 
     account["log"].clear()
     transaction = Transaction()
     with pytest.raises(IdentityConflictError):
-        run(service(account, IdentityConflictError()).change_email(session(transaction), ACTOR, ChangeEmailRequest(email="new@x.io")))
+        run(service(account, IdentityConflictError()).change_email(connection(transaction), ACTOR, ChangeEmailRequest(email="new@x.io")))
     assert account["log"] == ["db.change_email", "auth0.change_email"]
     assert transaction.outcome == "rolled back"
 
     account["log"].clear()
-    run(service(account).change_email(session(Transaction()), ACTOR, ChangeEmailRequest(email="ANN@x.io")))
+    run(service(account).change_email(connection(Transaction()), ACTOR, ChangeEmailRequest(email="ANN@x.io")))
     assert account["log"] == [], "the current address in any case changes nothing"
 
 
 def test_a_profile_update_mirrors_only_the_display_name(account, transaction):
-    run(service(account).update_profile(session(transaction), ACTOR, UpdateProfileRequest(nickname="annie")))
+    run(service(account).update_profile(connection(transaction), ACTOR, UpdateProfileRequest(nickname="annie")))
     assert account["log"] == ["auth0.update_profile"]
     account["log"].clear()
-    run(service(account).update_profile(session(transaction), ACTOR, UpdateProfileRequest(display_name="Ann B")))
+    run(service(account).update_profile(connection(transaction), ACTOR, UpdateProfileRequest(display_name="Ann B")))
     assert account["log"] == ["db.set_display_name", "auth0.update_profile"]
 
 
 def test_deletion_removes_the_row_then_the_identity_before_committing(account):
     transaction = Transaction()
-    run(service(account).delete_account(session(transaction), ACTOR))
+    run(service(account).delete_account(connection(transaction), ACTOR))
     assert account["log"] == ["db.delete_user", "auth0.delete_user"]
     assert transaction.outcome == "committed"
 
     account["log"].clear()
     transaction = Transaction()
     with pytest.raises(IdentityProviderUnavailableError):
-        run(service(account, IdentityProviderUnavailableError()).delete_account(session(transaction), ACTOR))
+        run(service(account, IdentityProviderUnavailableError()).delete_account(connection(transaction), ACTOR))
     assert transaction.outcome == "rolled back"
 
     account["log"].clear()
     account["owns_projects"] = True
     with pytest.raises(AccountOwnsProjectsError):
-        run(service(account).delete_account(session(Transaction()), ACTOR))
+        run(service(account).delete_account(connection(Transaction()), ACTOR))
     assert account["log"] == []
 
 
@@ -222,11 +222,11 @@ def test_auth0_only_operations_touch_nothing_local(account):
         (lambda s, t: s.resend_verification(t, ACTOR), "auth0.send_verification_email"),
     ]:
         account["log"].clear()
-        run(operation(service(account), session(Transaction())))
+        run(operation(service(account), connection(Transaction())))
         assert account["log"] == [expected]
 
 
 def test_a_deleted_user_has_no_account(account, transaction):
     account["row"] = None
     with pytest.raises(AccountNotFoundError):
-        run(service(account).get_profile(session(transaction), ACTOR))
+        run(service(account).get_profile(connection(transaction), ACTOR))

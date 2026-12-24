@@ -138,7 +138,13 @@ def run_with_session(monkeypatch):
                 await connection.run_sync(CoreBase.metadata.create_all, tables=TABLES)
             async with async_sessionmaker(engine)() as session:
                 await seed(session)
-                await check(session)
+
+                class SQLiteConnection:
+                    async def fetch(self, sql, *args):
+                        params = {str(i): value.hex if isinstance(value, UUID) else value for i, value in enumerate(args, 1)}
+                        return (await (await session.connection()).exec_driver_sql(sql, params)).all()
+
+                await check(SQLiteConnection())
             await engine.dispose()
 
         asyncio.run(main())

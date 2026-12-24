@@ -28,6 +28,7 @@ class DatabaseConfig(SQLAlchemyAsyncConfig):
             yield
 
 
+SERVER_SETTINGS = {"statement_timeout": "30000", "lock_timeout": "10000"}
 CORE_BIND_KEY = "core"
 RESPONSE_BIND_KEY = "response"
 # What a project's default response-store record points at: this deployment's
@@ -47,7 +48,7 @@ def database_config(database: Database, bind: str) -> DatabaseConfig:
     url = make_url(str(database.url.get_secret_value()))
     args: dict = {}
     if url.drivername == "postgresql+asyncpg":
-        args["server_settings"] = {"statement_timeout": "30000", "lock_timeout": "10000"}
+        args["server_settings"] = SERVER_SETTINGS
         tls = connection_tls(database)
         if tls is not None:
             args["ssl"] = tls

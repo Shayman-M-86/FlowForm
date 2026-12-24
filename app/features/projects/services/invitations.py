@@ -9,8 +9,7 @@ The emailed link carries a random token; only its SHA-256 hash is stored.
 from hashlib import sha256
 from secrets import token_urlsafe
 
-from sqlalchemy import Row
-from sqlalchemy.ext.asyncio import AsyncSession
+from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.capabilities.email.service import EmailService
@@ -29,7 +28,7 @@ from app.helpers import require
 from app.models.schema.types import InvitationId, ProjectId, UserId
 
 
-def check_send_facts(facts: Row | None, data: SendInvitationRequest) -> Row:
+def check_send_facts(facts: repository.SendFacts | None, data: SendInvitationRequest) -> repository.SendFacts:
     """The facts, when they allow sending; otherwise the rule they break."""
     if facts is None:
         raise ProjectNotFoundError
@@ -49,17 +48,17 @@ class InvitationService(FeatureService):
         self.email = email
         self.accept_url = f"{site_url.rstrip('/')}/invitations/"
 
-    async def list_invitations(self, session: AsyncSession, project_id: ProjectId) -> list[InvitationResponse]:
-        return await repository.list_pending(session, project_id)
+    async def list_invitations(self, conn: Connection, project_id: ProjectId) -> list[InvitationResponse]:
+        return await repository.list_pending(conn, project_id)
 
-    async def send_invitation(self, session: AsyncSession, user_id: UserId, project_id: ProjectId, data: SendInvitationRequest) -> InvitationResponse:
+    async def send_invitation(self, conn: Connection, user_id: UserId, project_id: ProjectId, data: SendInvitationRequest) -> InvitationResponse:
         """The email is sent before the transaction commits: an invitation that
         could not be emailed is not kept, so the request can simply be retried."""
         token = token_urlsafe(32)
-        async with session.begin():
-            facts = check_send_facts(await repository.get_send_facts(session, project_id, data), data)
+        async with conn.transaction():
+            facts = check_send_facts(await repository.get_send_facts(conn, project_id, data), data)
             invitation = require(
-                await repository.insert_invitation(session, user_id, project_id, data, sha256(token.encode()).hexdigest()),
+                await repository.insert_invitation(conn, user_id, project_id, data, sha256(token.encode()).hexdigest()),
                 InvitationAlreadyPendingError,
             )
             await self.email_invitation(invitation, facts.project_name, token)
@@ -77,8 +76,8 @@ class InvitationService(FeatureService):
             expires_at=None,
         )
 
-    async def revoke_invitation(self, session: AsyncSession, project_id: ProjectId, invitation_id: InvitationId) -> None:
-        async with session.begin():
-            revoked = require(await repository.revoke_pending(session, project_id, invitation_id), InvitationNotFoundError)
+    async def revoke_invitation(self, conn: Connection, project_id: ProjectId, invitation_id: InvitationId) -> None:
+        async with conn.transaction():
+            revoked = require(await repository.revoke_pending(conn, project_id, invitation_id), InvitationNotFoundError)
             if not revoked:
                 raise InvitationNotRevocableError
