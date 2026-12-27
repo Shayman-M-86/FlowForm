@@ -5,7 +5,7 @@ document_type: planning-index
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-11-19
+last_edited: 2026-12-27
 tags: [meta]
 related_code: []
 related_docs: ["Development workspace"]
@@ -42,7 +42,17 @@ known start --> transition steps --> compatibility window --> target state
                                                         archive record
 ```
 
-## V2 data definitions
+## Current integration direction
+
+- [[survey-document-reconciliation-plan|Survey document reconciliation plan]]
+  records the reconciliation branch as the host, FlowForm-New-API as the target
+  backend, and Test-suite as the intended portable frontend. Work from
+  `feature` is not being imported; branch cleanup is deferred.
+
+## Earlier Flask V2 data definitions
+
+These describe the earlier Flask redesign. Replacement API contracts are owned
+by FlowForm-New-API; use the integration plan above for the current direction.
 
 - [[flowform-v2-survey-document-definition|FlowForm V2 survey document definition]]
 - [[flowform-v2-answer-data-definition|FlowForm V2 answer data definition]]
@@ -52,7 +62,6 @@ known start --> transition steps --> compatibility window --> target state
 - [[declarative-data-and-typing|Declarative data and typing migration]]
 
 - [[staging-hybrid-cutover|Staging cutover to the Proxmox hybrid stack]]
-- [[survey-document-reconciliation-plan|Survey document reconciliation plan]]
 - [[survey-document-visual-guide|Survey document visual guide]]
 - [[survey-document-data-structure|Survey document data structure comparison]]
 - [[survey-document-model-reference|Survey document model reference]]

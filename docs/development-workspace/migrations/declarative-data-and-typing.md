@@ -5,7 +5,7 @@ document_type: planning
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-11-20
+last_edited: 2026-12-27
 tags: [backend, frontend]
 related_code:
   - "../../../backend/app/schema/README.md"
@@ -18,13 +18,19 @@ related_docs: ["Engineering migrations", "FlowForm V2 survey document definition
 
 # Declarative data and typing migration
 
+Scope update, 2026-12-27: this page records the Flask checkout's typing and
+schema work. The replacement backend is now FlowForm-New-API. Follow the
+[[survey-document-reconciliation-plan|Survey document reconciliation plan]]
+for integration; the Flask paths and UUID answer shapes below are not the
+replacement API contract.
+
 FlowForm is moving toward data structures whose meaning, allowed values, and
 construction rules can be understood from their declarations. Each meaningful
 value has an authoritative type, shared by the layers that handle that same
 value. Request parsing, services, persistence, response serialization, and
 OpenAPI should describe a consistent contract.
 
-This is an active migration. Shared schemas and ORM construction have advanced
+In this Flask checkout, shared schemas and ORM construction have advanced
 ahead of some application callers. This document records the direction and
 current verification boundary; it does not certify the complete application.
 
