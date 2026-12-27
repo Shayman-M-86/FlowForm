@@ -4,6 +4,12 @@
 the current API schemas. It is for Storybook, frontend tests and adapter work;
 it contains no working credentials and is not database seed data.
 
+These are the production contract examples for integration with FlowForm on
+`codex/reconcile-branches`. Test-suite supplies the intended frontend surfaces;
+its temporary model is adapted to these contracts rather than copied into the
+API. Definition revisions, snapshot revisions and prototype per-answer counters
+have different meanings.
+
 Save the survey document with `save_content`; retain the returned revision and
 send it as `expected_revision` on the next save. Handle HTTP 409 by refreshing
 the version rather than overwriting another editor's changes.
@@ -29,8 +35,25 @@ Errors use `status`, `title`, and `detail`; input failures additionally carry
 Old string error codes are absent. Some old UI distinctions need an explicit
 replacement rather than branching on translated English messages.
 
-The fixture document uses permanent field UUIDs. Preserve them while editing
-or translating existing content. Survey links use invitation credentials in
-URL fragments; the destination frontend must extract those fragments rather
-than assume the old path-token format. Existing distributed links require a
-separate cutover decision in FlowForm.
+The fixture document uses numeric field and option keys, not field UUIDs.
+Field keys are unique within a version; option keys are unique within a field.
+Preserve them when renaming or reordering content. Readable field IDs support
+comparison across versions. Test-suite currently uses typed ULIDs and readable
+export keys, so its host adapter needs an explicit identity mapping. A readable
+export key or label is not a substitute for a numeric answer key.
+
+Survey links use invitation credentials in URL fragments; the destination
+frontend must extract those fragments. Assigned authenticated access can require
+explicit account association through `/respondent/links/associate`, followed by
+resolution again. Incidental login on unauthenticated access does not bind the
+subject to the account. See
+[survey access and identity](../docs/architecture/survey-access-and-identity.md).
+There is no browser recognition, automatic subject merging or session resume.
+Each start is independent. Old link compatibility is outside this fresh-start
+backend's integration scope.
+
+The prototype retains hidden answers locally. Decide explicitly which answers
+belong in the complete submitted snapshot; omitting hidden answers is a data
+decision, not an incremental-save optimization. Keep host-side pending/error
+state and save ordering, and complete only after acknowledgement of the final
+snapshot revision.

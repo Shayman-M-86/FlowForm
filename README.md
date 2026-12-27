@@ -15,6 +15,25 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 - [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
 - [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
 
+## FlowForm integration direction
+
+Integration is based on FlowForm's `codex/reconcile-branches` branch. This
+repository supplies the replacement backend and production contracts;
+Test-suite supplies the portable document editor and respondent experience.
+FlowForm owns the host application, styling, infrastructure and CI. Changes
+from the old `feature` branch are not being imported, and branch cleanup is
+deferred.
+
+The frontend adapters must follow this API's document saves, numeric identities,
+complete snapshots and current access rules. Test-suite's typed ULIDs and
+per-answer demo revisions are not wire contracts. See
+[frontend examples](examples/README.md),
+[survey access and identity](docs/architecture/survey-access-and-identity.md)
+and [integration entry points](docs/deployment/migration-adapters.md).
+The backend is a fresh start; legacy database upgrades, old link compatibility
+and session resume are outside the target. Repository import and deployment
+have not been completed by documenting this direction.
+
 ## Migration adapters
 
 The following entry points are intended to survive importing this repository as

@@ -2,16 +2,23 @@
 
 This repository supplies the application and its operational entry points.
 FlowForm owns host bootstrap, Compose topology, CDK/SSM resources, proxy routing,
-the frontend, and any conversion of existing data. The commands below do not
+and the frontend. The commands below do not
 automatically deploy infrastructure or alter Auth0.
+
+The selected integration base is FlowForm's `codex/reconcile-branches` branch.
+Test-suite supplies the intended portable frontend; this repository owns the
+production contracts. No work from `feature` is being imported. The backend
+is a fresh start: existing-database upgrades, old-link compatibility and session
+resume are outside the current integration target.
 
 ## Runtime and database connections
 
 The production Dockerfile targets Python 3.15 on Linux x86-64, matching the
 bundled cache wheel. It serves ASGI on port 5000 with two workers by default.
 `HOST`, `PORT`, and `WEB_CONCURRENCY` configure `scripts/start.sh`. Override the
-health probe URL when changing the port. The API needs writable `/dev/shm`,
-including when the root filesystem is read-only. The cleanup worker does not
+health probe URL when changing the port. The API uses System V shared memory
+for its key cache; workers share the container IPC namespace and no cache
+directory or writable `/dev/shm` mount is required. The cleanup worker does not
 open the key cache. Other platforms need a separately built native wheel.
 
 Configure ordinary PostgreSQL connections independently for each database:
@@ -27,7 +34,7 @@ DATABASE_CORE_SSL_MODE=verify-full
 ```
 
 Use equivalent `DATABASE_RESPONSE_*` settings, or supply full
-`postgresql+asyncpg://user:password@hostname/database` URLs. The API, Alembic,
+`postgresql+asyncpg://user:password@hostname/database` URLs. The API,
 permission seeding, and cleanup share the same generic engine configuration.
 `SSL_MODE=verify-full` verifies certificates and hostnames using system trust
 or the explicitly configured CA file. `SSL_MODE=disable` is available for
@@ -35,53 +42,36 @@ local PostgreSQL. No database-specific cloud client or certificate is needed.
 AWS roles and the SDK credential chain remain available to KMS, email and
 other AWS actions independently of database authentication.
 
-## Database installation and version history
+## Fresh database installation
 
-Both PostgreSQL stores have independent frozen Alembic baselines. Run commands
-as a migration role able to create objects in the intended application schema:
+The former versioned migration directories have been removed. Do not use the
+retained `scripts/migrate.sh` wrapper as an installation path or recreate
+Alembic baselines for this integration. The installation inputs are the current
+schema snapshots:
 
 ```sh
-bash scripts/migrate.sh core upgrade head
-bash scripts/migrate.sh response upgrade head
+bash scripts/export-schema.sh core --check
+bash scripts/export-schema.sh response --check
+```
+
+These checks compile PostgreSQL DDL offline and compare it with `schema/core.sql`
+and `schema/response.sql`; they do not install or alter a database. FlowForm's
+bootstrap owns database and role creation, application schemas, search paths,
+grants and applying these snapshots to fresh stores. Deferred foreign keys
+follow table creation. Permission seeding is a separate explicit command:
+
+```sh
 bash scripts/seed-permissions.sh
 ```
 
-These commands mutate databases only when explicitly invoked. They are not
-container startup hooks. Migrations and seeding load only database settings;
-they do not require Auth0, web origins or signing secrets. A core-only command
-can run with only `DATABASE_CORE_*` configuration. The seeder preserves existing
-permission rows and uses a transaction. Migration and seed roles may differ
-from the application role; supply the appropriate connection configuration.
+Supply the intended bootstrap/seed credentials separately from application
+credentials. Installation is not a container startup hook. This plan does not
+reset existing databases, convert legacy records or preserve old credentials.
+Cross-database deployment is not one atomic transaction.
 
-Review generated SQL without connecting:
-
-```sh
-DATABASE_CORE_URL=postgresql+asyncpg://migrator@db.invalid/core \
-  bash scripts/migrate.sh core upgrade head --sql
-DATABASE_RESPONSE_URL=postgresql+asyncpg://migrator@db.invalid/response \
-  bash scripts/migrate.sh response upgrade head --sql
-```
-
-Versioned migrations target PostgreSQL. SQLite remains a lightweight test
-harness, not a deployment migration target. The initial revisions do not create
-database roles, databases, application schemas, or grants. FlowForm's bootstrap
-continues to own those, including role search paths for `core_app` and
-`response_app`. Deferred foreign keys are applied after tables are created.
-Downgrading a baseline drops its owned tables with CASCADE; do not use downgrade
-as a data-preserving production rollback.
-
-The generated `schema/core.sql` and `schema/response.sql` are current-schema
-snapshots for fresh SQL bootstrap. Choose Alembic installation OR snapshot
-installation; do not execute both against the same empty schema. A database
-installed from snapshots needs an explicitly reviewed Alembic stamp at the
-matching revision before subsequent migrations. Never stamp an old FlowForm
-database as current without checking/converting its schema. Initial migrations
-are immutable; future ORM changes need new revisions, not regenerated baselines.
-
-The old database contains incompatible user IDs, subject/participant relations,
-sessions, key material, and response storage. These baselines do not convert it.
-Preserving existing data, distributed links, or active sessions is a separate
-cutover task in FlowForm. Cross-database deployment is not one atomic transaction.
+Before an AWS deployment, resolve FlowForm's existing IAM database-authentication
+requirement against this API's current password-based connection implementation.
+Environment-name translation alone does not provide IAM authentication.
 
 ## Configuration and signing material
 
@@ -91,7 +81,7 @@ Translate an existing backend environment file into a separate private file:
 uv run python -m scripts.runtime_config --input old-backend.env --output new-backend.env
 uv run python -m scripts.generate_signing_keys --directory new-signing-material --key-id initial
 uv run python -m scripts.validate_config api --env-file new-backend.env --secrets-dir /run/secrets
-uv run python -m scripts.validate_config database --env-file migration.env
+uv run python -m scripts.validate_config database --env-file bootstrap.env
 uv run python -m scripts.validate_config cleanup --env-file cleanup-worker.env
 ```
 
@@ -139,9 +129,9 @@ traces still require the destination's normal log retention/access policy.
 
 ## Auth0, cleanup and frontend integration
 
-The Auth0 source, secret inventory, activation sequence, migration precautions,
+The Auth0 source, secret inventory, activation sequence, environment precautions,
 and verification procedure live in `infra/auth0/`. Deploy only after importing
-the correct user UUID mapping and making provisioning reachable. A valid cached
+the intended target user identities and making provisioning reachable. A valid cached
 UUID from another database cannot be detected locally; use the documented
 metadata-key/reset strategy. Claim and provisioning-client settings must agree
 between the Action and API. Tenant activation remains an explicit deployment.
@@ -163,6 +153,6 @@ needed for these tests.
 The remaining FlowForm work is to connect these inputs to its image publisher,
 Compose/host configuration, SSM/secrets/CDK definitions, Caddy health paths and
 redaction rules, Alloy signals, frontend hooks and routes, and CI/MCP tooling.
-Then rehearse actual PostgreSQL migration and KMS/Auth0 behaviour in the
+Then rehearse fresh PostgreSQL installation and KMS/Auth0 behaviour in the
 destination environment. Offline SQL generation and mocked tests are not live
 database or cloud verification.
