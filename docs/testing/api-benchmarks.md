@@ -1,12 +1,12 @@
 # API benchmark history
 
-Canonical summary of retained Codex/Claude reports, compiled 24 December 2026, with a fresh current-code run on December 24.
+Canonical summary of retained Codex/Claude reports, updated 25 December 2026.
 
-**Headline:** the December 10 rewrite reduced a 50-answer sequential journey from **496 to 20 ms (24.4×)**, primarily by batching answers. The latest matched A/B experiment improved full-flow throughput **706 → 889 HTTP requests/sec (+26%)**, or **235 → 296 journeys/sec**.
+**Headline:** the December 10 rewrite reduced a 50-answer sequential journey from **496 to 20 ms (24.4×)**, primarily by batching answers. The December 21 statement-reuse experiment improved full-flow throughput **706 → 889 HTTP requests/sec (+26%)**, or **235 → 296 journeys/sec**.
 
-**Current-code check, December 24:** **713.5 HTTP requests/sec / 238 journeys/sec**, about **20% below** that historical candidate result; zero errors across 138,000 measured requests. This fresh run is not a matched A/B.
+**December 25 update** — Current code delivered **2,013.1 HTTP requests/sec** and **671.0 journeys/sec**. That’s **+87.1%** versus a same-host rerun of run 14’s code. Mean journey p95 fell from **184.5 to 94.8 ms**.
 
-Unless stated otherwise: 50-field surveys, local HTTP/PostgreSQL, real validation/encryption/durable commits, substituted external providers. December 8 experiments used one worker; December 10 onward used two workers, two API cores and 1 GiB. Request p95 and complete-journey p95 are different metrics. Percentiles averaged across windows are labelled **mean p95**. Concurrent clients are not active-user capacity. Gains from separate experiments must not be multiplied together.
+Unless stated otherwise: 50-field surveys, local HTTP/PostgreSQL, real validation/encryption/durable commits, substituted external providers. December 8 experiments used one worker; December 10–24 used two workers, two API cores and 1 GiB. Request p95 and complete-journey p95 are different metrics. Percentiles averaged across windows are labelled **mean p95**. Concurrent clients are not active-user capacity. Gains from separate experiments must not be multiplied together.
 
 ## 1. December 8 — fewer identity/start statements
 
@@ -174,6 +174,32 @@ Full flow: **237.8 journeys/sec** (windows **223.4–252.3**); mean complete-jou
 
 Follow-up comparison of the retained Docker images found **identical executable Python code under `app/`** between both run 13 candidates and run 14; only comments differ. Installed dependency versions and the load/monitoring helpers also match. Run 13 averaged four 15-second windows with a separate allocation pass between baseline passes; run 14 averaged two 20-second windows without that pass. Historical DDL snapshots were not retained, so exact schema bytes cannot be verified. The throughput difference establishes a lower measured result, **not a slower application implementation**. [Code/run comparison](../../.artifacts/api-performance-current-2026-12-24/code-comparison.json).
 
+## 15. December 25 — native asyncpg and removal of explicit row locks
+
+Current `36a6de6` ran first, then run 14’s `1ccb999` on the same host. Each used a fresh PostgreSQL 16.2 cluster, durable commits, Python 3.15.2, two API workers pinned to two cores, four load processes, 48 clients and 50 answers. Each value averages two unprofiled 20-second windows.
+
+| Operation | Previous req/s | Current req/s | Change | Mean HTTP p95 ms, previous → current |
+|---|---:|---:|---:|---:|
+| Resolve | 1,392.6 | 3,249.5 | +133.3% | 48.0 → 20.9 |
+| Start | 1,087.4 | 1,639.7 | +50.8% | 67.2 → 47.3 |
+| Save | 1,111.6 | 1,856.2 | +67.0% | 72.1 → 37.0 |
+| Full flow | 1,075.9 | 2,013.1 | +87.1% | 66.4 → 34.6 |
+
+Full flow (resolve → start → save) rose from **358.6 to 671.0 journeys/sec**. Mean journey p95 fell **48.6%**, from **184.5 to 94.8 ms**. Both runs recovered all 50 answers and recorded zero errors across 537,907 timed requests (350,744 current).
+
+Docker was unavailable. Local processes used CPU affinity without the previous 1 GiB container limit. The comparison measures both revisions here. It cannot isolate lock removal or establish a gain against historical Docker timings. [Current results](../../.artifacts/api-performance-native-2026-12-25/baseline-results.json) · [Control](../../.artifacts/api-performance-control-2026-12-25/baseline-results.json) · [Lifecycle test](../../.artifacts/api-performance-native-2026-12-25/latency.json)
+
+## 16. December 25 — snapshot replacement saves
+
+Compared `36a6de6` with the working tree in control → optimized → optimized → control order. Each run used two unprofiled 20-second windows, 48 clients, 50 answers, two API workers on two cores and fresh local PostgreSQL 16.2 with durable commits. Only replacement saves were timed.
+
+| Save path | Mean saves/sec | Window range | Mean HTTP p95 | API CPU/save |
+|---|---:|---:|---:|---:|
+| Previous | 2,191.2 | 2,168–2,217 | 29.2 ms | 0.906 ms |
+| Optimized | 3,035.5 | 3,003–3,086 | 23.9 ms | 0.643 ms |
+
+**+38.5% throughput** with one implicit upsert, no routine pool reset SQL after saves, single-pass JWT decoding with one key, and fewer intermediate objects during validation and canonical CBOR encoding. Zero errors across 418,518 timed saves. Every run verified recovery of 50 answers. [Measurements](../../.artifacts/save-opt-candidate/comparison.json) · [Lifecycle test](../../.artifacts/save-opt-candidate/latency.json)
+
 ## Comparison of all runs
 
 | Run | Change | Main measured outcome | Interpretation |
@@ -192,5 +218,7 @@ Follow-up comparison of the retained Docker images found **identical executable 
 | 12 · Dec 21 | Lambda on simpler resolve query | 1,110 → 1,028 req/s | −7.4% observed; no demonstrated benefit |
 | 13 · Dec 21 | Statement reuse across repositories | 706 → 889 req/s; 235 → 296 journeys/sec | +25.9% in matched A/B |
 | 14 · Dec 24 | Current-code final check | 713.5 req/s; 238 journeys/sec; HTTP mean p95 102.7 ms | −19.8% vs historical candidate; separate-run comparison |
+| 15 · Dec 25 | Native asyncpg, conditional writes | 1,075.9 → 2,013.1 req/s · 358.6 → 671.0 journeys/sec | +87.1% vs same-host rerun of run 14 |
+| 16 · Dec 25 | Snapshot save optimization | 2,191.2 → 3,035.5 saves/sec | +38.5% in paired runs, replacements only |
 
 Evidence checked: local repository reports and `.artifacts`, Codex session transcripts, and Claude project transcripts/artifact references. Profiler samples, low-concurrency smoke checks and interrupted/incomplete runs are excluded from improvement claims. Local provider substitutes, changing endpoint responsibilities, Python versions and measurement methods prevent treating this history as one controlled cumulative speedup or a production capacity guarantee.

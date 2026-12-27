@@ -75,7 +75,7 @@ def mock_user_auth(monkeypatch):
 @pytest.fixture
 def stub_native_connections(monkeypatch):
     @asynccontextmanager
-    async def acquire(self):
+    async def acquire(self, *, stateless=False):
         yield Transaction()
 
     monkeypatch.setattr(NativeDatabase, "acquire", acquire)

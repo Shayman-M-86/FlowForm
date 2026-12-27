@@ -17,7 +17,9 @@ from sqlalchemy.pool import NullPool
 
 from app.api.guards.permissions import repository as permissions
 from app.capabilities.survey_access.tokens import SurveyAccessGrant
+from app.database.native import NativeDatabase, _Connection
 from app.features.respondent.repositories import sessions
+from app.features.respondent.services.snapshots import SnapshotService
 from app.features.submissions import repository as submissions
 from app.models.orm import ResponseBase
 from app.models.schema.limits import MAX_REVISION
@@ -37,7 +39,9 @@ from app.models.schema.types import (
 )
 from app.repositories import responses
 from tests.native_db import native_connection
+from tests.settings_values import make_settings
 from tests.test_respondents_postgres import database as database
+from tests.test_submission_snapshots import request
 
 MODULES = (
     "app.api.guards.permissions.repository",
@@ -261,3 +265,36 @@ def test_concurrent_response_writes_each_keep_their_own_values(response_database
         assert await read(locators[2]) == (None, None)
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(not URL, reason="FLOWFORM_TEST_POSTGRES_URL is not set")
+def test_snapshot_uses_one_statement_and_preserves_normal_reset(response_database, credential, monkeypatch):
+    statements = []
+    execute = _Connection.execute
+
+    async def capture(self, sql, *args, **kwargs):
+        statements.append(sql)
+        return await execute(self, sql, *args, **kwargs)
+
+    monkeypatch.setattr(_Connection, "execute", capture)
+
+    async def scenario():
+        database = NativeDatabase(make_settings(str(URL), str(URL)).database.response)
+        async with database.resources():
+            service = SnapshotService(credential.verifier, database)
+            await service.save(request(credential.token))
+            assert not statements, "save should not send BEGIN, COMMIT or reset SQL"
+            async with response_database() as other:
+                assert await responses.revision(other, ResponseLocator(b"L" * 32)) == (1, 1)
+            async with database.acquire() as conn:
+                await conn.execute("SET application_name = 'normal'")
+            assert "RESET ALL" in statements[-1]
+            with pytest.raises(RuntimeError, match="failed"):
+                async with database.acquire(stateless=True) as conn:
+                    await conn.execute("SET application_name = 'failed'")
+                    raise RuntimeError("failed")
+            assert "RESET ALL" in statements[-1]
+            async with database.acquire() as conn:
+                assert await conn.fetchval("SHOW application_name") not in {"normal", "failed"}
+
+    asyncio.run(scenario())

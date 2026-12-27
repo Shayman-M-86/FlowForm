@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import cbor2
@@ -32,6 +33,7 @@ from app.capabilities.encryption.snapshots import (
     open_locator,
     suite,
 )
+from app.database.native import NativeDatabase
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
 from app.features.respondent.services.snapshots import SnapshotService, validate_snapshot
@@ -103,6 +105,18 @@ def test_credential_contains_authority_without_core_identity(credential):
     assert claims["answer_definitions"] == credential.claim
     assert set(claims).isdisjoint({"sub", "session_id", "user_id", "survey_id", "project_id"})
     assert not hasattr(credential.verifier, "private_key")
+
+
+def test_key_selection_during_rotation(credential):
+    verifier = credential.verifier
+    second = Ed25519PrivateKey.generate()
+    claims = signed_claims(credential)
+    verifier.keys["second"] = second.public_key()
+    rotated = resign(credential, claims, key=second, headers={"kid": "second", "typ": "flowform-submission+jwt"})
+    assert verifier.verify(rotated) == verifier.verify(credential.token)
+    for token in (resign(credential, claims, headers={"kid": "second"}), resign(credential, claims, headers={"typ": "JWT"}), "not.a.token"):
+        with pytest.raises(InvalidSubmissionCredential):
+            verifier.verify(token)
 
 
 def test_signed_but_invalid_authority_is_rejected(credential):
@@ -229,31 +243,35 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
         return revision
 
     monkeypatch.setattr(repository, "save_snapshot", upsert)
-    service = SnapshotService(credential.verifier)
-    assert asyncio.run(service.save(transaction, request(credential.token, "12"))).revision == "12"
+    database = MagicMock(spec=NativeDatabase)
+    database.acquire.return_value = transaction
+    service = SnapshotService(credential.verifier, database)
+    assert asyncio.run(service.save(request(credential.token, "12"))).revision == "12"
     for old in ("12", "10", "11"):
         with pytest.raises(StaleSnapshotError):
-            asyncio.run(service.save(transaction, request(credential.token, old, 8)))
+            asyncio.run(service.save(request(credential.token, old, 8)))
     restored = decrypt_snapshot(stored["payload"], credential.recipient, PROFILE, "response", LOCATOR, 12)
     assert isinstance(restored.answers[0], IntegerAnswer)
     assert restored.answers[0].state == "answered" and restored.answers[0].answer_value == 5
     assert calls == [12, 12, 10, 11]
 
 
-def test_invalid_answers_never_reach_persistence(monkeypatch, transaction, credential):
+def test_invalid_answers_never_reach_persistence(monkeypatch, credential):
     async def unexpected(*args):
         pytest.fail("invalid input reached the response database")
 
     monkeypatch.setattr(repository, "save_snapshot", unexpected)
+    database = MagicMock(spec=NativeDatabase)
     with pytest.raises(InvalidSnapshotError):
-        asyncio.run(SnapshotService(credential.verifier).save(transaction, request(credential.token, value=11)))
+        asyncio.run(SnapshotService(credential.verifier, database).save(request(credential.token, value=11)))
+    database.acquire.assert_not_called()
 
 
 SAVE = "/respondent/submission-sessions/current/snapshot"
 
 
 def test_http_snapshot_uses_its_credential_without_auth0_and_refuses_malformed_requests(feature_client, monkeypatch):
-    async def save(self, session, data):
+    async def save(self, data):
         return SavedSnapshotResponse(revision=data.revision)
 
     monkeypatch.setattr(SnapshotService, "save", save)
@@ -412,6 +430,8 @@ def test_recovery_restores_all_canonical_answer_variants(credential):
         {"type": "matching", "field_key": 8, "state": "answered", "answer_value": {"pairs": [{"prompt_key": 0, "match_key": 1}]}},
         {"type": "cleared", "field_key": 9, "state": "cleared"},
     )
+    expected = cbor2.dumps({"answers": msgspec.to_builtins(given.answers)}, canonical=True)
+    assert encode_snapshot(given) == expected
     payload = encrypt_snapshot(given, credential.recipient.public_bytes(), PROFILE, "response", LOCATOR, 1)
     restored = decrypt_snapshot(payload, credential.recipient, PROFILE, "response", LOCATOR, 1)
     assert isinstance(restored, SubmissionSnapshot)

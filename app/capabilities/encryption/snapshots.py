@@ -1,5 +1,8 @@
 """Profile 1 framing and contextual protection. No database or HTTP dependencies."""
 
+from functools import cache
+from io import BytesIO
+from operator import attrgetter
 from uuid import UUID
 
 import cbor2
@@ -9,6 +12,7 @@ from cryptography.hazmat.primitives import hpke
 from app.capabilities.encryption.keys import HybridPrivateKey, load_public_key
 from app.capabilities.encryption.protocol import get_profile
 from app.models.schema.shared_models import SubmissionSnapshot
+from app.models.schema.survey_document.answers import ClearedAnswer, DateAnswer, MatchingAnswer
 from app.models.schema.types import ProtocolVersion
 
 
@@ -39,10 +43,38 @@ def open_locator(protected: bytes, linkage_private_key: HybridPrivateKey, protoc
     return suite(protocol).decrypt(protected, linkage_private_key.hpke_private_key(), info=info)
 
 
+@cache
+def _answered_prefix(tag: str) -> bytes:
+    """Profile 1 canonical map order is type, state, field_key, answer_value."""
+    stream = BytesIO()
+    encoder = cbor2.CBOREncoder(stream)
+    encoder.encode_length(5, 4)
+    for value in ("type", tag, "state", "answered", "field_key"):
+        encoder.encode_string(value)
+    return stream.getvalue()
+
+
+_ANSWER_VALUE = cbor2.dumps("answer_value")
+_FIELD_KEY = attrgetter("field_key")
+
+
 def encode_snapshot(snapshot: SubmissionSnapshot) -> bytes:
-    # Sorting makes semantically equal answer collections have the same plaintext.
-    answers = sorted(snapshot.answers, key=lambda answer: answer.field_key)
-    return cbor2.dumps({"answers": msgspec.to_builtins(answers)}, canonical=True)
+    """Stream the canonical map without building a second tree of answer dictionaries."""
+    stream = BytesIO()
+    encoder = cbor2.CBOREncoder(stream, canonical=True)
+    encoder.encode_length(5, 1)
+    encoder.encode_string("answers")
+    encoder.encode_length(4, len(snapshot.answers))
+    for answer in sorted(snapshot.answers, key=_FIELD_KEY):
+        if isinstance(answer, (ClearedAnswer, DateAnswer, MatchingAnswer)):
+            # Preserve the missing value, ISO date and nested pair representations.
+            encoder.encode(msgspec.to_builtins(answer))
+        else:
+            encoder.write(_answered_prefix(answer.__struct_config__.tag))
+            encoder.encode_int(answer.field_key)
+            encoder.write(_ANSWER_VALUE)
+            encoder.encode(answer.answer_value)
+    return stream.getvalue()
 
 
 def encrypt_snapshot(

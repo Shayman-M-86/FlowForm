@@ -10,6 +10,12 @@ service owns `async with conn.transaction()` and passes the same connection
 to each repository call in that transaction. The permission guard borrows
 a core connection only on a cache miss or when a fresh grant is required.
 
+Snapshot saves acquire a response connection after verification, validation and
+encryption. PostgreSQL commits the single conditional upsert implicitly. Only
+this fixed statement opts into `acquire(stateless=True)`. On successful return
+with no transaction open, asyncpg skips the server reset query. Keep the
+default reset if adding any session state, such as settings or listeners.
+
 ```python
 _GET_PROJECT = _PROJECTS + " AND p.id = $2"
 

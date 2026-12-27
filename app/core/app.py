@@ -122,7 +122,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
     submission_session_service = SessionService(survey_access, submission_issuer, response_recovery)
-    snapshot_service = SnapshotService(submission_verifier)
+    snapshot_service = SnapshotService(submission_verifier, response_pg)
     submission_result_service = ResultService(response_recovery)
     ai_import_service = AIImportService(openai, settings.flowform.openai.model)
 

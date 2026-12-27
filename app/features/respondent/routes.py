@@ -131,10 +131,8 @@ session_router = Router(path="", route_handlers=[start_session, complete_session
     request_max_body_size=MAX_REQUEST_BYTES,
     cache_control=CacheControlHeader(no_store=True),
 )
-async def save_snapshot(
-    data: JSONBody[SaveSnapshotRequest], response_conn: DbConnection, snapshot_service: Service[SnapshotService]
-) -> SavedSnapshotResponse:
-    return await snapshot_service.save(response_conn, data)
+async def save_snapshot(data: JSONBody[SaveSnapshotRequest], snapshot_service: Service[SnapshotService]) -> SavedSnapshotResponse:
+    return await snapshot_service.save(data)
 
 
 snapshot_router = Router(path="", route_handlers=[save_snapshot], tags=["Submission snapshots"])

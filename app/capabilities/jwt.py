@@ -7,6 +7,7 @@ from typing import Any, Literal, cast
 import jwt
 import msgspec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from jwt.utils import base64url_decode
 from pydantic import BaseModel, SecretStr
 
 InvalidToken = jwt.InvalidTokenError
@@ -40,9 +41,16 @@ class JWTProfile[C: BaseModel | msgspec.Struct]:
     def verify(self, token: str) -> C:
         try:
             key = self.key
+            kid = None
             if isinstance(key, Mapping):
-                key = key[jwt.get_unverified_header(token)["kid"]]
-            payload = jwt.decode(
+                if len(key) == 1:
+                    kid, key = next(iter(key.items()))
+                else:
+                    # Read only the key selector during rotation. PyJWT validates the signed header below.
+                    header = msgspec.json.decode(base64url_decode(token.partition(".")[0]), type=dict[str, Any])
+                    kid = header["kid"]
+                    key = key[kid]
+            decoded = jwt.decode_complete(
                 token,
                 cast(str | bytes | Ed25519PublicKey, key),
                 algorithms=[self.algorithm],
@@ -51,8 +59,11 @@ class JWTProfile[C: BaseModel | msgspec.Struct]:
                 leeway=self.leeway,
                 options={"require": ["exp"]},
             )
-            metadata = {"iss", "aud", "purpose", "exp", "iat", "nbf"}
-            values = {name: value for name, value in payload.items() if name not in metadata}
+            if kid is not None and decoded["header"]["kid"] != kid:
+                raise InvalidToken("Unexpected key ID")
+            values = decoded["payload"]
+            for name in ("iss", "aud", "purpose", "exp", "iat", "nbf"):
+                values.pop(name, None)
             if issubclass(self.claims, BaseModel):
                 return cast(C, self.claims.model_validate(values))
             return msgspec.convert(values, type=self.claims)

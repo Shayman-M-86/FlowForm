@@ -89,7 +89,7 @@ class Statements:
         seen = set()
 
         @asynccontextmanager
-        async def measured(database):
+        async def measured(database, *, stateless=False):
             name = "core" if database.database is settings.database.core else "response"
 
             def log(record):
@@ -101,7 +101,7 @@ class Statements:
                     self.counts[f"{name}.sql"] += 1
                     self.sql.append(f"[{name}] {sql}")
 
-            async with acquire(database) as conn:
+            async with acquire(database, stateless=stateless) as conn:
                 key = (name, conn.get_server_pid())
                 if key not in seen:
                     seen.add(key)

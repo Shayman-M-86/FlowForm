@@ -2,11 +2,10 @@
 
 import asyncio
 
-from asyncpg import Connection
-
 from app.api.services import FeatureService
 from app.capabilities.encryption.snapshots import encrypt_snapshot
 from app.capabilities.encryption.tokens import SubmissionVerifier
+from app.database.native import NativeDatabase
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
 from app.helpers import require
@@ -34,7 +33,6 @@ from app.models.schema.survey_document.definitions import (
     NumberDefinition,
     StringDefinition,
 )
-from app.models.schema.survey_document.types import SurveyFieldKey
 from app.models.schema.types import SnapshotRevision
 from app.repositories import responses
 
@@ -68,23 +66,22 @@ def validate_snapshot(snapshot: SubmissionSnapshot, definitions: tuple[AnswerDef
     """Validate a replacement snapshot against trusted definitions, whose field
     keys publishing already made unique."""
     by_key = {definition.field_key: definition for definition in definitions}
-    seen: set[SurveyFieldKey] = set()
     for answer in snapshot.answers:
-        if answer.field_key in seen:
-            raise ValueError("Duplicate answer field keys")
-        if (definition := by_key.get(answer.field_key)) is None:
+        if (definition := by_key.pop(answer.field_key, None)) is None:
+            if any(rule.field_key == answer.field_key for rule in definitions):
+                raise ValueError("Duplicate answer field keys")
             raise ValueError("Unknown field key")
         validate_answer(answer, definition)
-        seen.add(answer.field_key)
 
 
 class SnapshotService(FeatureService):
     dependency_key = "snapshot_service"
 
-    def __init__(self, verifier: SubmissionVerifier) -> None:
+    def __init__(self, verifier: SubmissionVerifier, database: NativeDatabase) -> None:
+        self.database = database
         self.verifier = verifier
 
-    async def save(self, conn: Connection, data: SaveSnapshotRequest) -> SavedSnapshotResponse:
+    async def save(self, data: SaveSnapshotRequest) -> SavedSnapshotResponse:
         async with asyncio.timeout(30):
             protocol, namespace, public_key, locator, definitions = self.verifier.verify(data.submission_token)
             revision = SnapshotRevision(int(data.revision))
@@ -93,6 +90,8 @@ class SnapshotService(FeatureService):
                 payload = encrypt_snapshot(data, public_key, protocol, namespace, locator, revision)
             except ValueError as error:
                 raise InvalidSnapshotError from error
-            async with conn.transaction():
-                accepted = require(await responses.save_snapshot(conn, locator, protocol, revision, payload), StaleSnapshotError)
-            return SavedSnapshotResponse(revision=str(accepted))
+            # PostgreSQL commits this single conditional upsert atomically.
+            async with self.database.acquire(stateless=True) as conn:
+                accepted = await responses.save_snapshot(conn, locator, protocol, revision, payload)
+            require(accepted, StaleSnapshotError)
+            return SavedSnapshotResponse(revision=data.revision)
