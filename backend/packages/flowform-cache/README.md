@@ -92,15 +92,26 @@ An eviction or miss adds a database read and cannot skip those checks.
 
 ## Build and validation
 
-The API installs the checked-in CPython 3.15 Linux x86-64 wheel. After Rust
-changes, run `./packages/flowform-cache/build-wheel.sh` from the repository root;
-it rebuilds the wheel and refreshes the root lock and environment.
+The API and its Docker image use one checked-in wheel for CPython 3.15 on
+Linux x86-64 with glibc 2.28 or newer. Other platforms need a matching wheel
+and CI coverage before deployment.
+
+The package maintainer bumps the version in both Cargo.toml and pyproject.toml
+for changes to shipped Rust or Python code, updates Cargo.lock and the package
+uv.lock, and sets the new wheel filename in backend/pyproject.toml. From
+`backend/`, run the following with Rust and uv installed.
 
 ```sh
-cargo test --manifest-path packages/flowform-cache/Cargo.toml --release
-cargo clippy --manifest-path packages/flowform-cache/Cargo.toml --all-targets -- -D warnings
-uv run python -m pytest packages/flowform-cache/tests tests/test_key_cache.py
+cargo test --locked --manifest-path packages/flowform-cache/Cargo.toml --release
+bash packages/flowform-cache/build-wheel.sh
+uv run --locked python -m pytest packages/flowform-cache/tests tests/test_key_cache.py
 ```
+
+Commit the replacement wheel and updated locks with the source. Cargo.lock
+pins the Rust build. The package uv.lock supports standalone development.
+The backend uv.lock pins the wheel path and digest for deployment. CI checks
+the package lock and tests the installed backend wheel, including its version,
+platform filename and digest. CI does not rebuild the binary.
 
 Rust fault tests kill independent writers while locked, invalidated, half-copied
 and published, and verify recovery. Python tests exercise spawned workers,

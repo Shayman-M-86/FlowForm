@@ -77,7 +77,7 @@ for obsolete in \
 done
 
 # Backend remains one pinned deployable image and owns its health probe.
-grep -Eq '^FROM python:3\.14\.6-slim-trixie@sha256:[0-9a-f]{64}$' "${BACKEND}" \
+grep -Eq '^ARG PYTHON_IMAGE=python:3\.15\.2-slim-trixie@sha256:[0-9a-f]{64}$' "${BACKEND}" \
   || note "Backend Python source is not immutable"
 grep -Eq '^COPY --from=ghcr\.io/astral-sh/uv:0\.11\.31@sha256:[0-9a-f]{64} ' "${BACKEND}" \
   || note "Backend uv source is not immutable"

@@ -22,19 +22,6 @@ require_var() {
   [ -n "$var_value" ] || fail "required environment variable '$var_name' is not set or is empty."
 }
 
-resolve_init_path() {
-  input_path="$1"
-
-  case "$input_path" in
-    /*)
-      printf '%s\n' "$input_path"
-      ;;
-    *)
-      printf '%s/%s\n' "$INIT_DIR" "$input_path"
-      ;;
-  esac
-}
-
 read_secret_file() {
   file_path="$1"
   [ -f "$file_path" ] || fail "secret file not found: $file_path"
@@ -80,13 +67,6 @@ load_template_vars() {
 
   for var_name in $(list_template_vars "$infile"); do
     value="$(read_value "$var_name")"
-
-    case "$var_name" in
-      *_SCHEMA_FILE)
-        value="$(resolve_init_path "$value")"
-        [ -f "$value" ] || fail "schema file not found: $value"
-        ;;
-    esac
 
     export "$var_name=$value"
   done

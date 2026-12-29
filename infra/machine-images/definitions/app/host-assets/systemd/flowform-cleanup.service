@@ -1,0 +1,17 @@
+[Unit]
+Description=FlowForm submission retention
+Requires=docker.service
+After=docker.service network-online.target flowform-app.service flowform-hybrid@app.service
+ConditionPathExists=/etc/flowform/cleanup.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/flowform/backend.env
+EnvironmentFile=/etc/flowform/cleanup.env
+ExecStart=/usr/bin/docker run --rm --pull=never --read-only --no-healthcheck \
+    --network flowform-app_default --cap-drop=ALL --security-opt=no-new-privileges \
+    --env-file /etc/flowform/cleanup.env \
+    --mount type=bind,source=/run/flowform/cleanup-secrets,target=/run/secrets,readonly \
+    ${BACKEND_IMAGE} python -m app.core.submission_cleanup --retention-days ${FLOWFORM_CLEANUP_RETENTION_DAYS}
+TimeoutStartSec=15min
+NoNewPrivileges=true

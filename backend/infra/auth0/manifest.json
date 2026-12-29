@@ -1,9 +1,0 @@
-{
-  "name": "FlowForm provision user",
-  "code": "actions/provision-user.js",
-  "trigger": {"id": "post-login", "version": "v3"},
-  "required_action_secrets": ["AUTH0_DOMAIN", "FLOWFORM_API_URL", "FLOWFORM_AUDIENCE", "PROVISIONER_CLIENT_ID", "PROVISIONER_CLIENT_SECRET"],
-  "optional_action_secrets": ["FLOWFORM_USER_ID_CLAIM", "FLOWFORM_USER_ID_METADATA_KEY"],
-  "machine_client_scope": "users:provision",
-  "api_settings": ["FLOWFORM_AUTH0_PROVISIONING_CLIENT_ID", "FLOWFORM_AUTH0_USER_ID_CLAIM"]
-}

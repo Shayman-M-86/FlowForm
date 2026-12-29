@@ -25,7 +25,7 @@ class DatabaseBootstrapStack(Stack):
     path. A bootstrap failure therefore cannot roll back the database.
     """
 
-    BOOTSTRAP_VERSION = "3"
+    BOOTSTRAP_VERSION = "4"
 
     def __init__(
         self,
@@ -43,9 +43,11 @@ class DatabaseBootstrapStack(Stack):
         environment = env_config.env_name
         bootstrap_path = Path(__file__).parents[1] / "database_bootstrap" / "bootstrap"
         database_init_path = Path(__file__).parents[5] / "database" / "init"
+        schema_path = Path(__file__).parents[6] / "backend" / "schema"
         bootstrap_checksum = self._bootstrap_checksum(
             bootstrap_path,
             database_init_path,
+            schema_path,
         )
         function_name = f"flowform-{environment}-database-bootstrap"
         function_arn = self.format_arn(
@@ -146,7 +148,7 @@ class DatabaseBootstrapStack(Stack):
             function_name=function_name,
             code=lambda_.DockerImageCode.from_image_asset(
                 str(bootstrap_path),
-                build_contexts={"database_init": str(database_init_path)},
+                build_contexts={"database_init": str(database_init_path / "aws"), "schema": str(schema_path)},
                 extra_hash=bootstrap_checksum,
             ),
             architecture=lambda_.Architecture.X86_64,
@@ -209,6 +211,7 @@ class DatabaseBootstrapStack(Stack):
     def _bootstrap_checksum(
         bootstrap_path: Path,
         database_init_path: Path,
+        schema_path: Path,
     ) -> str:
         """Hash only explicit bootstrap inputs used for reconciliation."""
         digest = hashlib.sha256()
@@ -223,14 +226,8 @@ class DatabaseBootstrapStack(Stack):
                 *sorted(bootstrap_path.glob("*.py")),
             ]
         ]
-        inputs.extend(
-            (path.relative_to(database_init_path).as_posix(), path)
-            for path in [
-                *sorted((database_init_path / "aws").glob("*.sql")),
-                database_init_path / "schema" / "flowform_core_db_schema_v4.sql",
-                database_init_path / "schema" / "flowform_response_db_schema_v4.sql",
-            ]
-        )
+        inputs.extend((f"aws/{path.name}", path) for path in sorted((database_init_path / "aws").glob("*.sql")))
+        inputs.extend((f"schema/{name}", schema_path / name) for name in ("core.sql", "response.sql"))
         for input_name, path in inputs:
             digest.update(input_name.encode())
             digest.update(b"\0")

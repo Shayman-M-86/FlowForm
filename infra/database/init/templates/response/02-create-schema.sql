@@ -16,7 +16,9 @@ REVOKE ALL ON SCHEMA response_app FROM PUBLIC;
 SET search_path TO response_app;
 
 -- Load the response schema file into the active search_path/schema.
-\i ${DATABASE_RESPONSE_SCHEMA_FILE}
+SET ROLE flowform_owner;
+\i /schema/response.sql
+RESET ROLE;
 
 -- Reassert ownership on the schema.
 ALTER SCHEMA response_app OWNER TO flowform_owner;

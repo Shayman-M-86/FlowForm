@@ -5,7 +5,7 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend, configuration]
 related_code:
   - "../../../../backend/app/core/settings.py"
@@ -21,7 +21,7 @@ related_docs:
 
 # Backend configuration patterns
 
-The Litestar factory in `app/core/app.py` builds the API from settings in `app/core/settings.py`. Settings read the process environment, the backend environment file and the files named after settings under `/run/secrets`, in that order. Hybrid Local supplies two database connections, signing material, the site origin and CORS origins. Publishing requires independent encryption and linkage KMS keys. Auth0 Management settings must be supplied as a pair. The factory owns service lifetimes, logging and optional OpenTelemetry export. See the Hybrid Local instructions in the repository README and the backend environment example.
+The Litestar factory in `app/core/app.py` builds the API from settings in `app/core/settings.py`. Settings read the process environment, the backend environment file and the files named after settings under `/run/secrets`, in that order. Local development supplies two database connections, signing material, the site origin and CORS origins. Publishing requires independent encryption and linkage KMS keys. Auth0 Management settings must be supplied as a pair. The factory owns service lifetimes, logging and optional OpenTelemetry export. See the local development instructions in the repository README and the backend environment example.
 
 ## Related documents
 

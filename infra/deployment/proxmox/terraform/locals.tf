@@ -1,14 +1,18 @@
 locals {
   cloud_init_template_dir = "${path.module}/../cloud-init/templates"
   database_init_dir       = "${path.module}/../../../database/init"
-  database_init_files     = sort(tolist(fileset(local.database_init_dir, "**")))
+  database_init_files = merge(
+    { for name in fileset(local.database_init_dir, "templates/**/*.sql") : name => "${local.database_init_dir}/${name}" },
+    { "00-render-and-run.sh" = "${local.database_init_dir}/00-render-and-run.sh" },
+    { for name in ["core.sql", "response.sql"] : "schema/${name}" => "${path.module}/../../../../backend/schema/${name}" }
+  )
   database_init_write_files = join("\n", [
-    for relative_path in local.database_init_files : join("\n", [
+    for relative_path, source_path in local.database_init_files : join("\n", [
       "  - path: /opt/flowform/db/init/${relative_path}",
       "    encoding: b64",
       "    permissions: '${endswith(relative_path, ".sh") ? "0755" : "0644"}'",
       "    owner: root:root",
-      "    content: ${base64encode(file("${local.database_init_dir}/${relative_path}"))}",
+      "    content: ${filebase64(source_path)}",
     ])
   ])
   ssh_authorized_keys        = indent(2, join("\n", [for key in var.ssh_public_keys : "- ${key}"]))
@@ -47,7 +51,10 @@ locals {
   ))
 
   cloud_init_template_values = {
-    REHEARSAL_CA_CRT_B64                = base64encode(file("${path.module}/../../../containers/runtime/proxmox/rehearsal/services/tls-shim/ca/rehearsal-ca.crt"))
+    REHEARSAL_CA_CRT_B64 = base64encode(file("${path.module}/../../../containers/runtime/proxmox/rehearsal/services/tls-shim/ca/rehearsal-ca.crt"))
+    CLEANUP_UNITS = { for suffix in ["service", "timer"] :
+      suffix => filebase64("${path.module}/../../../machine-images/definitions/app/host-assets/systemd/flowform-cleanup.${suffix}")
+    }
     BOOTSTRAP_APP_SH_B64                = base64encode(file("${path.module}/../../../machine-images/definitions/app/host-assets/bin/bootstrap-app.sh"))
     AWS_CLI_RETRY_SH_B64                = base64encode(file("${path.module}/../../../machine-images/shared/host-assets/bin/aws-cli-retry.sh"))
     BOOTSTRAP_COMMON_SH_B64             = base64encode(file("${path.module}/../../../machine-images/shared/host-assets/bin/bootstrap-common.sh"))

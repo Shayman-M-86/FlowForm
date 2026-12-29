@@ -4,7 +4,7 @@ A published version's definitions are compiled once by the survey publishing com
 encode_definitions) and stored beside its content; session start copies the string into the
 submission JWT unchanged. The string is canonical unpadded base64url of one
 zstd frame holding the positional JSON definitions (definitions.py). See
-docs/architecture/submission-profile-v1.md, "Compiled answer definitions".
+docs/project-knowledge/backend/implementation/submission-profile-v1.md, "Compiled answer definitions".
 
 Decode only a claim from a verified JWT: publication already validated the
 survey and compiled these trusted rules.

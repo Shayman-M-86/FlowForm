@@ -2,17 +2,17 @@
 paths: backend/app/**/*.py
 ---
 
-# Backend Layers
+# Backend layers
 
-HTTP at edge, persistence at bottom, workflow in middle.
+Start with the owning feature in `backend/app/features/`. Keep HTTP handling in
+routes, use cases in services, and database statements in repositories. Check
+the request and transaction boundaries before changing a write.
 
-- `api/v1/` translates HTTP into service calls.
-- `schema/api/` describes request and response shapes.
-- `services/` own use cases, workflows, and transaction coordination.
-- `domain/` owns reusable business rules and policy decisions.
-- `repositories/` hide named database queries.
-- `schema/orm/` defines SQLAlchemy tables and relationships.
-- `db/` owns sessions, engines, and transaction helpers.
+- `api/` owns shared Litestar routing, guards, middleware and error translation.
+- `capabilities/` holds reusable behaviour such as survey access and encryption.
+- `models/orm/` and `models/schema/` define persistence and shared schema types.
+- `database/` owns engines, sessions and integrity handling.
+- `core/` assembles application settings and dependencies.
 
-Routes thin. Domain rules pure when possible. Models passive.
-HTTP/workflow/persistence mixing → move to owning layer.
+Use `just flowcheck query callers NAME` to trace consumers. Follow `backend/CLAUDE.md`
+for detailed conventions.

@@ -4,6 +4,13 @@ set -eu
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
 
+# Compare exactly what will be committed, including a partially staged file.
+if ! git diff --cached --quiet -- 'backend/app/*.py' backend/pyproject.toml backend/ruff.toml backend/.ruff.toml; then
+  if git rev-parse --verify --quiet HEAD:backend/app/__init__.py >/dev/null; then
+    just flowcheck diff --staged --providers none
+  fi
+fi
+
 LC_ALL=C.utf8 LANG=C.utf8 bash scripts/ci/check-openapi-contracts.sh
 
 # Documentation checks are read-only, like the OpenAPI contract check above.

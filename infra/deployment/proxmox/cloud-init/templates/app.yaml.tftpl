@@ -191,6 +191,13 @@ write_files:
       # Load the rehearsal env (endpoints, IPs, scope) then run the REAL script.
       set -a; . /etc/flowform/bootstrap-app.env; set +a
       exec /opt/flowform/role/bin/bootstrap-app.sh
+%{ for suffix, content in CLEANUP_UNITS }
+  - path: /etc/systemd/system/flowform-cleanup.${suffix}
+    permissions: '0644'
+    owner: root:root
+    encoding: b64
+    content: ${content}
+%{ endfor }
   - path: /etc/systemd/system/flowform-app.service
     permissions: '0644'
     owner: root:root

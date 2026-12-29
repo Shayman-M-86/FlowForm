@@ -5,7 +5,7 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend]
 related_code: []
 change_triggers:
@@ -49,6 +49,17 @@ HTTP request
 - [[code-organization|Backend code organization]]
 - [[feature-slices|Backend feature slices]]
 - [[backend-configuration-patterns|Backend configuration patterns]]
+
+## Backend implementation references
+
+- [API latency](api-latency.md)
+- [Authentication: zero-bootstrap](authentication.md)
+- [FlowForm Codebase Map](codebase-map.md)
+- [Immutable submission profile 1](submission-profile-v1.md)
+- [Repository statements: explicit preconstruction](repository-statements.md)
+- [Reusable API performance and profiling](api-performance.md)
+- [Submission sessions, snapshots and results](submission-endpoints.md)
+- [Survey access and identity](survey-access-and-identity.md)
 
 ## Related documents
 

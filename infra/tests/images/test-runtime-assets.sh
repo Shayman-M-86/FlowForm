@@ -33,6 +33,14 @@ for role in app proxy; do
     || fail "${role} bootstrap does not use installed runtime Compose"
 done
 
+units="${IMAGE_ROOT}/definitions/app/host-assets/systemd"
+for suffix in service timer; do
+  [[ -f "${units}/flowform-cleanup.${suffix}" ]] || fail "missing retention ${suffix}"
+done
+grep -Fq 'python -m app.core.submission_cleanup --retention-days' "${units}/flowform-cleanup.service" \
+  || fail "retention service must invoke the backend worker with an explicit policy"
+grep -Fq 'flowform-cleanup.timer' "${VERIFY_ROLE}" || fail "missing timer installation check"
+
 if find "${IMAGE_ROOT}" -type f \( -name 'compose*.yml' -o -name 'docker-compose*.yml' \) \
   | grep -q .; then
   fail "machine-images owns a Compose file"

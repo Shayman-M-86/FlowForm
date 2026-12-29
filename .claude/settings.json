@@ -40,14 +40,7 @@
       "Bash(docker images:*)",
       "Bash(docker volume ls:*)",
       "Bash(docker network ls:*)",
-      "Bash(docker compose --env-file infra/environments/development/compose/.env -f infra/tests/compose/docker-compose.test.yml up:*)",
-      "Bash(docker compose --env-file infra/environments/development/compose/.env -f infra/tests/compose/docker-compose.test.yml down:*)",
-      "Bash(docker compose --env-file infra/environments/development/compose/.env -f infra/tests/compose/docker-compose.test.yml stop:*)",
-      "Bash(docker compose --env-file infra/environments/development/compose/.env -f infra/tests/compose/docker-compose.test.yml build:*)",
-      "Bash(docker exec flowform-backend-test:*)",
-      "Bash(bash backend/scripts/run-tests-fast.sh:*)",
       "Bash(bash backend/scripts/run-tests.sh:*)",
-      "Bash(bash backend/scripts/pip-audit.sh:*)",
       "Bash(uv run:*)",
       "Bash(uv --version)",
       "Bash(uv pip compile:*)",
@@ -140,6 +133,18 @@
     ]
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/flowcheck_suggest.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write",

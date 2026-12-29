@@ -5,18 +5,18 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [tooling, infrastructure]
 related_code:
   - "../../../scripts/dev/start-dev-stack.sh"
   - "../../../scripts/secrets/fetch-dev-secrets.sh"
-  - "../../../scripts/dev/hybrid-local/sample.py"
+  - "../../../scripts/dev/sample-data/sample.py"
   - "../../../scripts/dev/test-local-api.sh"
   - "../../../frontend/package.json"
 change_triggers:
   - "../../../infra/containers/runtime/development/compose/compose.yml"
   - "../../../infra/env/dev/"
-  - "../../../scripts/dev/load-*-mock-data.sh"
+  - "../../../justfile"
 related_docs: ["Engineering practices", "Local infrastructure", "Configuration and secrets", "Testing workflow"]
 ---
 
@@ -44,7 +44,7 @@ source + local configuration + runtime secrets
 
 ## Working model
 
-Start with [Hybrid Local](../../../README.md#hybrid-local) for configuration
+Start with [Local development](../../../README.md#local-development) for configuration
 templates, prerequisites and the account bootstrap. The development Compose
 project runs the Litestar API and separate core and response PostgreSQL
 services. Run Studio and the public site as separate pnpm processes. Studio
@@ -56,7 +56,7 @@ own browser-local draft.
 Use fresh API volumes. The PostgreSQL entry points load the two schema
 snapshots from `backend/schema/` and the API seeds permissions before serving
 requests. The local volume names isolate this schema from earlier development
-databases. Stop the stack with `scripts/dev/stop-dev-stack.sh` and restart
+databases. Stop the stack with `just stop` and restart
 with `scripts/dev/start-dev-stack.sh --keep-data`. A reset discards local
 accounts, projects and submissions.
 

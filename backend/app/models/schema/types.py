@@ -29,7 +29,7 @@ def str_cons(max_length: int, pattern: str | None = None) -> StringConstraints:
 #
 # Each entity has its own id type, so one entity's id cannot be passed where
 # another's is expected: type checkers reject it, and FlowCheck traces each
-# identity through the system (packages/flowcheck/src/flowcheck/system.toml).
+# identity through the system (../tools/flowcheck/src/flowcheck/system.toml).
 #
 # Integer ids are positive database ids. A schema field states it with
 # ``Annotated[SurveyId, Gt(0)]`` (Pyrefly rejects ``Field(gt=0)`` on a NewType);

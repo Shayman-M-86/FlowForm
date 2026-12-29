@@ -120,3 +120,28 @@ The suite checks structure and executable bits, shell syntax, Packer formatting
 and validation, role isolation, AWS manifest verification, prune protections,
 and the retained Proxmox definitions. It does not build, publish, or delete any
 live AWS resource.
+
+## Optional submission retention
+
+App hosts install `flowform-cleanup.service` and its daily timer disabled.
+The service runs the deployed `BACKEND_IMAGE` from `/opt/flowform/backend.env`
+on the app network. It uses the worker's default batch size of 25.
+
+Before enabling deletion, create a root-only `/etc/flowform/cleanup.env` with
+plain `KEY=value` lines. Set `FLOWFORM_CLEANUP_RETENTION_DAYS` to the approved
+nonnegative interval. Supply both `DATABASE_*` configurations, `FLOWFORM_AWS_REGION`,
+`FLOWFORM_SUBMISSION_ENVIRONMENT` and `FLOWFORM_SUBMISSION_STORE_NAMESPACE` matching
+the responses being retained. Include the proxy and AWS credential provider
+settings needed by the host. Verify database access and KMS decrypt access
+to historical survey keys before scheduling.
+
+Provision `/run/flowform/cleanup-secrets` on each boot as a root-only directory.
+For password authentication mount the two files `DATABASE_CORE_APP_PASSWORD`
+and `DATABASE_RESPONSE_APP_PASSWORD` there. Keep API signing and Auth0 secrets
+out of this directory. Check the worker arguments without deleting data with
+`docker run --rm "$BACKEND_IMAGE" python -m app.core.submission_cleanup --help`.
+
+Enable with `systemctl enable --now flowform-cleanup.timer` only after approval.
+A missed daily run can start immediately. Monitor `journalctl -u flowform-cleanup.service`
+for failures and deletion counts. Disable future runs with
+`systemctl disable --now flowform-cleanup.timer`.

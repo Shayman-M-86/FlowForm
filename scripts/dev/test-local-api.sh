@@ -5,6 +5,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root/backend"
 test_name="flowform-local-pytest-${BASHPID}"
 test_password="$(openssl rand -hex 24)"
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::add-mask::$test_password"; fi
 export POSTGRES_PASSWORD="$test_password"
 docker run --rm -d --name "$test_name" --tmpfs /var/lib/postgresql/data -e POSTGRES_PASSWORD \
   -p 127.0.0.1::5432 --health-cmd 'pg_isready -h 127.0.0.1 -U postgres' --health-interval 1s --health-retries 30 postgres:17 >/dev/null

@@ -1,10 +1,12 @@
 {
     "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/bin/python",
+    "files.watcherExclude": { "**/.flowcheck/**": true },
+    "search.exclude": { "**/.flowcheck": true },
     "python.testing.pytestEnabled": false,
     "python.testing.unittestEnabled": false,
     "python-envs.pythonProjects": [
         {
-            "path": ".",
+            "path": "./backend",
             "envManager": "ms-python.python:venv",
             "packageManager": "ms-python.python:pip"
         }

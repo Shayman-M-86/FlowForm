@@ -61,7 +61,7 @@ def test_bootstrap_stack_has_one_operator_invoked_vpc_lambda():
             "Environment": {
                 "Variables": {
                     "BOOTSTRAP_CHECKSUM": Match.string_like_regexp("[0-9a-f]{64}"),
-                    "BOOTSTRAP_VERSION": "3",
+                    "BOOTSTRAP_VERSION": "4",
                     "DATABASE_HOST": Match.object_like(
                         {"Fn::ImportValue": Match.string_like_regexp("DatabaseEndpointAddress")}
                     ),
@@ -168,7 +168,7 @@ def test_bootstrap_stack_outputs_non_secret_operator_inputs():
         "BootstrapVersion",
         "BootstrapVpcId",
     }
-    assert outputs["BootstrapVersion"]["Value"] == "3"
+    assert outputs["BootstrapVersion"]["Value"] == "4"
     assert len(outputs["BootstrapChecksum"]["Value"]) == 64
     assert outputs["BootstrapEndpointServiceName"]["Value"] == "com.amazonaws.ap-southeast-2.secretsmanager"
 
@@ -177,7 +177,7 @@ def test_bootstrap_checksum_includes_the_authoritative_schema_snapshots(tmp_path
     bootstrap_path = tmp_path / "bootstrap"
     database_init_path = tmp_path / "database_init"
     aws_path = database_init_path / "aws"
-    schema_path = database_init_path / "schema"
+    schema_path = tmp_path / "schema"
     bootstrap_path.mkdir()
     aws_path.mkdir(parents=True)
     schema_path.mkdir()
@@ -186,8 +186,8 @@ def test_bootstrap_checksum_includes_the_authoritative_schema_snapshots(tmp_path
     (bootstrap_path / "requirements.txt").write_text("", encoding="utf-8")
     (bootstrap_path / "handler.py").write_text("def handler(): pass\n", encoding="utf-8")
     (aws_path / "roles.sql").write_text("SELECT 1;\n", encoding="utf-8")
-    core_schema = schema_path / "flowform_core_db_schema_v4.sql"
-    response_schema = schema_path / "flowform_response_db_schema_v4.sql"
+    core_schema = schema_path / "core.sql"
+    response_schema = schema_path / "response.sql"
     core_schema.write_text("CREATE TABLE core_table (id bigint);\n", encoding="utf-8")
     response_schema.write_text(
         "CREATE TABLE response_table (id bigint);\n",
@@ -197,6 +197,7 @@ def test_bootstrap_checksum_includes_the_authoritative_schema_snapshots(tmp_path
     initial_checksum = DatabaseBootstrapStack._bootstrap_checksum(
         bootstrap_path,
         database_init_path,
+        schema_path,
     )
     core_schema.write_text(
         "CREATE TABLE changed_core_table (id bigint);\n",
@@ -205,6 +206,7 @@ def test_bootstrap_checksum_includes_the_authoritative_schema_snapshots(tmp_path
     changed_checksum = DatabaseBootstrapStack._bootstrap_checksum(
         bootstrap_path,
         database_init_path,
+        schema_path,
     )
 
     assert changed_checksum != initial_checksum

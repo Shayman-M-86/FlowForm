@@ -1,4 +1,4 @@
-"""Hybrid key representation, ``key_representation`` 1: docs/architecture/encryption-architecture-idea/04-encryption-protocol.md.
+"""Hybrid key representation, ``key_representation`` 1: docs/development-workspace/ideas/encryption/04-encryption-protocol.md.
 
 FlowForm-specific serialisation, not the standard X-Wing private key encoding.
 X-Wing defines a private key as one 32-byte seed from which both component keys
@@ -13,7 +13,7 @@ Public key, 1,216 bytes: ML-KEM-768 encapsulation key (1,184) followed by the
 X25519 public key (32), the same component order as X-Wing.
 
 Both survey and session keys use this representation. It is frozen as part
-of profile 1 (docs/architecture/submission-profile-v1.md).
+of profile 1 (docs/project-knowledge/backend/implementation/submission-profile-v1.md).
 """
 
 from dataclasses import dataclass

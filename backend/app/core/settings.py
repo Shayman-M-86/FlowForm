@@ -92,7 +92,7 @@ class Auth0(BaseModel):
     domain: str = Field(pattern=r"^[A-Za-z0-9.-]+$")
     audience: str = Field(min_length=1)
     # The namespaced access-token claim holding the FlowForm user UUID, set by
-    # the Auth0 Post-Login Action (docs/architecture/authentication.md).
+    # the Auth0 Post-Login Action (docs/project-knowledge/backend/implementation/authentication.md).
     user_id_claim: str = Field(default="https://flow-form.com.au/user_id", min_length=1)
     # The machine-to-machine application the Post-Login Action uses to call user
     # provisioning. Unset: no machine token is accepted.

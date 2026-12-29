@@ -25,7 +25,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 
 COMPOSE_FILE="${REPO_ROOT}/infra/containers/runtime/development/compose/compose.yml"
-GENERATE_SCRIPT="${REPO_ROOT}/scripts/secrets/generate-secrets.sh"
 FETCH_SCRIPT="${REPO_ROOT}/scripts/secrets/fetch-dev-secrets.sh"
 
 KEEP_DATA=0
@@ -49,7 +48,6 @@ while (( $# )); do
 done
 
 [[ -f "$COMPOSE_FILE"    ]] || die "missing compose file: $COMPOSE_FILE"
-[[ -f "$GENERATE_SCRIPT" ]] || die "missing script: $GENERATE_SCRIPT"
 [[ -f "$FETCH_SCRIPT"    ]] || die "missing script: $FETCH_SCRIPT"
 
 command -v docker >/dev/null 2>&1 || die "docker not found"
@@ -77,9 +75,7 @@ if (( ! KEEP_DATA && ! ASSUME_YES )); then
 fi
 
 # ---------------------------------------------------------------------------
-# 1 + 2. Secrets. generate-secrets.sh never overwrites an existing file, so
-# the persisted DB passwords stay in sync with the volumes they initialise.
-# ---------------------------------------------------------------------------
+# Validate configuration before preparing dev secrets.
 export FLOWFORM_SECRET_DIR="$SECRET_DIR"
 export AWS_PROFILE="${AWS_PROFILE:-flowform-dev}"
 docker compose -f "$COMPOSE_FILE" config --format json | python3 -c '
@@ -91,8 +87,6 @@ if not all(keys) or keys[0] == keys[1] or any("replace-" in value for value in k
 if not env.get("FLOWFORM_AUTH0_MGMT_ID"):
     raise SystemExit("Provide FLOWFORM_AUTH0_MGMT_ID in infra/env/dev/.backend.env.")
 '
-log "Generating machine-local dev secrets (existing files are kept)..."
-bash "$GENERATE_SCRIPT" dev
 
 log "Fetching dev secrets from AWS Secrets Manager..."
 if ! FLOWFORM_SECRET_DIR="$SECRET_DIR" bash "$FETCH_SCRIPT"; then

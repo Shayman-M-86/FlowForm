@@ -1,3 +1,11 @@
+# FlowForm backend
+
+Paths and uv commands here are relative to `backend/`. From FlowForm's root,
+run `just flowcheck query locate create_project` or `just flowcheck diff`.
+The CLI accepts both `backend/app/...` and `app/...` and reports paths under
+`app/`. See [the tool guide](../tools/flowcheck/README.md) for installation,
+the reviewed contracts and the editor extension.
+
 # Before reading code: ask a question, then query
 
 Every lookup should answer a question the task raises ("what does `create_project` write?", "who calls `get_grant`?"), not survey a directory. FlowCheck answers most of them without reading whole files; the full list is under "Finding your way around" below, and `flowcheck query -h` shows every question.
@@ -127,7 +135,7 @@ Repositories return predictable, typed data structures and avoid implicit databa
 
 Repositories receive database sessions rather than constructing database infrastructure.
 
-Repositories build each statement once, at import: the complete statement sits directly above the function that runs it (`get_entry` runs `_GET_ENTRY`), takes its values as named `bindparam()` placeholders, and runs with a new dict of values per call. A statement with a few shapes has one statement per shape, chosen with plain control flow. In an `UPDATE`, name a `WHERE` parameter so it is not a column of the updated table (`where_project_id`). ORM `UPDATE` and `DELETE` statements set `synchronize_session=False`, and entity `INSERT`s set `dml_strategy="orm"`. Only partial updates and the subject listing build per call, each with a FlowCheck FF-N-002 suppression. See [repository statements](docs/architecture/repository-statements.md).
+Repositories build each statement once, at import: the complete statement sits directly above the function that runs it (`get_entry` runs `_GET_ENTRY`), takes its values as named `bindparam()` placeholders, and runs with a new dict of values per call. A statement with a few shapes has one statement per shape, chosen with plain control flow. In an `UPDATE`, name a `WHERE` parameter so it is not a column of the updated table (`where_project_id`). ORM `UPDATE` and `DELETE` statements set `synchronize_session=False`, and entity `INSERT`s set `dml_strategy="orm"`. Only partial updates and the subject listing build per call, each with a FlowCheck FF-N-002 suppression. See [repository statements](../docs/project-knowledge/backend/implementation/repository-statements.md).
 app/database/ manages database engines, session factories, transaction utilities, ORM mappings, and migrations.
 
 - Engines and session factories are initialized at application startup.
@@ -245,14 +253,14 @@ FlowForm prioritizes simple, direct implementations with predictable contracts a
 For changes to the application (`app/`, `tests/`):
 
 ```bash
-uv run pytest                               # the app's tests, a few seconds
-uv run ruff check app && uv run pyrefly check
+uv run --locked pytest                      # application tests
+bash scripts/run-checks.sh lint format types
 flowcheck check    # architecture and complexity findings
 flowcheck diff     # only the findings your change introduces
 flowcheck suggest  # optional improvements (modern Python, ...); never failures
 ```
 
-Run FlowCheck's own suite (`uv run pytest packages/flowcheck/tests`, several minutes) only when `packages/flowcheck/` changes.
+Run FlowCheck's own suite (`uv run --locked pytest ../tools/flowcheck/tests`, several minutes) only when `../tools/flowcheck/` changes.
 
 To compare against the code before your change, use `flowcheck diff`, `git diff`, or a separate checkout (`git worktree add /tmp/baseline HEAD`). Never `git stash` the working tree to get a baseline: other sessions and editors share it, and stashing hides their uncommitted work while it is stashed.
 

@@ -1,6 +1,6 @@
 """Account: the acting user's own account, where every route requires a user;
 and user provisioning, called only by the Auth0 Post-Login Action
-(docs/architecture/authentication.md), never by the frontend."""
+(docs/project-knowledge/backend/implementation/authentication.md), never by the frontend."""
 
 from litestar import Request, Router, delete, get, patch, post
 from litestar.datastructures import State

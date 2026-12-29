@@ -11,13 +11,8 @@ set -euo pipefail
 #          and optional openai_api_key (AI import is disabled without it)
 #      (dev and staging share the "nonprod" security scope — separate KMS keys
 #      and one secret set for both; see infra/deployment/aws/cdk security_stack.py)
-#   2. Machine-local throwaways -> generated on this machine
-#      (scripts/secrets/generate-secrets.sh, invoked below when any file
-#      is missing): the four local-Postgres passwords. They stay in
-#      gitignored infra/env/dev/secrets/ so they survive reboots alongside
-#      the Postgres volume they initialised (regenerating them requires a
-#      DB volume reset), and are copied into the tmpfs dir here so
-#      Compose bind-mounts that complete directory read-only at /run/secrets.
+#   2. Local PostgreSQL passwords and API signing keys persist in
+#      infra/env/dev/secrets/ alongside the lifetime of the database volumes.
 #
 # This mirrors the EC2 bootstrap flow (see the Secrets and Configuration
 # Bootstrap section in
@@ -34,8 +29,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
-DOCKER_DIR="${PROJECT_ROOT}/infra/env/dev"
-ENV_NAME=dev
+DEV_DIR="${PROJECT_ROOT}/infra/env/dev"
 
 # Refuse to fall back to /tmp: on many systems (WSL2 included) it is real
 # disk, which silently defeats the never-on-disk goal for fetched values.
@@ -71,7 +65,7 @@ if [[ -d "$OUT_DIR" && ! -O "$OUT_DIR" ]]; then
   exit 1
 fi
 # Secrets Manager namespace — dev shares the nonprod security scope with
-# staging; ENV_NAME still names the local files compose expects.
+# staging.
 SCOPE_NAME=nonprod
 
 command -v aws >/dev/null 2>&1 || { echo "error: aws CLI not found" >&2; exit 1; }
@@ -84,13 +78,14 @@ APP_JSON="$(aws --profile "${AWS_PROFILE:-flowform-dev}" secretsmanager get-secr
 DB_PASSWORD_NAMES=(DATABASE_CORE_APP_PASSWORD DATABASE_CORE_INIT_PASSWORD
   DATABASE_RESPONSE_APP_PASSWORD DATABASE_RESPONSE_INIT_PASSWORD)
 
+# Keep existing passwords for initialized volumes. Never overwrite an existing file.
+install -d -m 700 "${DEV_DIR}/secrets"
 for name in "${DB_PASSWORD_NAMES[@]}"; do
-  if [[ ! -f "${DOCKER_DIR}/secrets/${name}.${ENV_NAME}.secret.txt" ]]; then
-    echo "==> Missing local DB passwords; generating throwaways"
-    bash "${SCRIPT_DIR}/generate-secrets.sh" "${ENV_NAME}" \
-      --output-dir "${DOCKER_DIR}/secrets" >/dev/null
-    break
+  file="${DEV_DIR}/secrets/${name}.dev.secret.txt"
+  if [[ ! -e "$file" ]]; then
+    (umask 077; set -C; openssl rand -hex 32 >"$file")
   fi
+  [[ -s "$file" ]] || { echo "Empty local password file: $file" >&2; exit 1; }
 done
 
 # Keep the directory inode across restarts. Docker bind mounts continue to
@@ -116,7 +111,7 @@ print(value, end="")
 
 # A fresh local database needs its own permission and submission signing keys.
 # Persist them across --keep-data restarts. Copy the signing material into tmpfs alongside the database passwords.
-signing_dir="${DOCKER_DIR}/secrets/signing"
+signing_dir="${DEV_DIR}/secrets/signing"
 if [[ ! -d "$signing_dir" ]]; then
   (cd "$PROJECT_ROOT/backend" && uv run --locked python -m scripts.generate_signing_keys --directory "$signing_dir" --key-id local)
 fi
@@ -135,10 +130,8 @@ print(json.load(sys.stdin).get("openai_api_key") or "", end="")
 # postgres user during initdb. They're machine-local throwaways, and the
 # 0711 runtime directory allows traversal only. Signing keys use mode 0600.
 for name in "${DB_PASSWORD_NAMES[@]}"; do
-  install -m 644 "${DOCKER_DIR}/secrets/${name}.${ENV_NAME}.secret.txt" \
+  install -m 644 "${DEV_DIR}/secrets/${name}.dev.secret.txt" \
     "${OUT_DIR}/${name}"
-  install -m 644 "${OUT_DIR}/${name}" \
-    "${OUT_DIR}/${name}.${ENV_NAME}.secret.txt"
 done
 
 # Verify every expected secret is a non-empty regular file before handing the

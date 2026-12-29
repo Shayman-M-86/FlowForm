@@ -1,1 +1,1 @@
-"""Snapshot encryption, locator protection and key protection: docs/architecture/encryption-architecture-idea/."""
+"""Snapshot encryption, locator protection and key protection: docs/development-workspace/ideas/encryption/."""

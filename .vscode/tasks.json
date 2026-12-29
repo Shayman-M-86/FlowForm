@@ -2,63 +2,251 @@
     "version": "2.0.0",
     "tasks": [
         {
-    "label": "Setup backend",
-    "type": "shell",
-    "group": {
-        "kind": "build",
-        "isDefault": true
-    },
-    "command": "uv sync --locked",
-    "options": {
-        "cwd": "${workspaceFolder}/backend"
-    },
-    "problemMatcher": []
-    },
-    {
-        "label": "docs: auto-sync vault",
-        "type": "shell",
-        "command": "while true; do bash tools/docs/sync-obsidian-vault.sh || true; sleep 600; done",
-        "options": {
-            "cwd": "${workspaceFolder}"
+            "label": "Setup backend",
+            "type": "shell",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "command": "uv sync --locked --group flowcheck",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "problemMatcher": [],
+            "detail": "Install backend dependencies, FlowCheck and its providers in backend/.venv."
         },
-        "isBackground": true,
-        "runOptions": {
-            "runOn": "folderOpen"
+        {
+            "label": "docs: auto-sync vault",
+            "type": "shell",
+            "command": "while true; do bash tools/docs/sync-obsidian-vault.sh || true; sleep 600; done",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "isBackground": true,
+            "runOptions": {
+                "runOn": "folderOpen"
+            },
+            "presentation": {
+                "reveal": "silent",
+                "panel": "dedicated",
+                "close": true
+            },
+            "problemMatcher": [],
+            "detail": "Copies docs/ into the Windows Obsidian vault every 10 minutes. Auto-starts on folder open; stops when VS Code closes. No-ops if the vault path is absent."
         },
-        "presentation": {
-            "reveal": "silent",
-            "panel": "dedicated",
-            "close": true
+        {
+            "label": "dev-env: up",
+            "type": "shell",
+            "command": "bash scripts/dev/start-dev-stack.sh --keep-data",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "detail": "Start the local dev stack (postgres core/response + backend) with the dev env file."
         },
-        "problemMatcher": [],
-        "detail": "Copies docs/ into the Windows Obsidian vault every 10 minutes. Auto-starts on folder open; stops when VS Code closes. No-ops if the vault path is absent."
-    },
-    {
-        "label": "dev-env: up",
-        "type": "shell",
-        "command": "bash scripts/dev/start-dev-stack.sh --keep-data",
-        "options": {
-            "cwd": "${workspaceFolder}"
+        {
+            "label": "dev-env: down",
+            "type": "shell",
+            "command": "just stop",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
         },
-        "problemMatcher": [],
-        "detail": "Start the local dev stack (postgres core/response + backend) with the dev env file."
-    },
-    {
-        "label": "dev-env: down",
-        "type": "shell",
-        "command": "bash scripts/dev/stop-dev-stack.sh",
-        "options": {
-            "cwd": "${workspaceFolder}"
+        {
+            "label": "test-env: run",
+            "type": "shell",
+            "command": "bash scripts/dev/test-local-api.sh",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [],
+            "detail": "Run the imported pytest suite on an isolated PostgreSQL database and stop the test container."
         },
-        "problemMatcher": []
-    },
-    {
-        "label": "test-env: run",
-        "type": "shell",
-        "command": "bash scripts/dev/test-local-api.sh",
-        "options": { "cwd": "${workspaceFolder}" },
-        "problemMatcher": [],
-        "detail": "Run the imported pytest suite on an isolated PostgreSQL database and stop the test container."
-    }
-]
+        {
+            "label": "FlowCheck: Check Backend",
+            "type": "process",
+            "command": "uv",
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "flowcheck",
+                "check",
+                "--providers",
+                "none"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "group": "test",
+            "presentation": {
+                "reveal": "silent",
+                "focus": false,
+                "panel": "dedicated",
+                "clear": true
+            },
+            "problemMatcher": {
+                "owner": "flowcheck",
+                "source": "Flowcheck",
+                "applyTo": "allDocuments",
+                "fileLocation": [
+                    "relative",
+                    "${workspaceFolder}/backend"
+                ],
+                "pattern": {
+                    "regexp": "^(.+):(\\d+):(\\d+): (error|warning) (\\S+) \\[[^\\]]+\\] (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "code": 5,
+                    "message": 6
+                }
+            }
+        },
+        {
+            "label": "FlowCheck: Check Changes",
+            "type": "process",
+            "command": "uv",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "flowcheck",
+                "diff",
+                "--providers",
+                "none"
+            ],
+            "group": "test",
+            "problemMatcher": {
+                "owner": "flowcheck",
+                "source": "Flowcheck",
+                "applyTo": "allDocuments",
+                "fileLocation": [
+                    "relative",
+                    "${workspaceFolder}/backend"
+                ],
+                "pattern": {
+                    "regexp": "^(.+):(\\d+):(\\d+): (error|warning) (\\S+) \\[[^\\]]+\\] (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "code": 5,
+                    "message": 6
+                }
+            }
+        },
+        {
+            "label": "FlowCheck: Review Contracts",
+            "type": "process",
+            "command": "uv",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "flowcheck",
+                "contracts"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "FlowCheck: Locate Symbol",
+            "type": "process",
+            "command": "uv",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "flowcheck",
+                "query",
+                "locate",
+                "${input:flowcheckSymbol}"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "FlowCheck: Explain Current Line",
+            "type": "process",
+            "command": "uv",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "flowcheck",
+                "flow",
+                "${file}:${lineNumber}"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "FlowCheck: Test Tool",
+            "type": "process",
+            "command": "uv",
+            "options": {
+                "cwd": "${workspaceFolder}/backend"
+            },
+            "args": [
+                "run",
+                "--locked",
+                "--group",
+                "flowcheck",
+                "python",
+                "-m",
+                "pytest",
+                "../tools/flowcheck/tests",
+                "../.claude/hooks/test_flowcheck_suggest.py",
+                "-q"
+            ],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "FlowCheck: Build VS Code Extension",
+            "type": "shell",
+            "command": "npm ci && npm run package",
+            "options": {
+                "cwd": "${workspaceFolder}/tools/flowcheck-vscode"
+            },
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "flowcheckSymbol",
+            "type": "promptString",
+            "description": "Backend symbol to locate"
+        }
+    ]
 }

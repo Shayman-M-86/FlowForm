@@ -1,0 +1,17 @@
+{
+  "app.api.guards.machine.MachineClientGuard.__call__": "6cff7b0eba075f7f69f58ab2b116e8f1715ddb3646d7e064eb686370cd8a8ee3",
+  "app.api.guards.machine.MachineClientGuard.__init__": "4aca3bb222c51c4db1242edccc106fa61859c373cc24fa29930bb8e31903c8ee",
+  "app.api.guards.machine.require_machine_scope": "060539b6a8642df44de4606858f852d9fd34f76eff8b88d91054d17e1b32173b",
+  "app.api.guards.permissions.guard.PermissionGuard.__call__": "281f48ab3b30a6af7d64e11b0f67381fba80e4898e895c7685bda11502b1d810",
+  "app.api.guards.permissions.guard.PermissionGuard.__init__": "8bc3cd71d6395a0a2542a2097c39d577ed9ae934424f1f7b57b5697e7009cc28",
+  "app.api.guards.permissions.guard.require_permission": "b821bf7b210ce137cd109836e3135eea39af283b4543cff8c93465c4f63fabb3",
+  "app.api.guards.permissions.repository.get_grant": "28714c258bf9717664f1479e96e131b71116b002ba56242b83714f32927118f2",
+  "app.api.guards.permissions.tokens.Grant.applies_to": "cdfaf32653917b71c730f05a75a8482e6ee238a1b9aa7b357f44e8682b14aa60",
+  "app.api.guards.permissions.tokens.PermissionTokens.read": "eed3eb30f3588c00d9203d791434482470d9109a4cd62ca7712473ea790f2cd9",
+  "app.api.guards.user.require_user": "ddd0c718032b68ceb4e016adf48a1bed08092dcecfdbc2cf171b97e86d5ad51c",
+  "app.api.middleware.authentication.Auth0AuthenticationMiddleware.__init__": "7ac02a2523c62469c9199b525f360800df3aa8e39a6c615036ee90093ced8f2e",
+  "app.api.middleware.authentication.Auth0AuthenticationMiddleware.authenticate_request": "ad7c3ddc5677a0b10c14ebdb750722ef5fa14985ca7429fe561ac2931ea9f183",
+  "app.api.middleware.authentication.Auth0AuthenticationMiddleware.user_id": "0cba4f5767b1cfeb0b53d1e9662bc8832f42b7bd59e297901aef1bd2f0344491",
+  "app.capabilities.jwt.JWTProfile.verify": "aba2ce6bbc84f3834d2cd13d8f3f5144adda351525f70ffae1099b9aff563cf3",
+  "app.integrations.auth0.auth0.create_auth0_client": "08f7d2ccdf48247c8d9a70cf259a07ecbc120694f03ee418a6616733bfe5eaf2"
+}

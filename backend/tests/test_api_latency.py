@@ -8,7 +8,7 @@ the results. Every step is timed with its SQL statements and transactions.
 FLOWFORM_API_LATENCY_PROFILE=1 adds a cProfile per scenario (slower; read the
 profile for where time goes, the plain run for how long it takes). Only KMS
 and Auth0 are substituted: KMS by local AES-GCM wrapping, Auth0 by the
-mock_user_auth fixture. See docs/testing/api-latency.md.
+mock_user_auth fixture. See docs/project-knowledge/backend/implementation/api-latency.md.
 """
 
 import asyncio

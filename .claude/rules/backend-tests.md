@@ -2,25 +2,16 @@
 paths: backend/tests/**/*.py
 ---
 
-# Backend test rules
+# Backend tests
 
-Use backend test runner, keep output compact:
+Run focused tests from the repository root. The runner changes into `backend/`,
+so use backend-relative pytest paths or a `-k` expression.
 
 ```bash
-bash backend/scripts/run-tests.sh --ai
-bash backend/scripts/run-tests.sh --ai -k "test_name"
+bash backend/scripts/run-tests.sh --ai tests/test_api_contracts.py
+bash scripts/dev/test-local-api.sh -k submission
 ```
 
-- Filter w/ `-k`, not file paths.
-- Prefer full runner unless narrower cmd already established.
-
-## Session fixtures
-
-| Fixture | Use for |
-|---|---|
-| `db_sessions` | Gateway / service tests (`DbSessions(core=..., response=...)`) |
-| `core_db_session` | Core-only tests |
-| `response_db_session` | Response-only tests |
-| `db_session` | Legacy single-session tests only |
-
-Fixture transactions savepoint-backed; test commits must not leak state.
+The second command starts disposable PostgreSQL with Docker and sets
+`FLOWFORM_TEST_POSTGRES_URL`. Check skips when verifying database behaviour.
+Use the fixtures in the relevant test module and `backend/tests/conftest.py`.

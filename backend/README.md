@@ -15,10 +15,10 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 - [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
 - [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
 
-## Hybrid Local
+## Local development
 
-The development stack uses this directory as its build context. See the
-[repository instructions](../README.md#hybrid-local) for the database, KMS,
+The development stack builds from the repository root. See the
+[repository instructions](../README.md#local-development) for the database, KMS,
 Auth0, secret and frontend requirements. Run backend-only commands here.
 Schemas and OpenAPI are exported from this workspace. The editor and filler
 are in Studio's `src/survey/` directory.
@@ -28,16 +28,15 @@ are in Studio's `src/survey/` directory.
 Run scripts from any working directory.
 
 ```sh
-bash scripts/export-openapi.sh                         # writes openapi.yaml
-bash scripts/export-openapi.sh --check                 # fails on missing/stale output; never writes
-bash scripts/export-openapi.sh --output /tmp/api.yaml  # alternate destination
+just openapi                         # writes openapi.yaml
+just openapi --check                 # fails on missing/stale output; never writes
+just openapi --output /tmp/api.yaml  # alternate destination
 python scripts/healthcheck.py                          # readiness on localhost:5000
 bash scripts/start.sh                                  # ASGI server on port 5000, two workers
 bash scripts/run-tests.sh --ai                         # compact application tests
-bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts, Auth0
+bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts
 bash scripts/run_backend_security.sh                   # locked dependency audit and Bandit
-bash scripts/export-schema.sh core                     # writes schema/core.sql
-bash scripts/export-schema.sh response                 # writes schema/response.sql
+just schema                                  # writes both SQL snapshots
 ```
 
 The exporter lives in `scripts/export_openapi.py`, alongside the other migration
@@ -69,11 +68,9 @@ HEAD through `flowcheck diff`.
 The schema exporter compiles PostgreSQL DDL from the registered ORM metadata
 without a connection or application settings. Both database snapshots are
 checked by the `contracts` gate. It supports `--output` and read-only `--check`.
-FlowForm's SQL bootstrap can consume these in place of its old schema files,
-keeping its role creation, schema ownership, search paths and grants. The core
-snapshot includes deferred foreign keys after table creation. Apply these only
-to fresh databases: they are not Alembic upgrade revisions and do not convert
-existing data. Permission seeding remains a separate command.
+Infrastructure applies these snapshots to fresh databases and owns roles,
+search paths and grants. The core snapshot includes deferred foreign keys
+and the initial permission catalogue.
 
 The security wrapper uses the locked `security` dependency group and retains
 FlowForm's High-severity/High-confidence Bandit thresholds. It audits public
@@ -82,7 +79,7 @@ FlowCheck project and native cache wheel are excluded from public package lookup
 the audit does not assess their own source or native code. Temporary audit input
 is removed on exit, and scans never create a repository `requirements.txt`.
 
-Build the runtime with `docker build -t flowform-api .`. From the FlowForm root, use `docker build -f backend/Dockerfile -t flowform-api backend`.
+From the repository root run `docker build -f infra/containers/images/backend/Dockerfile -t flowform-api .`.
 The image installs the checked-in Python 3.15/Linux x86-64 cache wheel and
 production dependencies, without Rust or developer tools. `HOST`, `PORT`, and `WEB_CONCURRENCY` configure the
 launch script; extra arguments are passed to Uvicorn. Changing `PORT` also
@@ -97,7 +94,7 @@ The image performs no schema migrations or permission seeding on startup.
 
 Generic PostgreSQL/TLS, versioned PostgreSQL baselines, operational validation and signing
 tools, structured logging, Auth0 packaging, cleanup scheduling templates and
-frontend contract fixtures are prepared here. See the [deployment adapter guide](docs/deployment/migration-adapters.md)
+frontend contract fixtures are prepared here. See the [deployment adapter guide](../docs/development-workspace/migrations/migration-adapters.md)
 for commands, configuration and the remaining destination-repository work. Browser tracing
 headers (`traceparent`, `tracestate`, `baggage`) are allowed by CORS alongside
 the permission-token header.
@@ -106,7 +103,7 @@ Settings use the variable names the deployment already sets: a name splits on it
 
 ## Architecture
 
-The proposed [encryption, linkage, and submission authorisation architecture](docs/architecture/encryption-architecture-idea/README.md)
+The proposed [encryption, linkage, and submission authorisation architecture](../docs/development-workspace/ideas/encryption/encryption-index.md)
 has a high-level introduction and linked technical sections. It is an exploratory
 design, separate from the implemented application described below.
 
@@ -117,7 +114,7 @@ design, separate from the implemented application described below.
 | `app/api/guards/permissions` | Permission guard, grant tokens, and the permission query |
 | `app/features` | Feature-owned routes, contracts, services, queries, and errors |
 | `app/core` | Settings and common application errors |
-| `app/database` | Engine and session configuration and migrations |
+| `app/database` | Engine and session configuration, permission seeding |
 | `app/models/orm` | SQLAlchemy bases and table mappings |
 | `app/models/schema` | Shared `Literal` vocabularies (`enums.py`) used by the ORM and API layers |
 | `app/workers` | Background, scheduled, and queue-driven workflows |
@@ -129,7 +126,7 @@ The health feature shows the routing, dependency injection, and error mapping co
 Keep request and response schemas in each feature's `schemas.py`. Features group related areas; one with several areas splits its routes, services and repositories into packages with one module per area. Routers use `path=""`, and each route carries its full path built from the module's `ROUTE` constant. Add `app/schemas` when a transport-independent schema is shared across features or workers.
 
 FlowCheck enforces this structure from a declared definition,
-[architecture.toml](packages/flowcheck/src/flowcheck/architecture.toml): the
+[architecture.toml](../tools/flowcheck/src/flowcheck/architecture.toml): the
 files a feature may hold (`routes`, `service`, `repository`, `schemas`,
 `errors`, `dependencies`), that only `app/api/routers.py` imports a feature's
 routes, that a feature's schemas stay within it, and which layers may not
@@ -171,7 +168,7 @@ Creating a project does not provision a physical database.
 
 Project updates and deletion, roles, members, invitations, survey roles and
 survey members live in `app/features/projects/`; subjects and participants in
-`app/features/subjects/`. See the [codebase map](docs/architecture/codebase-map.md)
+`app/features/subjects/`. See the [codebase map](../docs/project-knowledge/backend/implementation/codebase-map.md)
 for every feature's layout.
 
 ## Errors
@@ -218,32 +215,23 @@ security from the opts the authentication middleware reads: a bearer token is
 required by default, optional with `optional_auth`, and absent with
 `exclude_from_auth`.
 
-## Database migrations
+## Database initialization
 
 To measure the latency of the whole survey lifecycle (editing, publishing,
 links, respondent resolution, sessions and saves, results and export) against
-disposable Docker PostgreSQL, use the [API latency benchmark](docs/testing/api-latency.md).
+disposable Docker PostgreSQL, use the [API latency benchmark](../docs/project-knowledge/backend/implementation/api-latency.md).
 For repeatable concurrent load, per-worker Tachyon profiles, allocation diagnostics
-and offline reports, run `bash scripts/profile-api.sh run`; see the
-[performance and profiling guide](docs/testing/api-performance.md).
+and offline reports, run `just profile-api run`; see the
+[performance and profiling guide](../docs/project-knowledge/backend/implementation/api-performance.md).
 
 Submission session/snapshot endpoints, signing and KMS configuration, response
 recovery and retention are documented in
-[the submission endpoint contract](docs/architecture/submission-endpoints.md).
-The frozen wire format is [profile 1](docs/architecture/submission-profile-v1.md).
+[the submission endpoint contract](../docs/project-knowledge/backend/implementation/submission-endpoints.md).
+The frozen wire format is [profile 1](../docs/project-knowledge/backend/implementation/submission-profile-v1.md).
 
-Use `CoreBase` for core tables and `ResponseBase` for response tables. Register new ORM modules in `app/models/orm/__init__.py` so Alembic autogeneration sees the mapped tables. The two databases have independent migration histories. Run migrations explicitly before starting an API version that requires them.
+Register core and response ORM models in `app/models/orm/__init__.py`. From the repository root run `just schema` to regenerate both fresh-install snapshots, including the initial permission catalogue. Infrastructure supplies ownership, search paths and grants.
 
-```sh
-uv run alembic -n core upgrade head
-uv run alembic -n response upgrade head
-```
-
-Generate a revision against the database whose models changed.
-
-```sh
-uv run alembic -n core revision --autogenerate -m "describe the core schema change"
-```
+Never replay these snapshots over an existing database. This checkout has no Alembic revision history. Existing deployments require a separately reviewed upgrade. Use `bash scripts/seed-permissions.sh` from the backend directory to add missing permissions.
 
 ## Checks
 
@@ -278,18 +266,18 @@ uv run --group flowcheck flowcheck graph --format json
 uv run --group flowcheck flowcheck visualize     # interactive diagram: flowcheck-graph.html
 uv run --group flowcheck flowcheck locality      # import distances, a measurement
 uv run --group flowcheck flowcheck files         # metrics for every file: complexity, connections, findings
-uv run --group flowcheck flowcheck flow app/api/errors.py:72  # where a line's values come from
+uv run --group flowcheck flowcheck flow app/api/errors.py:90  # where a line's values come from
 uv run --group flowcheck flowcheck complexity    # a score per behaviour (route, startup, failure handling)
 uv run --group flowcheck flowcheck hotspots      # every measurement side by side; flags spots high in many
 uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
 uv run --group flowcheck flowcheck rules         # every rule and where it applies
 uv run --group flowcheck flowcheck contracts
-uv run --group flowcheck pytest packages/flowcheck/tests  # FlowCheck's own suite (minutes; only when changing FlowCheck)
+uv run --group flowcheck pytest ../tools/flowcheck/tests  # FlowCheck's own suite (minutes; only when changing FlowCheck)
 ```
 
 FlowCheck reports its own architectural and semantic rules plus an allowlist of
 Ruff, Pyrefly and Pyright diagnostics mapped to root causes. See
-[the flowcheck guide](packages/flowcheck/README.md) for rules, the declared
+[the flowcheck guide](../tools/flowcheck/README.md) for rules, the declared
 architecture, import locality, justified suppressions and `[tool.flowcheck]`
 overrides (including per folder), diagnostic output, regression enforcement,
 writing new rules, and the limits of static inference.
@@ -298,7 +286,7 @@ For editor underlines and Problems-panel entries, run **Tasks: Run Task →
 Flowcheck: Check Workspace** in VS Code/Cursor after saving your files. A
 manually triggered extension with detailed hovers and quick fixes (suppress a
 finding with a justified comment) is also available; see the
-[editor extension guide](packages/flowcheck-vscode/README.md) for installation.
+[editor extension guide](../tools/flowcheck-vscode/README.md) for installation.
 
 ## Authentication and authorization
 
@@ -338,7 +326,7 @@ The database's `ck_survey_links_assignment` constraint permits only general
 unassigned links and private/authenticated assigned links. The fresh bootstrap
 DDL is generated from ORM metadata; no database upgrade is performed on startup.
 
-The pre-change complexity snapshot and commit are in [`COMPLEXITY_BASELINE.md`](COMPLEXITY_BASELINE.md).
+The pre-change complexity snapshot and commit are in [`../docs/development-workspace/research/complexity-baseline.md`](../docs/development-workspace/research/complexity-baseline.md).
 
 ## Shared key cache
 

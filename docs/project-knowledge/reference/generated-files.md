@@ -5,13 +5,13 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [tooling]
 related_code:
-  - "../../../backend/scripts/export-openapi.sh"
+  - "../../../backend/scripts/export_openapi.py"
   - "../../../frontend/scripts/generate-types.mjs"
   - "../../../scripts/ci/sync-openapi.sh"
-  - "../../../scripts/secrets/generate-env-files.sh"
+  - "../../../scripts/secrets/fetch-dev-secrets.sh"
 change_triggers:
   - "../../../tools/docs/"
   - "../../../infra/machine-images/"

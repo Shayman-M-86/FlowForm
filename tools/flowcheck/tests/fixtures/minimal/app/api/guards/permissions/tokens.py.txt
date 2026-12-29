@@ -1,0 +1,12 @@
+import msgspec
+class Grant(msgspec.Struct):
+    user_id: str
+    project_id: int
+    survey_id: int | None
+    permissions: frozenset[str]
+    def applies_to(self, user_id, project_id, survey_id):
+        return (self.user_id, self.project_id, self.survey_id) == (user_id, project_id, survey_id)
+from app.capabilities.jwt import JWTProfile
+class PermissionTokens(JWTProfile):
+    def read(self, token):
+        return self.verify(token) if token else None

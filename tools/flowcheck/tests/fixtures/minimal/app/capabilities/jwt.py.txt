@@ -1,0 +1,4 @@
+import msgspec
+class JWTProfile:
+    def verify(self, token):
+        return msgspec.json.decode(token)

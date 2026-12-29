@@ -201,10 +201,8 @@ PUSH_IMAGES=("${APP_DEST}")
 
 if [[ "${PUBLISH_SKIP_PREPARE}" != "1" ]]; then
   log "building ${DEST} from ${DOCKERFILE} (context=${REPO_ROOT}, --no-dev prod image)"
-  # Default UV_SYNC_FLAGS in the Dockerfile is already --no-dev; pass explicitly.
   docker build \
     -f "${DOCKERFILE}" \
-    --build-arg UV_SYNC_FLAGS="--no-dev" \
     -t "${DEST}" \
     "${REPO_ROOT}"
 fi

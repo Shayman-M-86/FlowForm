@@ -25,7 +25,6 @@ services:
     image: ${BACKEND_IMAGE:?set BACKEND_IMAGE to the backend ECR ref}
     restart: unless-stopped
     init: true
-    command: ["/opt/flowform/backend-venv/bin/gunicorn", "-c", "gunicorn.conf.py", "--worker-tmp-dir", "/tmp", "--no-control-socket", "wsgi:app"]
     # The instance is private and its security group admits this port only from
     # the proxy role.
     ports:
@@ -59,12 +58,6 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
-    healthcheck:
-      test: ["CMD", "python", "/app/scripts/healthcheck.py"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
     logging:
       driver: json-file
       options:

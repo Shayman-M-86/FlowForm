@@ -5,7 +5,7 @@ document_type: planning-index
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-07-27
+last_edited: 2026-12-30
 tags: [meta]
 related_code: []
 related_docs: ["Development workspace"]
@@ -36,6 +36,13 @@ idea --clarify---->+--> investigation
                    +--> planning (direction already agreed)
                    +--> archive / discard
 ```
+
+## Backend design proposals
+
+- [FlowCheck violation examples](flowcheck-violation-examples.md)
+- [FlowForm encryption architecture idea](encryption/encryption-index.md)
+- [FlowForm — Architecture-Aware Code Quality Analysis](flowcheck-context.md)
+- [Semantic data flow and dependency lifetime analysis](flowcheck-semantic-analysis.md)
 
 ## Related documents
 

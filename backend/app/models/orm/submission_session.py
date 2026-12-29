@@ -1,4 +1,4 @@
-"""Respondent sessions: docs/architecture/encryption-architecture-idea/08-data-architecture.md.
+"""Respondent sessions: docs/development-workspace/ideas/encryption/08-data-architecture.md.
 
 Core holds the session, its pinned survey version, and the protected material
 needed to recover its snapshot. The response database holds no session row and

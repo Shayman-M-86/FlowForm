@@ -17,6 +17,16 @@ systemctl is-enabled --quiet "flowform-${role}.service"
 test ! -e "/opt/flowform/role/bin/bootstrap-${other_role}.sh"
 test ! -e "/opt/flowform/runtime/compose/${other_role}.yml"
 test ! -e "/etc/systemd/system/flowform-${other_role}.service"
+if [[ "${role}" == app ]]; then
+  test -f /etc/systemd/system/flowform-cleanup.service
+  test -f /etc/systemd/system/flowform-cleanup.timer
+  if systemctl is-enabled --quiet flowform-cleanup.timer; then
+    exit 1
+  fi
+else
+  test ! -e /etc/systemd/system/flowform-cleanup.service
+  test ! -e /etc/systemd/system/flowform-cleanup.timer
+fi
 test ! -e /opt/flowform/repo
 
 grep -Fq '/etc/flowform/instance-context.json' /opt/flowform/host/bin/load-instance-context.sh

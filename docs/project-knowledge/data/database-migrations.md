@@ -5,13 +5,13 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [backend]
 related_code:
   - "../../../backend/scripts/run-tests.sh"
 change_triggers:
   - "../../../infra/database/init/"
-  - "../../../infra/database/flowform_*_mock_data.sql"
+  - "../../../scripts/dev/sample-data/sample.py"
   - "../../../backend/app/schema/orm/"
   - "../../../backend/app/db/error_handling/"
 related_docs:
@@ -33,17 +33,18 @@ procedure for a database that already contains application objects or data.
 
 A database change can affect the core schema, response schema, role and grant
 templates, SQLAlchemy mappings, API models, domain services, error translation,
-and mock data. The core and response schemas remain separate: response data
+and API-generated sample data. The core and response schemas remain separate: response data
 should not gain direct core identifiers or database-level foreign keys merely
 to simplify an application query. Constraint names are also part of the
 application contract where integrity-error handling maps them to domain errors.
 
 ## Disposable-database workflow
 
-1. Update the appropriate schema under `infra/database/init/schema/` and the
-   initialization templates when roles, schemas, or grants change.
-2. Align ORM models and the service/API contract that depends on the changed
-   structure; update mock data where fixture rows no longer satisfy constraints.
+1. Update the ORM models and run `just schema` to regenerate both snapshots
+   under `backend/schema/`. Adjust initialization templates for role or grant changes.
+2. Align the service and API contracts. If sample requests change, update
+   `scripts/dev/sample-data/sample.py`. Run `just sample both` against the local
+   stack with a development access token to publish a survey and submit a response.
 3. Add or adjust tests for supported behaviour and important database
    enforcement.
 4. Recreate a disposable database so PostgreSQL initialization runs from an

@@ -1,6 +1,6 @@
 """Authentication: Auth0 access token -> FlowForm user ID on ``request.user``."""
 
-# Zero-bootstrap authentication (docs/architecture/authentication.md): an Auth0
+# Zero-bootstrap authentication (docs/project-knowledge/backend/implementation/authentication.md): an Auth0
 # Post-Login Action puts the FlowForm user UUID into every user access token, so
 # no request translates an Auth0 identity into a user.
 #

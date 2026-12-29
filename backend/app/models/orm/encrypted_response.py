@@ -1,4 +1,4 @@
-"""Response database: docs/architecture/encryption-architecture-idea/08-data-architecture.md."""
+"""Response database: docs/development-workspace/ideas/encryption/08-data-architecture.md."""
 
 from sqlalchemy import BigInteger, CheckConstraint, LargeBinary, SmallInteger
 from sqlalchemy.orm import Mapped, mapped_column

@@ -7,7 +7,6 @@ requires-python = ">=3.15"
 dependencies = [
     "advanced-alchemy<2",
     "aiosqlite>=0.22.1",
-    "alembic>=1,<2",
     "asyncpg>=0.32.0",
     "auth0-api-python>=1.0.0b11",
     "httpx>=0.28,<1",
@@ -48,6 +47,7 @@ dev = [
     "python-dotenv>=1,<2",
     "jsonschema>=4,<5",
     "types-jsonschema>=4,<5",
+    "pytest-cov>=7.1.0",
 ]
 flowcheck = [
     "flowcheck",
@@ -63,7 +63,7 @@ security = [
 #   uv run ruff check .                    lint
 #   uv run ruff format --check .           formatting
 #   uv run pyrefly check                   type checking
-#   flowcheck diff                         engineering quality (R1-R9); see packages/flowcheck/bin/flowcheck
+#   flowcheck diff                         engineering quality (R1-R9); see ../tools/flowcheck/bin/flowcheck
 #   uv run python -m pytest                tests
 #
 # Occasionally, by hand (not part of FlowCheck or the checks above):
@@ -110,12 +110,12 @@ select = [
 "packages/*/tests/**" = ["S101", "S105", "S106", "S603"]
 ".claude/hooks/test_*.py" = ["S101", "S603"]
 # FlowCheck is a developer tool that runs fixed commands (git, Ruff, Pyrefly, Pyright).
-"packages/flowcheck/src/**" = ["S603", "S607"]
+"../tools/flowcheck/src/**" = ["S603", "S607"]
 
 [tool.pyrefly]
-project-includes = ["app", "tests", "packages/flowcheck"]
+project-includes = ["app", "tests", "../tools/flowcheck"]
 # FlowCheck's tests import their shared helpers as top-level modules.
-search-path = ["packages/flowcheck/src", "packages/flowcheck/tests", "."]
+search-path = ["../tools/flowcheck/src", "../tools/flowcheck/tests", "."]
 
 [tool.pyrefly.errors]
 # Shown by `pyrefly check` and the editor, and consumed by FlowCheck.
@@ -195,7 +195,7 @@ match = ["app/features/respondent/**"]
 ignore = ["FF-R5-006"]
 
 [tool.pytest.ini_options]
-# The application's tests only. FlowCheck's suite (packages/flowcheck/tests)
+# The application's tests only. FlowCheck's suite (../tools/flowcheck/tests)
 # uses small source specimens and is run explicitly when the tooling changes.
 testpaths = ["tests"]
 pythonpath = ["."]
@@ -206,15 +206,11 @@ markers = [
 ]
 
 [tool.uv]
-# Keep FlowCheck in the project venv on a plain `uv sync`, so the `flowcheck`
-# launcher (packages/flowcheck/bin/flowcheck) can run it directly.
+# FlowCheck providers use the application interpreter.
 default-groups = ["dev", "flowcheck"]
 
 [tool.uv.sources]
 # Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust
 # toolchain. Rebuild it with packages/flowform-cache/build-wheel.sh.
 flowform-cache = { path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp315-cp315-manylinux_2_28_x86_64.whl" }
-flowcheck = { workspace = true }
-
-[tool.uv.workspace]
-members = ["packages/flowcheck"]
+flowcheck = { path = "../tools/flowcheck", editable = true }

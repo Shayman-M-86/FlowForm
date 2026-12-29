@@ -138,13 +138,17 @@ scripts/               Development, contract and documentation tooling
 docs/                  Architecture, domain explanations and workflows
 ```
 
-## Hybrid Local
+## Local development
 
-Use the reconciliation branch, Docker Desktop with WSL integration, uv, pnpm
-and the existing dev AWS profile. Start at the repository root. Copy the templates from `scripts/dev/hybrid-local/` to their destinations.
-For each example, remove the `.example` suffix from the filename. The backend
-and two database environment files go under `infra/env/dev/`. The Compose
-`.env` belongs beside `infra/containers/runtime/development/compose/compose.yml`. Fill in the dev domain, audience and encryption
+Run `just test` for the backend suite with a disposable PostgreSQL container. It requires Docker and uv, with no AWS login or development secrets. Use `just check` for backend checks, `just security` for the audit and `just contracts` for frontend contract drift.
+
+Use Docker, uv, pnpm and the dev AWS profile. This stack runs on your machine.
+The Proxmox hybrid deployment has separate configuration under `infra/deployment/hybrid/`.
+
+Copy each `.*.env.example` in `infra/env/dev/` beside itself without the `.example` suffix.
+Do the same for `infra/containers/runtime/development/compose/.env.example`. Keep existing
+local files. The standalone API example in `backend/.env.example` is for running outside Compose.
+Fill in the dev domain, audience and encryption
 key ARNs. Set the separate linkage KMS key ARN in the Compose environment or
 export it in the shell. The old linkage secret cannot act as a KMS key.
 Copy `frontend/apps/studio-app/.env.example` to `.env.local` in that directory.
@@ -167,7 +171,7 @@ pnpm --dir frontend dev:studio
 
 Studio and the respondent pages run at http://localhost:5174. Start the public
 site in a separate terminal with `pnpm --dir frontend dev:site`. Stop each
-frontend with Ctrl+C and run `scripts/dev/stop-dev-stack.sh` to stop Compose.
+frontend with Ctrl+C and run `just stop` to stop Compose.
 The local database volumes have distinct API names. A first run creates new
 schemas from `backend/schema/core.sql` and `response.sql`, grants access to the
 application roles and seeds the permission catalogue. Use
@@ -206,7 +210,7 @@ and UUID for your own dev account. This command runs only against the local core
 service and refuses conflicting identities. It assigns no project roles.
 
 ```sh
-scripts/dev/provision-local-user.sh 'auth0|your-subject' you@example.org 'your-flowform-uuid'
+just provision-user 'auth0|your-subject' you@example.org 'your-flowform-uuid'
 ```
 
 Sign in again, check the profile and create a project. The API requires the
@@ -219,13 +223,26 @@ Postgres 17 container and passes its URL only to pytest.
 
 With the stack running, set `FLOWFORM_DEV_ACCESS_TOKEN` in the current shell
 to an API access token for your development account. Keep the token out of files
-and shell history. Run `scripts/dev/load-core-mock-data.sh` to publish a
+and shell history. Run `just sample core` to publish a
 sample survey. Pass the printed public slug to
-`scripts/dev/load-response-mock-data.sh sample-…` to submit one answer.
+`just sample response sample-…` to submit one answer.
 These commands target the loopback API. The response loader uses public access.
-`scripts/dev/bootstrap-dev-and-load-mocks.sh --keep-data` starts Compose,
+`just bootstrap --keep-data` starts Compose,
 runs both steps and starts Studio. Use a token whose user already exists in the
 local database. A new sample project is created on each run.
+
+## FlowCheck
+
+Install Just with `uv tool install rust-just`. From any checkout directory, run `just flowcheck query locate PermissionGuard` to
+find a symbol or `just flowcheck diff` to review backend changes. The first run
+uses uv to install the locked backend tool group. `just flowcheck check` reports
+all current findings, including existing warnings. `just flowcheck contracts`
+checks the reviewed security and error-handling implementations.
+
+In VS Code, use **Tasks: Run Task → FlowCheck: Check Backend** or the
+[editor extension](tools/flowcheck-vscode/README.md) for diagnostics
+and route hovers. See the [FlowCheck guide](tools/flowcheck/README.md)
+for queries, optional PATH setup, staged checks and agent hooks.
 
 ## Project checks
 

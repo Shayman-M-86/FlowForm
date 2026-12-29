@@ -98,13 +98,13 @@ DATABASES = (
         schema_name="core_app",
         application_role="flowform_core_app",
         setup_script="core_database_v1.sql",
-        schema_script="flowform_core_db_schema_v4.sql",
+        schema_script="core.sql",
     ),
     DatabaseDefinition(
         name="flowform_response",
         schema_name="response_app",
         application_role="flowform_response_app",
         setup_script="response_database_v1.sql",
-        schema_script="flowform_response_db_schema_v4.sql",
+        schema_script="response.sql",
     ),
 )

@@ -29,14 +29,13 @@ services:
       DATABASE_CORE_NAME: flowform_core
       DATABASE_CORE_APP_USER: flowform_core_app
       DATABASE_CORE_APP_PASSWORD_FILE: /run/flowform-db/DATABASE_CORE_APP_PASSWORD
-      DATABASE_CORE_SCHEMA_FILE: schema/flowform_core_db_schema_v4.sql
       DATABASE_RESPONSE_NAME: flowform_response
       DATABASE_RESPONSE_APP_USER: flowform_response_app
       DATABASE_RESPONSE_APP_PASSWORD_FILE: /run/flowform-db/DATABASE_RESPONSE_APP_PASSWORD
-      DATABASE_RESPONSE_SCHEMA_FILE: schema/flowform_response_db_schema_v4.sql
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - /opt/flowform/hybrid/database-init:/docker-entrypoint-initdb.d:ro
+      - /opt/flowform/hybrid/database-init/schema:/schema:ro
       - /opt/flowform/hybrid/db-entrypoint.sh:/opt/flowform/db-entrypoint.sh:ro
       - /etc/flowform/db:/run/flowform-db-source:ro
     tmpfs:

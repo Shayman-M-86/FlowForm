@@ -16,8 +16,8 @@
 #
 #   backend-security    pip-audit + Bandit (backend/scripts/run_backend_security.sh)
 #   frontend-security   pnpm audit, failing on any reported vulnerability
-#   backend-lint        Ruff + Pyright over backend/
-#   backend-test        pytest with coverage in the Docker test stack
+#   backend-lint        Ruff + Pyrefly over backend/
+#   backend-test        pytest with coverage and disposable PostgreSQL
 #   studio              studio-app ESLint + Vitest + production build
 #   public-site         public-site ESLint (astro plugin) + production build
 #   contracts           OpenAPI export drift + generated frontend contract check
@@ -36,14 +36,8 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  COMPOSE_FILE: infra/containers/runtime/development/compose/compose.test.yml
-  BACKEND_CONTAINER: flowform-backend-test
   NODE_VERSION: "22"
   PNPM_VERSION: "10.24.0"
-  # Match the backend runtime (backend.Dockerfile: python:3.14). Unpinned, uv
-  # grabs the newest CPython, where locked wheels (e.g. psycopg-binary) may
-  # not exist yet and `uv sync` fails. .python-version is gitignored, so pin here.
-  UV_PYTHON: "3.14"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -139,7 +133,10 @@ jobs:
             contracts:
               - 'backend/app/**'
               - 'backend/openapi.yaml'
-              - 'backend/scripts/export-openapi.sh'
+              - 'backend/scripts/export_openapi.py'
+              - 'backend/.redocly.yaml'
+              - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
               - 'scripts/ci/**'
               - 'frontend/apps/studio-app/src/api/**'
               - 'frontend/apps/studio-app/package.json'
@@ -188,163 +185,40 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - name: Sync backend dependencies
-        run: uv sync --extra dev
-      - name: Ruff
-        run: uv run ruff check .
-      - name: Pyright
-        run: uv run pyright
+        run: uv sync --locked --group dev
+      - name: Backend lint and types
+        run: bash scripts/run-checks.sh lint types
+      - name: Verify native cache distribution and installed wheel
+        run: |
+          uv lock --check --directory packages/flowform-cache
+          uv run --locked python -m pytest -q packages/flowform-cache/tests
+      - name: API performance tooling
+        run: uv run --locked python -m pytest -q ../tools/api-performance
+      - name: Auth0 provisioning action
+        working-directory: infra/auth0
+        run: node --test provision-user.test.cjs
+      - name: Check generated database snapshots
+        run: uv run --locked python -m scripts.export_schema core --check && uv run --locked python -m scripts.export_schema response --check
 
   backend-test:
     runs-on: ubuntu-latest
     needs: backend-security
-    environment: test
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Export temp secret directory
-        run: |
-          SECRET_DIR="$RUNNER_TEMP/flowform-secrets"
-          echo "FLOWFORM_SECRET_DIR=$SECRET_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$SECRET_DIR"
-
-      # Tests use only per-run throwaways. Register every value with the
-      # runner before test services can emit output containing one of them.
-      - name: Generate and mask test secrets
-        run: |
-          set -eu
-
-          bash scripts/secrets/generate-secrets.sh test --output-dir "$FLOWFORM_SECRET_DIR"
-
-          for secret_file in "$FLOWFORM_SECRET_DIR"/*.secret.txt; do
-            secret_value="$(tr -d '\r\n' < "$secret_file")"
-            if [ -z "$secret_value" ]; then
-              echo "ERROR: Generated an empty test secret: $secret_file" >&2
-              exit 1
-            fi
-            echo "::add-mask::$secret_value"
-          done
-
-          FLOWFORM_TEST_AUTH0_MGMT_SECRET="$(openssl rand -hex 32)"
-          echo "::add-mask::$FLOWFORM_TEST_AUTH0_MGMT_SECRET"
-          echo "FLOWFORM_TEST_AUTH0_MGMT_SECRET=$FLOWFORM_TEST_AUTH0_MGMT_SECRET" >> "$GITHUB_ENV"
-
-          # World-readable so non-root container users (postgres) can read
-          # the mounted secret files.
-          chmod 0444 "$FLOWFORM_SECRET_DIR"/*.secret.txt
-
-      - name: Generate env files
-        # Pass only the non-secret settings this generator accepts. Avoid
-        # exporting the repository's entire variable namespace to later steps.
-        env:
-          FLOWFORM_ENV: ${{ vars.FLOWFORM_ENV }}
-          FLOWFORM_AUTH0_DOMAIN: ${{ vars.FLOWFORM_AUTH0_DOMAIN }}
-          FLOWFORM_AUTH0_AUDIENCE: ${{ vars.FLOWFORM_AUTH0_AUDIENCE }}
-          DATABASE_CORE_HOST: ${{ vars.DATABASE_CORE_HOST }}
-          DATABASE_CORE_NAME: ${{ vars.DATABASE_CORE_NAME }}
-          DATABASE_CORE_APP_USER: ${{ vars.DATABASE_CORE_APP_USER }}
-          DATABASE_CORE_SCHEMA_FILE: ${{ vars.DATABASE_CORE_SCHEMA_FILE }}
-          DATABASE_RESPONSE_HOST: ${{ vars.DATABASE_RESPONSE_HOST }}
-          DATABASE_RESPONSE_NAME: ${{ vars.DATABASE_RESPONSE_NAME }}
-          DATABASE_RESPONSE_APP_USER: ${{ vars.DATABASE_RESPONSE_APP_USER }}
-          DATABASE_RESPONSE_SCHEMA_FILE: ${{ vars.DATABASE_RESPONSE_SCHEMA_FILE }}
-        run: ./scripts/secrets/generate-env-files.sh
-
-      # These values drive Compose interpolation only. They are stable test
-      # topology, not credentials, so CI does not need the ignored local
-      # infra/env/dev/.env file from a developer machine.
-      - name: Export non-secret test Compose configuration
-        run: |
-          {
-            echo 'DATABASE_CORE_INIT_USER=flowform-admin'
-            echo 'DATABASE_CORE_INIT_DB=flowform_core'
-            echo 'DATABASE_CORE_PORT=5432'
-            echo 'DATABASE_RESPONSE_INIT_USER=flowform-admin'
-            echo 'DATABASE_RESPONSE_INIT_DB=flowform_response'
-            echo 'DATABASE_RESPONSE_PORT=5432'
-          } >> "$GITHUB_ENV"
-
-      - name: Prepare CI Compose file
-        run: |
-          COMPOSE_FILE_RUNTIME="$GITHUB_WORKSPACE/infra/containers/runtime/development/compose/compose.test.ci.runtime.yml"
-          cp "$COMPOSE_FILE" "$COMPOSE_FILE_RUNTIME"
-          sed -i '\|flowform_backend_test_venv:/opt/flowform/backend-test-venv|d' "$COMPOSE_FILE_RUNTIME"
-          sed -i '/^  flowform_backend_test_venv:$/d' "$COMPOSE_FILE_RUNTIME"
-          echo "COMPOSE_FILE_RUNTIME=$COMPOSE_FILE_RUNTIME" >> "$GITHUB_ENV"
-
-      - name: Validate rendered Compose config
-        run: docker compose -f "$COMPOSE_FILE_RUNTIME" config --quiet
-
-      - name: Build backend test image
-        env:
-          DOCKER_BUILD_SUMMARY: false
-          DOCKER_BUILD_RECORD_UPLOAD: false
-        uses: docker/build-push-action@v7
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
         with:
-          context: .
-          file: infra/containers/runtime/development/services/backend/backend.test.Dockerfile
-          tags: flowform-backend-test:ci
-          load: true
-          cache-from: type=gha,scope=flowform-backend-test
-          cache-to: type=gha,mode=max,scope=flowform-backend-test,ignore-error=true
-
-      - name: Start test environment
-        run: docker compose -f "$COMPOSE_FILE_RUNTIME" up -d --no-build
-
-      - name: Wait for backend-test container
-        run: |
-          WAIT_TIMEOUT=120
-          WAIT_ELAPSED=0
-          until [ "$(docker inspect -f '{{.State.Status}}' "$BACKEND_CONTAINER" 2>/dev/null)" = "running" ]; do
-            STATUS="$(docker inspect -f '{{.State.Status}}' "$BACKEND_CONTAINER" 2>/dev/null)"
-            if [ "${STATUS}" = "exited" ] || [ "${STATUS}" = "dead" ]; then
-              echo "ERROR: Container '$BACKEND_CONTAINER' entered terminal state '${STATUS}'."
-              exit 1
-            fi
-            if [ "${WAIT_ELAPSED}" -ge "${WAIT_TIMEOUT}" ]; then
-              echo "ERROR: Timed out after ${WAIT_TIMEOUT}s waiting for '$BACKEND_CONTAINER' (state: '${STATUS}')."
-              exit 1
-            fi
-            sleep 1
-            WAIT_ELAPSED=$((WAIT_ELAPSED + 1))
-          done
-
-      - name: Run tests
-        run: >-
-          docker exec "$BACKEND_CONTAINER"
-          uv run pytest tests --show-capture=no
-          -m "not live_external"
-          --cov=app --cov-report=xml:/app/coverage.xml
-
-      - name: Report service status
-        if: failure()
-        # Do not print raw service logs: test output can contain caller-provided
-        # values that are not identifiable as secrets at workflow-authoring time.
-        run: docker compose -f "$COMPOSE_FILE_RUNTIME" ps --all
-
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Run backend tests against disposable PostgreSQL
+        run: bash scripts/dev/test-local-api.sh --cov=app --cov-report=xml:coverage.xml
       - name: Upload coverage report
         if: always() && github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: |
-            backend/coverage.xml
-            backend/.coverage
-          if-no-files-found: ignore
-
-      - name: Teardown
-        if: always()
-        run: |
-          docker compose -f "$COMPOSE_FILE_RUNTIME" down -v --remove-orphans
-          rm -f "$COMPOSE_FILE_RUNTIME"
+          path: backend/coverage.xml
 
   contracts:
     runs-on: ubuntu-latest
@@ -445,6 +319,8 @@ jobs:
   # extra time trying to publish assets and assume bootstrap roles that this
   # preview role intentionally cannot use.
   cdk:
+    env:
+      UV_PYTHON: "3.14"
     runs-on: ubuntu-latest
     needs: backend-security
     permissions:

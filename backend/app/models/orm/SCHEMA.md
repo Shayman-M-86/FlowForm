@@ -38,7 +38,7 @@ survey membership roles, IP observations).
 
 There are two databases. They share no foreign keys: core finds a session's
 one response row by opening its protected locator (see
-[08-data-architecture.md](../../../docs/architecture/encryption-architecture-idea/08-data-architecture.md)).
+[08-data-architecture.md](../../../../docs/development-workspace/ideas/encryption/08-data-architecture.md)).
 
 ---
 

@@ -59,14 +59,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", "-o", type=Path, default=DEFAULT_OUTPUT, help="OpenAPI YAML destination (default: repository openapi.yaml).")
     parser.add_argument("--check", action="store_true", help="Check for drift without writing; exit 1 if missing or different.")
-    args = parser.parse_args()
+    args = parser.parse_args(sys.argv[2:] if sys.argv[1:2] == ["--"] else None)
     rendered = yaml.safe_dump(build_schema(), sort_keys=True, allow_unicode=True, width=120)
     if args.check:
         if not args.output.is_file():
-            print(f"{args.output} does not exist. Run scripts/export-openapi.sh to generate it.", file=sys.stderr)
+            print(f"{args.output} does not exist. Run just openapi to generate it.", file=sys.stderr)
             return 1
         if args.output.read_text(encoding="utf-8") != rendered:
-            print(f"{args.output} is out of date. Run scripts/export-openapi.sh to regenerate.", file=sys.stderr)
+            print(f"{args.output} is out of date. Run just openapi to regenerate.", file=sys.stderr)
             return 1
         print(f"{args.output} is up to date.")
         return 0

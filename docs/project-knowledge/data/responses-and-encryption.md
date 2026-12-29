@@ -5,7 +5,7 @@ document_type: domain
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [security]
 related_code:
   - "../../../backend/app/integrations/key_cache.py"
@@ -13,7 +13,7 @@ related_code:
   - "../../../backend/app/models/orm/submission_session.py"
   - "../../../backend/app/features/respondent/services/resolution.py"
   - "../../../backend/app/database/config.py"
-  - "../../../infra/database/init/schema/flowform_response_db_schema_v4.sql"
+  - "../../../backend/schema/response.sql"
 change_triggers:
   - "../../../backend/app/capabilities/encryption/"
   - "../../../backend/app/features/"

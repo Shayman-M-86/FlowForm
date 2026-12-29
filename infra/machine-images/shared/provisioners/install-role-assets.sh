@@ -29,9 +29,11 @@ cp -a "${staged}/runtime-common/." "${runtime_target}/common/"
 install -m 0644 \
   "${staged}/runtime-compose/${role}.yml" \
   "${runtime_target}/compose/${role}.yml"
-install -m 0644 \
-  "${role_host_target}/systemd/${unit}" \
-  "/etc/systemd/system/${unit}"
+# Install this role's units. Only the convergence service is enabled below.
+install -m 0644 "${role_host_target}/systemd/${unit}" /etc/systemd/system/
+if [[ "${role}" == app ]]; then
+  install -m 0644 "${role_host_target}/systemd/flowform-cleanup."{service,timer} /etc/systemd/system/
+fi
 rm -rf "${staged}"
 
 chown -R root:root \

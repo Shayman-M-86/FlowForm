@@ -202,8 +202,7 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# 2. backend.env from SSM  (validate-to-tmp-then-mv, like
-#    scripts/secrets/generate-env-files.sh)
+# 2. Validate backend.env from SSM before replacing the active file.
 # ---------------------------------------------------------------------------
 render_backend_env() {
   local param_path="/flowform/${FLOWFORM_SCOPE}/backend/"

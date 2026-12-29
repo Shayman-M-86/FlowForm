@@ -145,4 +145,9 @@ infra/containers/runtime/proxmox/rehearsal/services/tls-shim/ca/rehearsal-ca.srl
 # Cloudflare CLI (cf) per-directory cache: account ID and name
 .cloudflare/
 
+!/infra/env/
+/infra/env/*
+!/infra/env/dev/
+/infra/env/dev/*
+!/infra/env/dev/.*.env.example
 /infra/env/dev/secrets/

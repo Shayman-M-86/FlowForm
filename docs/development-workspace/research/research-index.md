@@ -5,7 +5,7 @@ document_type: planning-index
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-07-27
+last_edited: 2026-12-30
 tags: [meta]
 related_code: []
 related_docs: ["Development workspace"]
@@ -44,6 +44,15 @@ investigation  experiment  decision support
                  |
           archive when inactive
 ```
+
+## Backend research and benchmarks
+
+- [API benchmark history](api-benchmarks.md)
+- [Complexity baseline before declarative respondent policies](complexity-baseline.md)
+- [PostgreSQL driver and pooling research, 8 December 2026](postgres-driver-pooling-research.md)
+- [Reusable snapshot SQL benchmark, 8 December 2026](snapshot-sql-template-benchmark.md)
+- [Small snapshot speedup experiments, 8 December 2026](snapshot-speedup-experiments.md)
+- [Submission timing analysis, 8 December 2026](submission-timing-analysis.md)
 
 ## Related documents
 

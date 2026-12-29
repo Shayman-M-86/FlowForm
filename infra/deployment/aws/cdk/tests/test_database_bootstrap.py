@@ -201,7 +201,7 @@ def test_database_credentials_require_every_rds_secret_field():
 def test_sql_repository_reads_only_the_packaged_bootstrap_assets():
     repository = SqlRepository(
         root=DATABASE_INIT_DIR / "aws",
-        schema_root=DATABASE_INIT_DIR / "schema",
+        schema_root=Path(__file__).parents[5] / "backend" / "schema",
     )
     roles_sql = repository.read("roles_v1.sql")
     verification_sql = repository.read("verification_v1.sql")
@@ -211,11 +211,8 @@ def test_sql_repository_reads_only_the_packaged_bootstrap_assets():
     assert "rolpassword" not in verification_sql
     assert "rds_iam_membership_valid" in verification_sql
     assert "role_privileges_valid" in verification_sql
-    assert len(repository.schema_table_names("flowform_core_db_schema_v4.sql")) == 26
-    assert repository.schema_table_names("flowform_response_db_schema_v4.sql") == {
-        "response_answers",
-        "response_envelopes",
-    }
+    assert {"permissions", "submission_sessions", "surveys"} <= repository.schema_table_names("core.sql")
+    assert repository.schema_table_names("response.sql") == {"encrypted_responses"}
 
 
 def test_schema_load_runs_only_for_an_empty_or_complete_baseline():

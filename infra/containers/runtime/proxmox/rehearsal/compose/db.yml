@@ -20,11 +20,9 @@ services:
       DATABASE_CORE_NAME: flowform_core
       DATABASE_CORE_APP_USER: flowform_core_app
       DATABASE_CORE_APP_PASSWORD_FILE: /run/secrets/DATABASE_CORE_APP_PASSWORD
-      DATABASE_CORE_SCHEMA_FILE: schema/flowform_core_db_schema_v4.sql
       DATABASE_RESPONSE_NAME: flowform_response
       DATABASE_RESPONSE_APP_USER: flowform_response_app
       DATABASE_RESPONSE_APP_PASSWORD_FILE: /run/secrets/DATABASE_RESPONSE_APP_PASSWORD
-      DATABASE_RESPONSE_SCHEMA_FILE: schema/flowform_response_db_schema_v4.sql
     command:
       - postgres
       - -c
@@ -39,6 +37,7 @@ services:
       - "10.10.10.40:5432:5432/tcp"
     volumes:
       - /opt/flowform/db/init:/docker-entrypoint-initdb.d:ro
+      - /opt/flowform/db/init/schema:/schema:ro
       - /opt/flowform/db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     secrets:
       - DATABASE_INIT_PASSWORD

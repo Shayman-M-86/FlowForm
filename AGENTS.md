@@ -35,6 +35,17 @@ More specific `AGENTS.md` files override this guide within their directories.
 - Keep proposals and unfinished work separate from descriptions of current
   behaviour.
 
+## Backend analysis
+
+FlowCheck analyses only the Python API under `backend/app/`. For backend work,
+use `just flowcheck query locate NAME`, `just flowcheck query callers NAME` or
+`just flowcheck query outline backend/app/api/errors.py` from the repository
+root. Read [the backend guide](backend/AGENTS.md) before changing API code.
+Use `just flowcheck diff --providers none` to review your change and
+`bash backend/scripts/run-checks.sh architecture` for the full provider gate.
+FlowCheck prints paths relative to `backend/`. Verify unresolved paths
+against the implementation. Treat contract changes as requiring source review.
+
 ## Documentation
 
 Documentation is optional context, not a task-start requirement. Use

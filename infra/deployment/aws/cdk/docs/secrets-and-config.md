@@ -105,7 +105,7 @@ generated, never uploaded:
 | Value | Source | Why |
 |---|---|---|
 | `app_secret_key`, `auth0_mgmt_secret`, optional `openai_api_key` | `flowform/nonprod/app-secrets` (Secrets Manager) | must persist / external value |
-| 4 local-Postgres passwords | `scripts/secrets/generate-secrets.sh` → gitignored `infra/env/dev/secrets/` | dev-only throwaways; must survive reboots alongside the Postgres volume they initialised |
+| 4 local-Postgres passwords | `scripts/secrets/fetch-dev-secrets.sh` → gitignored `infra/env/dev/secrets/` | dev-only throwaways; must survive reboots alongside the Postgres volume they initialised |
 
 `scripts/secrets/fetch-dev-secrets.sh` assembles both into one place:
 

@@ -5,7 +5,7 @@ document_type: planning-index
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-12-27
+last_edited: 2026-12-30
 tags: [meta]
 related_code: []
 related_docs: ["Development workspace"]
@@ -65,6 +65,10 @@ by FlowForm-New-API; use the integration plan above for the current direction.
 - [[survey-document-visual-guide|Survey document visual guide]]
 - [[survey-document-data-structure|Survey document data structure comparison]]
 - [[survey-document-model-reference|Survey document model reference]]
+
+## Backend migration notes
+
+- [Preparing the API for the FlowForm repository](migration-adapters.md)
 
 ## Related documents
 

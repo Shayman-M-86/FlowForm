@@ -26,6 +26,7 @@
             "MD013": false,
             "MD060": false
         },
+        "python.defaultInterpreterPath": "${workspaceFolder:backend}/.venv/bin/python",
         "python.analysis.exclude": [
             "**/.git/**",
             "**/.venv/**",
@@ -61,6 +62,7 @@
             "**/Thumbs.db": true,
             "**/__pycache__": true,
             "**/.pytest_cache": true,
+            "**/.flowcheck": true,
             "**/.mypy_cache": true,
             "**/.ruff_cache": true,
             "**/.coverage": true,
@@ -76,6 +78,7 @@
             "**/venv/**": true,
             "**/__pycache__/**": true,
             "**/.pytest_cache/**": true,
+            "**/.flowcheck/**": true,
             "**/.mypy_cache/**": true,
             "**/.ruff_cache/**": true,
             "**/node_modules/**": true,
@@ -88,6 +91,7 @@
             "**/venv": true,
             "**/__pycache__": true,
             "**/.pytest_cache": true,
+            "**/.flowcheck": true,
             "**/.mypy_cache": true,
             "**/.ruff_cache": true,
             "**/node_modules": true,

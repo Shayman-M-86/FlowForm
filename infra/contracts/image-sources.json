@@ -18,9 +18,9 @@
       "sources": [
         {
           "name": "python",
-          "reference": "docker.io/library/python:3.14.6-slim-trixie",
-          "index_digest": "sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6",
-          "platform_digest": "sha256:d4fea6e20c09820028eea3f5c17f5b8ebd2ecb9c2bf28e561681a74a96090e4f"
+          "reference": "docker.io/library/python:3.15.2-slim-trixie",
+          "index_digest": "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e",
+          "platform_digest": "sha256:3c5426211a36454d7a58b31e306cfefaac2c63b016e9f1a067b652ec602a4d15"
         },
         {
           "name": "uv",

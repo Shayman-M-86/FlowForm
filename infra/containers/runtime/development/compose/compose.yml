@@ -7,7 +7,6 @@ services:
       - ../../../../env/dev/.db.core.env
     environment:
       DATABASE_INIT_TARGET: core
-      DATABASE_CORE_SCHEMA_FILE: /schema/core.sql
 
       POSTGRES_USER: ${DATABASE_CORE_INIT_USER}
       POSTGRES_DB: ${DATABASE_CORE_INIT_DB}
@@ -27,7 +26,7 @@ services:
     volumes:
       - flowform_api_core_data:/var/lib/postgresql/data
       - ../../../../database/init:/docker-entrypoint-initdb.d:ro
-      - ../../../../../backend/schema/core.sql:/schema/core.sql:ro
+      - ../../../../../backend/schema:/schema:ro
       - ../../../../database/config/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR:?Set XDG_RUNTIME_DIR}/flowform-secrets}:/run/secrets:ro
     networks:
@@ -44,7 +43,6 @@ services:
       - ../../../../env/dev/.db.response.env
     environment:
       DATABASE_INIT_TARGET: response
-      DATABASE_RESPONSE_SCHEMA_FILE: /schema/response.sql
 
       POSTGRES_USER: ${DATABASE_RESPONSE_INIT_USER}
       POSTGRES_DB: ${DATABASE_RESPONSE_INIT_DB}
@@ -63,7 +61,7 @@ services:
     volumes:
       - flowform_api_response_data:/var/lib/postgresql/data
       - ../../../../database/init:/docker-entrypoint-initdb.d:ro
-      - ../../../../../backend/schema/response.sql:/schema/response.sql:ro
+      - ../../../../../backend/schema:/schema:ro
       - ../../../../database/config/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR:?Set XDG_RUNTIME_DIR}/flowform-secrets}:/run/secrets:ro
     networks:
@@ -76,7 +74,8 @@ services:
 
   backend:
     build:
-      context: ../../../../../backend
+      context: ../../../../..
+      dockerfile: infra/containers/images/backend/Dockerfile
     env_file:
       - ../../../../env/dev/.backend.env
       - ../../../../env/dev/.db.core.env
@@ -93,7 +92,7 @@ services:
       FLOWFORM_CORS_ORIGINS: '["http://localhost:5173", "http://localhost:5174", "http://localhost:4321"]'
       FLOWFORM_ENCRYPTION_LINKAGE_KMS_KEY_ARN: ${FLOWFORM_ENCRYPTION_LINKAGE_KMS_KEY_ARN:-}
       WEB_CONCURRENCY: "1"
-    command: ["bash", "-ec", "bash scripts/seed-permissions.sh && exec bash scripts/start.sh --reload"]
+    command: ["bash", "scripts/start.sh", "--reload"]
     volumes:
       - ../../../../../backend/app:/app/app:ro
       # The SDK refreshes the login cache in place. Keep the profile configuration read-only.
@@ -108,10 +107,6 @@ services:
       postgres-response:
         condition: service_healthy
     healthcheck:
-      test:
-        - CMD
-        - python
-        - /app/scripts/healthcheck.py
       interval: 10s
       timeout: 5s
       retries: 5

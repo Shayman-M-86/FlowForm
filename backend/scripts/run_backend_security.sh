@@ -10,7 +10,7 @@ trap 'rm -f "$requirements"' EXIT
 # Local workspace projects and the bundled native wheel are not public-index
 # packages. Audit their third-party dependencies, without trying to install
 # these local projects in pip-audit's isolated environment.
-uv export --locked --all-groups --no-emit-workspace --no-emit-package flowform-cache \
+uv export --locked --all-groups --no-emit-workspace --no-emit-package flowcheck --no-emit-package flowform-cache \
   --no-hashes --output-file "$requirements" > /dev/null
 
 failed=0

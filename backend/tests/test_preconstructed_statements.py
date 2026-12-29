@@ -1,5 +1,5 @@
 """Repository statements are built once, at import, and executed with each
-call's values as parameters (docs/architecture/repository-statements.md)."""
+call's values as parameters (docs/project-knowledge/backend/implementation/repository-statements.md)."""
 
 import asyncio
 import importlib

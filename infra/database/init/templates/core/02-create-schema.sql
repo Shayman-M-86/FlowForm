@@ -16,7 +16,9 @@ REVOKE ALL ON SCHEMA core_app FROM PUBLIC;
 SET search_path TO core_app;
 
 -- Load the core schema file into the active search_path/schema.
-\i ${DATABASE_CORE_SCHEMA_FILE}
+SET ROLE flowform_owner;
+\i /schema/core.sql
+RESET ROLE;
 
 -- Reassert ownership on the schema.
 ALTER SCHEMA core_app OWNER TO flowform_owner;

@@ -1,4 +1,4 @@
-"""Per-survey key material: docs/architecture/encryption-architecture-idea/03-key-hierarchy.md.
+"""Per-survey key material: docs/development-workspace/ideas/encryption/03-key-hierarchy.md.
 
 Append-only by version. New sessions use the newest unretired version; recovery
 always uses the version a session recorded. A version cannot be deleted while a

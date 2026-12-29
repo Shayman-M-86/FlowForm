@@ -1,6 +1,6 @@
 """Immutable stored encryption profiles.
 
-Profile 1 is frozen by docs/architecture/submission-profile-v1.md and
+Profile 1 is frozen by docs/project-knowledge/backend/implementation/submission-profile-v1.md and
  tests/fixtures/submission_profile_v1.json (8 December 2026). Earlier draft
 profile 1 did not produce durable application data. Changes to ciphertext,
 contexts, validation or key representation require a new profile number.

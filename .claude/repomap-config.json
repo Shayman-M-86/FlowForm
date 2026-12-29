@@ -3,11 +3,11 @@
   "import_source": ".claude/repomap.md",
   "paths": [
     "backend/app/",
-    "backend/app/domain/",
+    "backend/app/capabilities/",
     "backend/app/repositories/",
-    "backend/app/services/",
-    "backend/app/schema/",
-    "backend/app/api/v1/",
+    "backend/app/features/",
+    "backend/app/models/",
+    "backend/app/api/",
     "backend/tests/",
     "frontend/apps/studio-app/src/api/",
     "frontend/apps/studio-app/src/routes/",
@@ -21,16 +21,16 @@
       "name": "backend-core",
       "paths": [
         "backend/app/",
-        "backend/app/domain/",
-        "backend/app/schema/"
+        "backend/app/capabilities/",
+        "backend/app/models/"
       ]
     },
     {
       "name": "backend-data",
       "paths": [
         "backend/app/repositories/",
-        "backend/app/services/",
-        "backend/app/api/v1/"
+        "backend/app/features/",
+        "backend/app/api/"
       ]
     },
     {
