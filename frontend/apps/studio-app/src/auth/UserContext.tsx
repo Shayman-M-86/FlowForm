@@ -1,12 +1,12 @@
 // frontend/apps/studio-app/src/auth/UserContext.tsx
 import { createContext, useContext, type ReactNode } from 'react'
-import type { CurrentUserResponses } from '@/api/generated/schema'
+import type { ProfileResponse } from '@/api/generated/schema'
 
 export interface UserContextValue {
-  user: CurrentUserResponses
+  user: ProfileResponse
   avatarUrl: string | null
   displayName: string
-  updateUser: (user: CurrentUserResponses) => void
+  updateUser: (user: ProfileResponse) => void
 }
 
 export const UserContext = createContext<UserContextValue | null>(null)
@@ -21,9 +21,9 @@ export function UserProvider({
   updateUser = () => {},
   children,
 }: {
-  user: CurrentUserResponses
+  user: ProfileResponse
   avatarUrl: string | null
-  updateUser?: (user: CurrentUserResponses) => void
+  updateUser?: (user: ProfileResponse) => void
   children: ReactNode
 }) {
   const value: UserContextValue = {

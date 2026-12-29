@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Assemble the dev secret files for docker-compose.dev.yml into a tmpfs
+# Assemble the dev secret files for the development Compose stack into a tmpfs
 # directory. Two sources, by ownership:
 #
 #   1. Shared/persistent values -> AWS Secrets Manager (fetched via your
 #      `aws login` session). Only what genuinely must persist or cannot
 #      be generated lives there:
-#        flowform/nonprod/app-secrets: app_secret_key, auth0_mgmt_secret,
+#        flowform/nonprod/app-secrets: auth0_mgmt_secret,
 #          and optional openai_api_key (AI import is disabled without it)
-#      (dev and staging share the "nonprod" security scope — one KMS key
+#      (dev and staging share the "nonprod" security scope — separate KMS keys
 #      and one secret set for both; see infra/deployment/aws/cdk security_stack.py)
 #   2. Machine-local throwaways -> generated on this machine
 #      (scripts/secrets/generate-secrets.sh, invoked below when any file
@@ -50,9 +50,7 @@ if ! findmnt -n -o FSTYPE --target "${XDG_RUNTIME_DIR}" 2>/dev/null | grep -q tm
 fi
 
 OUT_DIR="${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR}/flowform-secrets}"
-# Privileged cleanup below is intentionally restricted to a child of the
-# caller's runtime directory. This keeps a mistyped FLOWFORM_SECRET_DIR from
-# turning the recovery path into an unrestricted `sudo rm -rf`.
+# Restrict runtime copies to a child of the caller's tmpfs directory.
 RUNTIME_DIR_REAL="$(realpath -e -- "${XDG_RUNTIME_DIR}")"
 OUT_DIR_REAL="$(realpath -m -- "${OUT_DIR}")"
 case "${OUT_DIR_REAL}" in
@@ -68,6 +66,10 @@ if [[ "${OUT_DIR_REAL}" == "${RUNTIME_DIR_REAL}" ]]; then
   exit 1
 fi
 OUT_DIR="${OUT_DIR_REAL}"
+if [[ -d "$OUT_DIR" && ! -O "$OUT_DIR" ]]; then
+  echo "error: runtime directory is owned by another user. Set FLOWFORM_SECRET_DIR to your own tmpfs directory." >&2
+  exit 1
+fi
 # Secrets Manager namespace — dev shares the nonprod security scope with
 # staging; ENV_NAME still names the local files compose expects.
 SCOPE_NAME=nonprod
@@ -75,7 +77,7 @@ SCOPE_NAME=nonprod
 command -v aws >/dev/null 2>&1 || { echo "error: aws CLI not found" >&2; exit 1; }
 
 echo "==> Fetching flowform/${SCOPE_NAME}/app-secrets"
-APP_JSON="$(aws secretsmanager get-secret-value \
+APP_JSON="$(aws --profile "${AWS_PROFILE:-flowform-dev}" secretsmanager get-secret-value \
   --secret-id "flowform/${SCOPE_NAME}/app-secrets" \
   --query SecretString --output text)"
 
@@ -91,18 +93,8 @@ for name in "${DB_PASSWORD_NAMES[@]}"; do
   fi
 done
 
-# If Compose ran before the secret directory existed, Docker may have created
-# it as root. Try normal cleanup first. If that fails, remove the validated
-# tmpfs child with sudo so recovery is part of this script instead of a
-# separate manual `sudo rm -rf` step.
-if ! rm -rf "${OUT_DIR}" 2>/dev/null; then
-  command -v sudo >/dev/null 2>&1 || {
-    echo "error: ${OUT_DIR} requires privileged cleanup, but sudo was not found" >&2
-    exit 1
-  }
-  echo "==> Removing Docker-created root-owned secret stubs (sudo required)"
-  sudo rm -rf -- "${OUT_DIR}"
-fi
+# Keep the directory inode across restarts. Docker bind mounts continue to
+# reference it when Compose reuses an existing container.
 # 711, not 700: the Postgres containers run initdb as the non-root postgres
 # user (uid 999), which must traverse this directory to reach the DB password
 # files below. With 700 the traversal fails and every path under it resolves
@@ -110,38 +102,38 @@ fi
 # though the file exists and is mode 644. --x grants traversal only: other
 # users still cannot list the directory, so the 600 files below stay private.
 install -d -m 711 -- "${OUT_DIR}"
-umask 177
+umask 077
 
 write_key() { # $1=json blob  $2=json key  $3=file name
   python3 -c '
 import json, sys
-value = json.loads(sys.argv[1])[sys.argv[2]]
+value = json.load(sys.stdin)[sys.argv[1]]
 if not value:
-    raise SystemExit(f"error: empty value for key {sys.argv[2]!r} — seed it first")
+    raise SystemExit(f"error: empty value for key {sys.argv[1]!r} — seed it first")
 print(value, end="")
-' "$1" "$2" > "${OUT_DIR}/$3"
+' "$2" > "${OUT_DIR}/$3" <<< "$1"
 }
 
-write_key "${APP_JSON}" app_secret_key    FLOWFORM_APP_SECRET_KEY
+# A fresh local database needs its own permission and submission signing keys.
+# Persist them across --keep-data restarts. Copy the signing material into tmpfs alongside the database passwords.
+signing_dir="${DOCKER_DIR}/secrets/signing"
+if [[ ! -d "$signing_dir" ]]; then
+  (cd "$PROJECT_ROOT/backend" && uv run --locked python -m scripts.generate_signing_keys --directory "$signing_dir" --key-id local)
+fi
+for key in FLOWFORM_PERMISSION_SIGNING_SECRET FLOWFORM_SUBMISSION_SIGNING_PRIVATE_KEY FLOWFORM_SUBMISSION_VERIFICATION_KEYS FLOWFORM_SUBMISSION_SIGNING_KEY_ID; do
+  install -m 600 "$signing_dir/$key" "$OUT_DIR/$key"
+done
 write_key "${APP_JSON}" auth0_mgmt_secret FLOWFORM_AUTH0_MGMT_SECRET
 
 # Optional: an empty file leaves AI import disabled (the backend returns 503).
 python3 -c '
 import json, sys
-print(json.loads(sys.argv[1]).get("openai_api_key") or "", end="")
-' "${APP_JSON}" > "${OUT_DIR}/FLOWFORM_OPENAI_API_KEY"
-
-# Keep suffixed sources for docker-compose.ec2.local.yml, which still uses
-# Compose's per-file secret declarations. docker-compose.dev.yml consumes the
-# extensionless files directly through its /run/secrets directory mount.
-install -m 600 "${OUT_DIR}/FLOWFORM_APP_SECRET_KEY" \
-  "${OUT_DIR}/FLOWFORM_APP_SECRET_KEY.${ENV_NAME}.secret.txt"
-install -m 600 "${OUT_DIR}/FLOWFORM_AUTH0_MGMT_SECRET" \
-  "${OUT_DIR}/FLOWFORM_AUTH0_MGMT_SECRET.${ENV_NAME}.secret.txt"
+print(json.load(sys.stdin).get("openai_api_key") or "", end="")
+' > "${OUT_DIR}/FLOWFORM_OPENAI_API_KEY" <<< "${APP_JSON}"
 
 # 644, not 600: the Postgres containers read these as the non-root
 # postgres user during initdb. They're machine-local throwaways, and the
-# 0700 tmpfs dir already blocks other host users.
+# 0711 runtime directory allows traversal only. Signing keys use mode 0600.
 for name in "${DB_PASSWORD_NAMES[@]}"; do
   install -m 644 "${DOCKER_DIR}/secrets/${name}.${ENV_NAME}.secret.txt" \
     "${OUT_DIR}/${name}"
@@ -153,7 +145,10 @@ done
 # directory to Compose. This prevents containers starting with a partial
 # /run/secrets mount after an interrupted fetch.
 expected=(
-  FLOWFORM_APP_SECRET_KEY
+  FLOWFORM_PERMISSION_SIGNING_SECRET
+  FLOWFORM_SUBMISSION_SIGNING_PRIVATE_KEY
+  FLOWFORM_SUBMISSION_VERIFICATION_KEYS
+  FLOWFORM_SUBMISSION_SIGNING_KEY_ID
   FLOWFORM_AUTH0_MGMT_SECRET
   "${DB_PASSWORD_NAMES[@]}"
 )
@@ -166,5 +161,5 @@ for name in "${expected[@]}"; do
   fi
 done
 
-echo "==> Wrote ${#expected[@]} runtime secrets plus dev-suffixed compatibility copies to ${OUT_DIR}"
+echo "==> Wrote ${#expected[@]} runtime secrets to ${OUT_DIR}"
 echo "==> Run compose with: FLOWFORM_SECRET_DIR=${OUT_DIR}"

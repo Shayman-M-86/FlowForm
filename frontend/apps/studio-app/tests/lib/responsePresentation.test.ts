@@ -1,95 +1,68 @@
-import { describe, expect, it } from 'vitest'
-import type { AnswerSlot } from '@/api/hooks/results'
-import { presentAnswer } from '@/lib/responsePresentation'
+import { it, expect } from 'vitest'
+import { assignKeys, serialize, deserialize, snapshot } from '@/survey/document'
+import { createResponse, commitAnswer } from '@/survey/model/response'
+import { collectFields } from '@/survey/model/survey'
+import type { SurveyContent } from '@/api/generated/schema'
 
-const fieldUuid = '11111111-1111-4111-8111-111111111111'
-const optionUuid = '22222222-2222-4222-8222-222222222222'
-const choiceSpec = { type: 'choice', required: true } as const
-const choiceField: NonNullable<AnswerSlot['field']> = {
-  id: 'q1',
-  uuid: fieldUuid,
-  prompt: 'When do you drink coffee?',
-  description: null,
-  behaviour: null,
-  interaction: {
-    kind: 'single_choice',
-    presentation: 'radio',
-    options: [{ id: 'morning', uuid: optionUuid, label: 'In the morning' }],
-  },
-  answerSpec: choiceSpec,
+const content: SurveyContent = {
+  title: 'Your experience',
+  sections: [{ id: 'main', title: 'Details', blocks: [
+    { id: 'first', type: 'input', field: { id: 'contact', key: 52, prompt: 'Contact me?',
+      interaction: { kind: 'single_choice', options: [{ id: 'yes', key: 12, label: 'Yes' }, { id: 'no', key: 3, label: 'No' }] },
+      answerSpec: { type: 'choice', required: true } } },
+    { id: 'second', type: 'input', field: { id: 'email', key: 31, prompt: 'Email',
+      interaction: { kind: 'short_text' }, answerSpec: { type: 'string', required: false },
+      behaviour: { visibility: { mode: 'conditional', condition: { fieldKey: 52, operator: 'equals', value: 12 } } } } },
+  ] }],
 }
 
-function answer(overrides: Partial<AnswerSlot> = {}): AnswerSlot {
-  return {
-    field_uuid: fieldUuid,
-    field_id: choiceField.id,
-    has_encrypted_answer: true,
-    decrypted: true,
-    state: 'answered',
-    answer_spec: choiceSpec,
-    answer_value: optionUuid,
-    field: choiceField,
-    ...overrides,
-  }
-}
+it('preserves numeric keys, branch conditions and typed values through the editor and filler', () => {
+  const definition = deserialize(content, 'draft')
+  const [choice, text] = collectFields(definition)
+  if (choice.interaction.kind !== 'single_choice') throw Error('missing choice')
+  const [yes, no] = choice.interaction.options
+  choice.interaction.options.reverse()
+  const saved = serialize(definition)
+  expect(saved.sections[0].blocks[1]).toMatchObject({ field: { key: 31, behaviour: { visibility: { condition: { fieldKey: 52, value: 12 } } } } })
+  const answer = commitAnswer(createResponse('draft', 'local'), choice.id, yes.id)
+  const filled = commitAnswer(answer, text.id, 'test@example.com')
+  expect(snapshot(definition, filled)).toEqual([
+    { type: 'choice', state: 'answered', field_key: 52, answer_value: 12 },
+    { type: 'string', state: 'answered', field_key: 31, answer_value: 'test@example.com' },
+  ])
+  expect(snapshot(definition, commitAnswer(filled, choice.id, no.id))).toEqual([
+    { type: 'choice', state: 'answered', field_key: 52, answer_value: 3 },
+  ])
+  expect(snapshot(definition, commitAnswer(answer, choice.id, null))).toEqual([
+    { type: 'cleared', state: 'cleared', field_key: 52 },
+  ])
+})
 
-describe('response presentation', () => {
-  it('uses the field prompt and option UUID labels from the pinned definition', () => {
-    const presented = presentAnswer(answer())
-    expect(presented.question).toBe('When do you drink coffee?')
-    expect(presented.lines).toEqual(['In the morning'])
-
-    const choiceSetSpec = { type: 'choice_set', required: true, constraints: null } as const
-    expect(presentAnswer(answer({
-      answer_spec: choiceSetSpec,
-      answer_value: [optionUuid],
-      field: {
-        ...choiceField,
-        answerSpec: choiceSetSpec,
-        interaction: {
-          kind: 'multiple_choice',
-          presentation: 'checkboxes',
-          options: [{ id: 'morning', uuid: optionUuid, label: 'In the morning' }],
-        },
-      },
-    })).lines).toEqual(['In the morning'])
+it('round trips an unanswered condition with the API negation alias', () => {
+  const draft = deserialize(content, 'draft')
+  const [choice, email] = collectFields(draft)
+  email.behaviour.visibility = { mode: 'conditional', condition: { fieldId: choice.id, operator: 'is_empty' } }
+  const saved = serialize(draft)
+  expect(saved.sections[0].blocks[1]).toMatchObject({
+    field: { behaviour: { visibility: { condition: { not: { fieldKey: 52, operator: 'is_answered' } } } } },
   })
+  expect(serialize(deserialize(saved, 'draft'))).toEqual(saved)
+})
 
-  it('formats matching pairs, rating bounds, and scalar values', () => {
-    expect(presentAnswer(answer({
-      field: null,
-      answer_spec: { type: 'object', valueType: 'matching', required: false },
-      answer_value: { pairs: [{ prompt_uuid: fieldUuid, match_uuid: optionUuid }] },
-    })).lines).toEqual([`${fieldUuid} → ${optionUuid}`])
-
-    const ratingSpec = { type: 'integer', required: true, constraints: { min: 1, max: 5 } } as const
-    expect(presentAnswer(answer({
-      answer_spec: ratingSpec,
-      answer_value: 3,
-      field: {
-        ...choiceField,
-        prompt: 'How rested?',
-        interaction: { kind: 'rating', presentation: 'stars', prefix: null, suffix: null },
-        answerSpec: ratingSpec,
-      },
-    })).lines).toEqual(['3 of 5 stars'])
-
-    expect(presentAnswer(answer({
-      field: null,
-      answer_spec: { type: 'boolean', required: false },
-      answer_value: false,
-    })).lines).toEqual(['No'])
-    expect(presentAnswer(answer({
-      field: null,
-      answer_spec: { type: 'string', required: false, constraints: null },
-      answer_value: 'I sleep well.',
-    })).lines).toEqual(['I sleep well.'])
-  })
-
-  it('shows the saved states and falls back to the readable field ID when metadata is missing', () => {
-    const unavailable = presentAnswer(answer({ field: null, decrypted: false, answer_value: null }))
-    expect(unavailable.question).toBe('q1')
-    expect(unavailable.lines).toEqual(['Answer unavailable'])
-    expect(presentAnswer(answer({ state: 'cleared', answer_value: null })).lines).toEqual(['Answer cleared'])
-  })
+it('keeps keys assigned to new fields and choices across moves', () => {
+  const draft = deserialize(content, 'draft')
+  const [choice, email] = collectFields(draft)
+  choice.numericKey = undefined
+  email.numericKey = undefined
+  if (choice.interaction.kind !== 'single_choice') throw Error('missing choice')
+  for (const option of choice.interaction.options) option.numericKey = undefined
+  const keyed = assignKeys(draft)
+  const interaction = collectFields(keyed)[0].interaction
+  if (interaction.kind !== 'single_choice') throw Error('missing choice')
+  interaction.options.reverse()
+  keyed.document.sections[0].blocks.reverse()
+  expect(serialize(keyed).sections[0].blocks).toMatchObject([
+    { field: { key: 2 } },
+    { field: { key: 1, interaction: { options: [{ key: 1 }, { key: 0 }] } } },
+  ])
 })

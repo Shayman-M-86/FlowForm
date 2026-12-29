@@ -4,7 +4,7 @@ FlowForm is a feature-based modular monolith built with Litestar and Python 3.15
 
 ## Run locally
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Copy `.env.example` to `.env` and fill in the required settings, including a dedicated random signing secret of at least 32 bytes. Run from the repository root.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Copy `.env.example` to `.env` and fill in the required settings, including a dedicated random signing secret of at least 32 bytes. Run from this backend directory.
 
 ```sh
 uv sync --locked
@@ -15,29 +15,17 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 - [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
 - [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
 
-## FlowForm integration direction
+## Hybrid Local
 
-Integration is based on FlowForm's `codex/reconcile-branches` branch. This
-repository supplies the replacement backend and production contracts;
-Test-suite supplies the portable document editor and respondent experience.
-FlowForm owns the host application, styling, infrastructure and CI. Changes
-from the old `feature` branch are not being imported, and branch cleanup is
-deferred.
+The development stack uses this directory as its build context. See the
+[repository instructions](../README.md#hybrid-local) for the database, KMS,
+Auth0, secret and frontend requirements. Run backend-only commands here.
+Schemas and OpenAPI are exported from this workspace. The editor and filler
+are in Studio's `src/survey/` directory.
 
-The frontend adapters must follow this API's document saves, numeric identities,
-complete snapshots and current access rules. Test-suite's typed ULIDs and
-per-answer demo revisions are not wire contracts. See
-[frontend examples](examples/README.md),
-[survey access and identity](docs/architecture/survey-access-and-identity.md)
-and [integration entry points](docs/deployment/migration-adapters.md).
-The backend is a fresh start; legacy database upgrades, old link compatibility
-and session resume are outside the target. Repository import and deployment
-have not been completed by documenting this direction.
+## Repository commands
 
-## Migration adapters
-
-The following entry points are intended to survive importing this repository as
-FlowForm's `backend/` directory. Run scripts from any working directory.
+Run scripts from any working directory.
 
 ```sh
 bash scripts/export-openapi.sh                         # writes openapi.yaml
@@ -94,8 +82,7 @@ FlowCheck project and native cache wheel are excluded from public package lookup
 the audit does not assess their own source or native code. Temporary audit input
 is removed on exit, and scans never create a repository `requirements.txt`.
 
-Build the runtime with `docker build -t flowform-api .`. After importing it as
-`backend/`, use `docker build -f backend/Dockerfile -t flowform-api backend`.
+Build the runtime with `docker build -t flowform-api .`. From the FlowForm root, use `docker build -f backend/Dockerfile -t flowform-api backend`.
 The image installs the checked-in Python 3.15/Linux x86-64 cache wheel and
 production dependencies, without Rust or developer tools. `HOST`, `PORT`, and `WEB_CONCURRENCY` configure the
 launch script; extra arguments are passed to Uvicorn. Changing `PORT` also

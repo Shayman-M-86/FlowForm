@@ -4,9 +4,9 @@ import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
 import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
 import type { components } from '@/api/generated/schema'
 
-export type SurveyVersionOut = components['schemas']['SurveyVersionListItemResponse']
+export type SurveyVersionOut = components['schemas']['VersionResponse']
 
-const versionKeys = {
+export const versionKeys = {
   list: (projectId: number, surveyId: number) =>
     ['versions', 'project', projectId, 'survey', surveyId] as const,
 }
@@ -17,7 +17,7 @@ export function useSurveyVersions(projectId: number, surveyId: number) {
     enabled: projectId > 0 && surveyId > 0,
     queryFn: async () => {
       const { data, error } = await apiClient.GET(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions',
+        '/projects/{project_id}/surveys/{survey_id}/versions',
         { params: { path: { project_id: projectId, survey_id: surveyId } } },
       )
       if (error) throw error
@@ -32,8 +32,8 @@ export function useCreateSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async () => {
       const { data, error } = await apiClient.POST(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions',
-        { params: { path: { project_id: projectId, survey_id: surveyId } } },
+        '/projects/{project_id}/surveys/{survey_id}/versions',
+        { params: { path: { project_id: projectId, survey_id: surveyId } }, body: {} },
       )
       if (error) throw error
       return data
@@ -47,7 +47,7 @@ export function usePublishSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish',
+        '/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish',
         { params: { path: { project_id: projectId, survey_id: surveyId, version_number: versionNumber } } },
       )
       if (error) throw error
@@ -64,7 +64,7 @@ export function useArchiveSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive',
+        '/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive',
         { params: { path: { project_id: projectId, survey_id: surveyId, version_number: versionNumber } } },
       )
       if (error) throw error
@@ -81,12 +81,27 @@ export function useCopyVersionToDraft(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/copy-to-draft',
-        { params: { path: { project_id: projectId, survey_id: surveyId, version_number: versionNumber } } },
+        '/projects/{project_id}/surveys/{survey_id}/versions',
+        { params: { path: { project_id: projectId, survey_id: surveyId } }, body: { copy_from: versionNumber } },
       )
       if (error) throw error
       return data
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: versionKeys.list(projectId, surveyId) }),
+  })
+}
+
+export function useVersionContent(projectId: number | null, surveyId: number | null, version: number | null) {
+  return usePolicyQuery({
+    queryKey: [...versionKeys.list(projectId ?? 0, surveyId ?? 0), version],
+    enabled: !!projectId && !!surveyId && version != null,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/projects/{project_id}/surveys/{survey_id}/versions/{version_number}', {
+        params: { path: { project_id: projectId!, survey_id: surveyId!, version_number: version! } },
+      })
+      if (error) throw error
+      return data
+    },
+    policy: QUERY_POLICIES.surveyVersions,
   })
 }

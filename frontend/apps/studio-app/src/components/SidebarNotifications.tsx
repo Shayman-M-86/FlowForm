@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Modal } from '@flowform/ui'
 import { useMyInvitations, useAcceptInvitation, useDeclineInvitation } from '@/api/hooks/members'
-import type { ProjectInvitationOut } from '@/api/hooks/members'
+import type { MyInvitationResponse } from '@/api/generated/schema'
 import { useResendVerification } from '@/api/hooks/me'
 
 // ── Icon ──────────────────────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ function InvitationModal({
   onClose,
   required = false,
 }: {
-  invitation: ProjectInvitationOut
+  invitation: MyInvitationResponse
   onClose: () => void
   required?: boolean
 }) {
@@ -106,14 +106,14 @@ function InvitationModal({
         <p className="text-sm text-foreground leading-relaxed">
           You've been invited to join <span className="font-semibold">{projectName}</span>.
         </p>
-        {invitation.invited_by_display && (
+        {invitation.invited_by_name && (
           <p className="text-xs text-muted-foreground">
-            Invited by <span className="font-medium text-foreground">{invitation.invited_by_display}</span>
+            Invited by <span className="font-medium text-foreground">{invitation.invited_by_name}</span>
           </p>
         )}
-        {invitation.invite_message && (
+        {invitation.message && (
           <blockquote className="border-l-2 border-border pl-3 text-sm text-muted-foreground italic leading-relaxed">
-            {invitation.invite_message}
+            {invitation.message}
           </blockquote>
         )}
       </div>
@@ -127,10 +127,10 @@ function AllInvitationsModal({
   invitations,
   onClose,
 }: {
-  invitations: ProjectInvitationOut[]
+  invitations: MyInvitationResponse[]
   onClose: () => void
 }) {
-  const [viewing, setViewing] = useState<ProjectInvitationOut | null>(null)
+  const [viewing, setViewing] = useState<MyInvitationResponse | null>(null)
 
   if (viewing) {
     return (
@@ -151,7 +151,7 @@ function AllInvitationsModal({
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-foreground truncate">{projectName}</p>
                 <p className="text-xs text-muted-foreground truncate">
-                  {inv.invited_by_display ? `From ${inv.invited_by_display}` : 'Invited as a member'}
+                  {inv.invited_by_name ? `From ${inv.invited_by_name}` : 'Invited as a member'}
                 </p>
               </div>
               <Button variant="secondary" size="sm" onClick={() => setViewing(inv)}>

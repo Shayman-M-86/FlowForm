@@ -14,7 +14,7 @@ interface SurveysTabProps {
 }
 
 function surveyStatus(survey: SurveyOut): { label: string; variant: 'success' | 'muted' } {
-  return survey.published_version_id !== null
+  return survey.published_version_number !== null
     ? { label: 'Published', variant: 'success' }
     : { label: 'Draft', variant: 'muted' }
 }
@@ -43,7 +43,7 @@ export function SurveysTab({ projectSlug }: SurveysTabProps) {
     try {
       const survey = await createSurvey.mutateAsync({
         title: data.title,
-        visibility: data.accessMode === 'public' ? 'public' : data.accessMode === 'link_only' ? 'link_only' : 'private',
+        visibility: data.accessMode === 'public' ? 'general' : 'link_only',
         public_slug: data.accessMode === 'public' ? data.slug : null,
       })
       setCreateOpen(false)

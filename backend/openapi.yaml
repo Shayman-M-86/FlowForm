@@ -359,17 +359,13 @@ components:
             format: date-time
             type: string
           - type: 'null'
-        link_type:
-          default: general
-          enum:
-          - general
-          - private
-          - authenticated
-          type: string
         name:
           maxLength: 100
           minLength: 1
           type: string
+        require_authentication:
+          default: false
+          type: boolean
       required:
       - name
       title: CreateLinkRequest
@@ -456,11 +452,10 @@ components:
           minLength: 1
           type: string
         visibility:
-          default: private
+          default: link_only
           enum:
-          - private
+          - general
           - link_only
-          - public
           type: string
       required:
       - title
@@ -818,6 +813,8 @@ components:
           - manual
           - automated
           type: string
+        completion_count:
+          type: integer
         created_at:
           description: datetime with the constraint that the value must have timezone info
           format: date-time
@@ -842,23 +839,19 @@ components:
         link_type:
           enum:
           - general
-          - private
-          - authenticated
+          - assigned
           type: string
         name:
           maxLength: 100
           minLength: 1
           type: string
-        used_at:
-          oneOf:
-          - description: datetime with the constraint that the value must have timezone info
-            format: date-time
-            type: string
-          - type: 'null'
+        require_authentication:
+          type: boolean
       required:
       - assigned_subject_email
       - assigned_subject_id
       - assignment_source
+      - completion_count
       - created_at
       - emailed_at
       - expires_at
@@ -866,7 +859,7 @@ components:
       - is_active
       - link_type
       - name
-      - used_at
+      - require_authentication
       title: LinkResponse
       type: object
     LinkUrlResponse:
@@ -1161,7 +1154,7 @@ components:
       type: object
     NotCondition:
       properties:
-        condition:
+        not:
           oneOf:
           - oneOf:
             - $ref: '#/components/schemas/ValueComparison'
@@ -1172,7 +1165,7 @@ components:
           - $ref: '#/components/schemas/AnyCondition'
           - $ref: '#/components/schemas/NotCondition'
       required:
-      - condition
+      - not
       title: NotCondition
       type: object
     NoticeBlock:
@@ -2215,9 +2208,8 @@ components:
           type: string
         visibility:
           enum:
-          - private
+          - general
           - link_only
-          - public
           type: string
       required:
       - created_at
@@ -2364,19 +2356,15 @@ components:
           oneOf:
           - type: boolean
           - type: 'null'
-        link_type:
-          oneOf:
-          - enum:
-            - general
-            - private
-            - authenticated
-            type: string
-          - type: 'null'
         name:
           oneOf:
           - maxLength: 100
             minLength: 1
             type: string
+          - type: 'null'
+        require_authentication:
+          oneOf:
+          - type: boolean
           - type: 'null'
       required: []
       title: UpdateLinkRequest
@@ -2534,9 +2522,8 @@ components:
         visibility:
           oneOf:
           - enum:
-            - private
+            - general
             - link_only
-            - public
             type: string
           - type: 'null'
       required: []
@@ -6608,6 +6595,60 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:publish
+  /respondent/links/associate:
+    post:
+      deprecated: false
+      operationId: RespondentLinksAssociateAssociateAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveLinkRequest'
+        required: true
+      responses:
+        '204':
+          description: Request fulfilled, nothing follows
+          headers:
+            cache-control:
+              deprecated: false
+              required: false
+              schema:
+                type: string
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+          description: 'Invalid input: each failure is listed under extra.'
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: A missing or invalid bearer token.
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: The caller may not perform this operation.
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: The request body is too large.
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: 'Any other error: the status says which (404, 409, 422, 503, 500).'
+      security:
+      - BearerAuth: []
+      summary: AssociateAccount
+      tags:
+      - Respondent links
   /respondent/links/resolve:
     post:
       deprecated: false
@@ -6696,18 +6737,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidationProblem'
           description: 'Invalid input: each failure is listed under extra.'
-        '401':
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-          description: A missing or invalid bearer token.
-        '403':
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-          description: The caller may not perform this operation.
         '413':
           content:
             application/problem+json:
@@ -6720,9 +6749,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           description: 'Any other error: the status says which (404, 409, 422, 503, 500).'
-      security:
-      - BearerAuth: []
-      - {}
       summary: ResolvePublicSurvey
       tags:
       - Respondent links

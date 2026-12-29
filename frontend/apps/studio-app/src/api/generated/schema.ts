@@ -1412,7 +1412,7 @@ export interface components {
         };
         /** NotCondition */
         NotCondition: {
-            condition: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
+            not: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
         };
         /** NoticeBlock */
         NoticeBlock: {

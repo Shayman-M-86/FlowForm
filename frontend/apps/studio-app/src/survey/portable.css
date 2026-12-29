@@ -1,0 +1,519 @@
+/*
+ * Portable builder and filler styles.
+ *
+ * Color utilities are mapped to the same semantic variables used by
+ * @flowform/styles. Component geometry is scoped beneath .ff-surface so this
+ * layer does not reset or restyle an integrating application's document.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-foreground: var(--foreground);
+  --color-soft-foreground: var(--soft-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-saturated: var(--primary-saturated);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-muted: var(--primary-muted);
+  --color-primary-border: var(--primary-border);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-muted: var(--accent-muted);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-destructive-border: var(--destructive-border);
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-muted: var(--warning-muted);
+  --color-warning-border: var(--warning-border);
+  --color-info: var(--info);
+  --color-info-muted: var(--info-muted);
+  --color-info-border: var(--info-border);
+  --color-interaction-hover: var(--interaction-hover);
+  --color-interaction-hover-subtle: var(--interaction-hover-subtle);
+  --color-overlay-scrim: var(--overlay-scrim);
+  --color-device-frame: var(--device-frame);
+
+  --text-ui-micro: var(--ff-text-ui-micro);
+  --text-ui-micro--line-height: var(--ff-leading-ui-micro);
+  --text-ui-xs: var(--ff-text-ui-xs);
+  --text-ui-xs--line-height: var(--ff-leading-ui-xs);
+  --text-caption: var(--ff-text-caption);
+  --text-caption--line-height: var(--ff-leading-caption);
+  --text-ui-sm: var(--ff-text-ui-sm);
+  --text-ui-sm--line-height: var(--ff-leading-ui-sm);
+  --text-ui: var(--ff-text-ui);
+  --text-ui--line-height: var(--ff-leading-ui);
+  --text-body: var(--ff-text-body);
+  --text-body--line-height: var(--ff-leading-body);
+  --text-body-lg: var(--ff-text-body-lg);
+  --text-body-lg--line-height: var(--ff-leading-body-lg);
+  --text-question: var(--ff-text-question);
+  --text-question--line-height: var(--ff-leading-question);
+  --text-emphasis: var(--ff-text-emphasis);
+  --text-emphasis--line-height: var(--ff-leading-emphasis);
+  --text-heading: var(--ff-text-heading);
+  --text-heading--line-height: var(--ff-leading-heading);
+  --text-title: var(--ff-text-title);
+  --text-title--line-height: var(--ff-leading-title);
+  --text-title--letter-spacing: var(--ff-tracking-title);
+  --text-title-lg: var(--ff-text-title-lg);
+  --text-title-lg--line-height: var(--ff-leading-title-lg);
+  --text-title-lg--letter-spacing: var(--ff-tracking-title);
+  --text-document-heading: var(--ff-text-document-heading);
+  --text-document-heading--line-height: var(--ff-leading-document-heading);
+  --text-document-heading--letter-spacing: var(--ff-tracking-title);
+  --text-display: var(--ff-text-display);
+  --text-display--line-height: var(--ff-leading-display);
+  --text-display--letter-spacing: var(--ff-tracking-display);
+
+  --radius-xs: calc(var(--radius) - 8px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-device: var(--ff-radius-device);
+
+  --container-document: var(--ff-container-document);
+  --container-response: var(--ff-container-response);
+  --container-dialog: var(--ff-container-dialog);
+
+  --shadow-xs: var(--app-shadow-xs);
+  --shadow-sm: var(--app-shadow-sm);
+  --shadow-lg: var(--app-shadow-lg);
+  --shadow-selected: var(--ff-shadow-selected);
+  --shadow-semi-selected: var(--ff-shadow-semi-selected);
+}
+
+@layer components {
+  .ff-surface {
+    /* Dense authoring chrome and readable survey-content type roles. */
+    --ff-text-ui-micro: 0.625rem;
+    --ff-leading-ui-micro: 0.875rem;
+    --ff-text-ui-xs: 0.6875rem;
+    --ff-leading-ui-xs: 1rem;
+    --ff-text-caption: 0.75rem;
+    --ff-leading-caption: 1.125rem;
+    --ff-text-ui-sm: 0.8125rem;
+    --ff-leading-ui-sm: 1.125rem;
+    --ff-text-ui: 0.875rem;
+    --ff-leading-ui: 1.3125rem;
+    --ff-text-body: 0.9375rem;
+    --ff-leading-body: 1.5rem;
+    --ff-text-body-lg: 1rem;
+    --ff-leading-body-lg: 1.625rem;
+    --ff-text-question: 1.0625rem;
+    --ff-leading-question: 1.375rem;
+    --ff-text-emphasis: 1.125rem;
+    --ff-leading-emphasis: 1.5rem;
+    --ff-text-heading: 1.25rem;
+    --ff-leading-heading: 1.625rem;
+    --ff-text-title: 1.375rem;
+    --ff-leading-title: 1.75rem;
+    --ff-text-title-lg: 1.5rem;
+    --ff-leading-title-lg: 2rem;
+    --ff-text-document-heading: 1.75rem;
+    --ff-leading-document-heading: 2.125rem;
+    --ff-text-display: 2rem;
+    --ff-leading-display: 2.375rem;
+    --ff-tracking-title: -0.01em;
+    --ff-tracking-display: -0.02em;
+
+    /* Shared geometry: radii, strokes, control heights, and layout measures. */
+    --ff-radius-device: 28px;
+    --ff-border-width: 1px;
+    --ff-border-width-selection: 1.5px;
+    --ff-border-width-emphasis: 2px;
+    --ff-border-width-orientation: 0.5px;
+    --ff-border-width-device: 10px;
+    --ff-control-height-sm: 1.75rem;
+    --ff-control-height-md: 2.25rem;
+    --ff-control-height-lg: 2.75rem;
+    --ff-control-height-xl: 3rem;
+    --ff-icon-control-xs: 1.25rem;
+    --ff-icon-control-sm: 1.5rem;
+    --ff-icon-control-md: 1.75rem;
+    --ff-container-document: 51.25rem;
+    --ff-container-response: 47.5rem;
+    --ff-container-dialog: 40rem;
+    --ff-builder-outline-md: 13.75rem;
+    --ff-builder-outline-xl: 15rem;
+    --ff-builder-inspector: 21.25rem;
+    --ff-overlay-sheet-max-height: 78vh;
+    --ff-overlay-drawer-width: 82%;
+    --ff-device-preview-width: 24.375rem;
+    --ff-device-preview-height: 46.25rem;
+
+    --ff-shadow-selected:
+      inset 0 0 0 var(--ff-border-width-selection) var(--primary-border);
+    --ff-shadow-semi-selected:
+      inset 0 0 0 var(--ff-border-width-orientation) var(--border);
+
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+
+  .ff-surface :focus-visible {
+    border-radius: 2px;
+    outline: var(--ff-border-width-emphasis) solid var(--ring);
+    outline-offset: var(--ff-border-width-emphasis);
+  }
+
+  .ff-surface button,
+  .ff-surface input,
+  .ff-surface textarea,
+  .ff-surface select {
+    color: inherit;
+    font: inherit;
+  }
+
+  /* Respondent inputs must never trigger iOS zoom. */
+  .ff-form-filler input,
+  .ff-form-filler textarea,
+  .ff-form-filler select {
+    font-size: 16px;
+  }
+}
+
+@layer utilities {
+  .ff-type-overline {
+    font-size: var(--ff-text-ui-xs);
+    font-weight: 600;
+    line-height: var(--ff-leading-ui-xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .ff-type-label {
+    font-size: var(--ff-text-caption);
+    font-weight: 600;
+    line-height: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .ff-type-section-label {
+    font-size: var(--ff-text-caption);
+    font-weight: 500;
+    line-height: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .ff-type-micro-label {
+    font-size: var(--ff-text-ui-micro);
+    font-weight: 600;
+    line-height: var(--ff-leading-ui-micro);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .ff-type-document-heading-1 {
+    font-size: var(--ff-text-document-heading);
+    font-weight: 600;
+    line-height: var(--ff-leading-document-heading);
+    letter-spacing: var(--ff-tracking-title);
+  }
+
+  .ff-type-document-heading-2 {
+    font-size: var(--ff-text-heading);
+    font-weight: 600;
+    line-height: var(--ff-leading-heading);
+  }
+
+  .ff-type-document-heading-3 {
+    font-size: var(--ff-text-question);
+    font-weight: 600;
+    line-height: var(--ff-leading-question);
+  }
+
+  .ff-type-section-title {
+    font-size: var(--ff-text-title);
+    font-weight: 600;
+    line-height: var(--ff-leading-title);
+    letter-spacing: var(--ff-tracking-title);
+  }
+
+  .ff-type-question {
+    font-size: var(--ff-text-question);
+    font-weight: 500;
+    line-height: var(--ff-leading-question);
+  }
+
+  .ff-icon-xs {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  .ff-icon-sm {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  .ff-icon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .ff-icon-lg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .ff-control-sm {
+    height: var(--ff-control-height-sm);
+  }
+
+  .ff-control-md {
+    height: var(--ff-control-height-md);
+  }
+
+  .ff-control-lg {
+    height: var(--ff-control-height-lg);
+  }
+
+  .ff-control-xl {
+    height: var(--ff-control-height-xl);
+  }
+
+  .ff-icon-control-xs {
+    width: var(--ff-icon-control-xs);
+    height: var(--ff-icon-control-xs);
+  }
+
+  .ff-icon-control-sm {
+    width: var(--ff-icon-control-sm);
+    height: var(--ff-icon-control-sm);
+  }
+
+  .ff-icon-control-md {
+    width: var(--ff-icon-control-md);
+    height: var(--ff-icon-control-md);
+  }
+
+  .ff-input {
+    width: 100%;
+    border: var(--ff-border-width) solid var(--input);
+    border-radius: calc(var(--radius) - 4px);
+    background: var(--card);
+    color: var(--foreground);
+    padding: 0.375rem 0.625rem;
+    font-size: var(--ff-text-ui);
+    line-height: var(--ff-leading-ui);
+  }
+
+  .ff-input::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  .ff-input:focus {
+    border-color: var(--primary);
+    outline: none;
+    box-shadow: 0 0 0 var(--ff-border-width-emphasis)
+      color-mix(in srgb, var(--ring) 20%, transparent);
+  }
+
+  .ff-border-subtle {
+    border: var(--ff-border-width) solid var(--border);
+  }
+
+  .ff-border-control {
+    border: var(--ff-border-width) solid var(--input);
+  }
+
+  .ff-border-primary-emphasis {
+    border: var(--ff-border-width-emphasis) solid var(--primary);
+  }
+
+  .ff-border-width-ui {
+    border-width: var(--ff-border-width);
+  }
+
+  .ff-border-width-emphasis {
+    border-width: var(--ff-border-width-emphasis);
+  }
+
+  .ff-divider-top {
+    border-top: var(--ff-border-width) solid var(--border);
+  }
+
+  .ff-divider-bottom {
+    border-bottom: var(--ff-border-width) solid var(--border);
+  }
+
+  .ff-divider-start {
+    border-left: var(--ff-border-width) solid var(--border);
+  }
+
+  .ff-divider-end {
+    border-right: var(--ff-border-width) solid var(--border);
+  }
+
+  .ff-panel-inset {
+    border: var(--ff-border-width) solid var(--border);
+    border-radius: calc(var(--radius) - 4px);
+    background-color: var(--muted);
+    padding: 0.625rem 0.75rem;
+  }
+
+  .ff-device-frame {
+    width: var(--ff-device-preview-width);
+    height: var(--ff-device-preview-height);
+    border: var(--ff-border-width-device) solid var(--device-frame);
+    border-radius: var(--ff-radius-device);
+  }
+
+  .ff-builder-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ff-overlay-sheet {
+    max-height: var(--ff-overlay-sheet-max-height);
+    animation: ff-sheet-up 180ms ease-out;
+  }
+
+  .ff-overlay-drawer {
+    width: var(--ff-overlay-drawer-width);
+    animation: ff-slide-in 180ms ease-out;
+  }
+
+  .ff-progress-fill {
+    transition: width 300ms;
+  }
+
+  .ff-safe-top {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+
+  .ff-safe-bottom {
+    padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
+  }
+
+  .ff-destructive-action:hover {
+    background-color: var(--destructive-muted);
+    color: var(--destructive);
+  }
+
+  .ff-overlay-scrim {
+    position: absolute;
+    inset: 0;
+    background-color: var(--overlay-scrim);
+  }
+
+  .ff-inspector-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem;
+  }
+
+  .ff-scroll,
+  .ff-inspector-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+
+  .ff-scroll::-webkit-scrollbar,
+  .ff-inspector-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  .ff-scroll::-webkit-scrollbar-thumb,
+  .ff-inspector-scroll::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-color: var(--input);
+    background-clip: content-box;
+  }
+
+  .ff-animate-in {
+    animation: ff-fade-rise 140ms ease-out;
+  }
+
+  .ff-animate-pop {
+    animation: ff-pop 120ms ease-out;
+  }
+}
+
+@layer utilities {
+  @media (min-width: 48rem) {
+    .ff-builder-grid {
+      grid-template-columns: var(--ff-builder-outline-md) minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 80rem) {
+    .ff-builder-grid {
+      grid-template-columns:
+        var(--ff-builder-outline-xl) minmax(0, 1fr)
+        var(--ff-builder-inspector);
+    }
+  }
+}
+
+@keyframes ff-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ff-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ff-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ff-slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-surface *,
+  .ff-surface *::before,
+  .ff-surface *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

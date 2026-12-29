@@ -86,11 +86,11 @@ export function SubjectsTab({ projectId }: Props) {
       cell: (row) => (
         <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
           <Badge
-            variant={row.is_participant ? 'success' : 'default'}
+            variant={row.enrolled_at ? 'success' : 'default'}
             size="xs"
             className="max-w-full px-1.5 text-[0.65rem] sm:px-2 sm:text-xs"
           >
-            {row.is_participant ? 'Participant' : 'Subject only'}
+            {row.enrolled_at ? 'Participant' : 'Subject only'}
           </Badge>
           {row.canonical_subject_id && (
             <Badge variant="warning" size="xs" className="px-1.5 text-[0.65rem] sm:px-2 sm:text-xs">
@@ -99,20 +99,6 @@ export function SubjectsTab({ projectId }: Props) {
           )}
         </div>
       ),
-    },
-    {
-      key: 'identities',
-      header: (
-        <>
-          <span className="sm:hidden">IDs</span>
-          <span className="hidden sm:inline">Identities</span>
-        </>
-      ),
-      minWidth: 72,
-      targetWidth: 80,
-      headerClassName: COMPACT_HEADER_CLASS,
-      cellClassName: COMPACT_CELL_CLASS,
-      cell: (row) => <span className="text-xs text-muted-foreground sm:text-sm">{row.active_identity_count}</span>,
     },
     {
       key: 'created_at',
@@ -299,14 +285,14 @@ export function SubjectsTab({ projectId }: Props) {
         <Table
           className={COMPACT_TABLE_CLASS}
           columns={subjectColumns}
-          rows={subjectsQuery.data?.subjects ?? []}
+          rows={subjectsQuery.data?.items ?? []}
           getRowKey={(row) => row.id}
         />
       ) : (
         <Table
           className={COMPACT_TABLE_CLASS}
           columns={participantColumns}
-          rows={participantsQuery.data?.participants ?? []}
+          rows={participantsQuery.data?.items ?? []}
           getRowKey={(row) => row.id}
         />
       )}

@@ -4,7 +4,7 @@ import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
 import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
 import type { components } from '@/api/generated/schema'
 
-export type ProjectRoleOut = components['schemas']['ProjectRoleResponses']
+export type ProjectRoleOut = components['schemas']['RoleResponse']
 
 const roleKeys = {
   list: (projectId: number) => ['roles', 'project', projectId] as const,
@@ -15,7 +15,7 @@ export function useProjectRoles(projectId: number | null) {
     queryKey: roleKeys.list(projectId ?? 0),
     enabled: projectId != null && projectId > 0,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/studio/projects/{project_id}/roles', {
+      const { data, error } = await apiClient.GET('/projects/{project_id}/roles', {
         params: { path: { project_id: projectId! } },
       })
       if (error) throw error
@@ -28,8 +28,8 @@ export function useProjectRoles(projectId: number | null) {
 export function useCreateProjectRole(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (body: components['schemas']['CreateProjectRoleRequest']) => {
-      const { data, error } = await apiClient.POST('/api/v1/studio/projects/{project_id}/roles', {
+    mutationFn: async (body: components['schemas']['CreateRoleRequest']) => {
+      const { data, error } = await apiClient.POST('/projects/{project_id}/roles', {
         params: { path: { project_id: projectId } },
         body,
       })
@@ -45,8 +45,8 @@ export function useCreateProjectRole(projectId: number) {
 export function useUpdateProjectRole(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ roleId, body }: { roleId: number; body: components['schemas']['UpdateProjectRoleRequest'] }) => {
-      const { data, error } = await apiClient.PATCH('/api/v1/studio/projects/{project_id}/roles/{role_id}', {
+    mutationFn: async ({ roleId, body }: { roleId: number; body: components['schemas']['UpdateRoleRequest'] }) => {
+      const { data, error } = await apiClient.PATCH('/projects/{project_id}/roles/{role_id}', {
         params: { path: { project_id: projectId, role_id: roleId } },
         body,
       })
@@ -63,7 +63,7 @@ export function useDeleteProjectRole(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (roleId: number) => {
-      const { error } = await apiClient.DELETE('/api/v1/studio/projects/{project_id}/roles/{role_id}', {
+      const { error } = await apiClient.DELETE('/projects/{project_id}/roles/{role_id}', {
         params: { path: { project_id: projectId, role_id: roleId } },
       })
       if (error) throw error

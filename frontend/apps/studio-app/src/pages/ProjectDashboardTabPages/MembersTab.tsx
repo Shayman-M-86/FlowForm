@@ -126,7 +126,7 @@ export function MembersTab({ projectId }: Props) {
     if (!email) return
     const roleId = projectRoleIdFromUiId(selectedInviteRoleId)
     sendInvitation.mutate(
-      { email, role_id: roleId, invite_message: newMessage.trim() || null },
+      { email, role_id: roleId, message: newMessage.trim() || null },
       {
         onSuccess: () => {
           setInviteSentTo(email)
@@ -175,9 +175,9 @@ export function MembersTab({ projectId }: Props) {
       cell: (row) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">
-            {row.user.display_name ?? row.user.email}
+            {row.display_name ?? row.email}
           </p>
-          <p className="truncate text-xs text-muted-foreground">{row.user.email}</p>
+          <p className="truncate text-xs text-muted-foreground">{row.email}</p>
         </div>
       ),
     },
@@ -223,8 +223,8 @@ export function MembersTab({ projectId }: Props) {
         if (role?.isSystemRole || !canManageMembers) return null
         return (
           <MemberRoleActions
-            memberName={row.user.display_name ?? row.user.email}
-            memberEmail={row.user.email}
+            memberName={row.display_name ?? row.email}
+            memberEmail={row.email}
             editRoleLabel="Edit project role"
             roles={assignableRoles}
             selectedRoleId={row.role_id === null ? undefined : String(row.role_id)}
@@ -258,7 +258,7 @@ export function MembersTab({ projectId }: Props) {
       header: 'Email',
       minWidth: 120,
       cell: (row) => (
-        <p className="truncate text-xs text-foreground">{row.invited_email}</p>
+        <p className="truncate text-xs text-foreground">{row.email}</p>
       ),
     },
     {
@@ -439,7 +439,7 @@ export function MembersTab({ projectId }: Props) {
       >
         {memberToRemove && (
           <p className="text-base leading-6 text-foreground">
-            Are you sure you want to remove {memberToRemove.user.display_name ?? memberToRemove.user.email} from this project?
+            Are you sure you want to remove {memberToRemove.display_name ?? memberToRemove.email} from this project?
           </p>
         )}
       </Modal>
@@ -464,7 +464,7 @@ export function MembersTab({ projectId }: Props) {
       >
         {invitationToRevoke && (
           <p className="text-base leading-6 text-foreground">
-            Revoke the invitation for {invitationToRevoke.invited_email}? They will no longer be able to accept it.
+            Revoke the invitation for {invitationToRevoke.email}? They will no longer be able to accept it.
           </p>
         )}
       </Modal>

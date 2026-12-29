@@ -19,9 +19,7 @@ set -Eeuo pipefail
 #   scripts/dev/start-dev-stack.sh --yes        # no prompt (for automation)
 #   scripts/dev/start-dev-stack.sh --keep-data  # preserve volumes
 #
-# Mock data is not loaded here — run scripts/dev/load-core-mock-data.sh and
-# scripts/dev/load-response-mock-data.sh afterwards, or use
-# scripts/dev/bootstrap-dev-and-load-mocks.sh.
+# Fresh schemas and the permission catalogue are initialised automatically.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
@@ -70,7 +68,7 @@ SECRET_DIR="${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR}/flowform-secrets}"
 if (( ! KEEP_DATA && ! ASSUME_YES )); then
   if [[ -t 0 ]]; then
     printf '\nThis deletes the dev Postgres volumes; all local dev data\n'
-    printf 'and any loaded mock data will be lost. Use --keep-data to skip.\n'
+    printf 'and collected responses will be lost. Use --keep-data to skip.\n'
     read -r -p 'Continue? [y/N] ' reply
     [[ "$reply" =~ ^[Yy]$ ]] || die "aborted"
   else
@@ -82,6 +80,17 @@ fi
 # 1 + 2. Secrets. generate-secrets.sh never overwrites an existing file, so
 # the persisted DB passwords stay in sync with the volumes they initialise.
 # ---------------------------------------------------------------------------
+export FLOWFORM_SECRET_DIR="$SECRET_DIR"
+export AWS_PROFILE="${AWS_PROFILE:-flowform-dev}"
+docker compose -f "$COMPOSE_FILE" config --format json | python3 -c '
+import json, sys
+env = json.load(sys.stdin)["services"]["backend"]["environment"]
+keys = [env.get(key) for key in ("FLOWFORM_ENCRYPTION_KMS_KEY_ARN", "FLOWFORM_ENCRYPTION_LINKAGE_KMS_KEY_ARN")]
+if not all(keys) or keys[0] == keys[1] or any("replace-" in value for value in keys):
+    raise SystemExit("Provide distinct survey and linkage KMS key ARNs in dev configuration.")
+if not env.get("FLOWFORM_AUTH0_MGMT_ID"):
+    raise SystemExit("Provide FLOWFORM_AUTH0_MGMT_ID in infra/env/dev/.backend.env.")
+'
 log "Generating machine-local dev secrets (existing files are kept)..."
 bash "$GENERATE_SCRIPT" dev
 
@@ -90,21 +99,18 @@ if ! FLOWFORM_SECRET_DIR="$SECRET_DIR" bash "$FETCH_SCRIPT"; then
   die "secret fetch failed — is your 'aws login --profile ${AWS_PROFILE:-flowform-dev}' session current?"
 fi
 
-export FLOWFORM_SECRET_DIR="$SECRET_DIR"
-
 # ---------------------------------------------------------------------------
 # 3. Recreate the stack.
 # ---------------------------------------------------------------------------
 if (( KEEP_DATA )); then
-  log "Stopping stack (volumes preserved)..."
-  docker compose -f "$COMPOSE_FILE" down
+  log "Keeping existing local API volumes..."
 else
   log "Stopping stack and deleting Postgres volumes..."
   docker compose -f "$COMPOSE_FILE" down -v
 fi
 
 log "Building and starting the stack..."
-docker compose -f "$COMPOSE_FILE" up -d --build
+docker compose -f "$COMPOSE_FILE" up -d --build --wait --wait-timeout 150
 
 log "Stack is up. FLOWFORM_SECRET_DIR=${FLOWFORM_SECRET_DIR}"
 printf '\nExport this in your shell rc so plain "docker compose" works too:\n'

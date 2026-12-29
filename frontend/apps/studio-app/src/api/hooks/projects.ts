@@ -4,7 +4,7 @@ import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
 import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
 import type { components } from '@/api/generated/schema'
 
-export type Project = components['schemas']['ProjectResponses']
+export type Project = components['schemas']['ProjectResponse']
 
 const projectKeys = {
   all: () => ['projects'] as const,
@@ -15,7 +15,7 @@ export function useProjects(enabled = true) {
     queryKey: projectKeys.all(),
     enabled,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/studio/projects')
+      const { data, error } = await apiClient.GET('/projects')
       if (error) throw error
       return data
     },
@@ -39,7 +39,7 @@ export function useCreateProject() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: components['schemas']['CreateProjectRequest']) => {
-      const { data, error } = await apiClient.POST('/api/v1/studio/projects', { body })
+      const { data, error } = await apiClient.POST('/projects', { body })
       if (error) throw error
       return data
     },
@@ -53,7 +53,7 @@ export function useUpdateProject(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: components['schemas']['UpdateProjectRequest']) => {
-      const { data, error } = await apiClient.PATCH('/api/v1/studio/projects/{project_id}', {
+      const { data, error } = await apiClient.PATCH('/projects/{project_id}', {
         params: { path: { project_id: projectId } },
         body,
       })
@@ -70,7 +70,7 @@ export function useDeleteProject() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (projectId: number) => {
-      const { error } = await apiClient.DELETE('/api/v1/studio/projects/{project_id}', {
+      const { error } = await apiClient.DELETE('/projects/{project_id}', {
         params: { path: { project_id: projectId } },
       })
       if (error) throw error

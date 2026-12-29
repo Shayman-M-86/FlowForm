@@ -1,3 +1,4 @@
+import { apiClient } from '@/api/client'
 import { useMemo, useRef, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import {
@@ -365,8 +366,12 @@ function AccessSidebarSummary({
 
 // ── Links section ─────────────────────────────────────────────────────────────
 
-function linkUrl(link: SurveyAccessLinkOut): string {
-  return `${window.location.origin}/respond/${link.token}`
+async function linkUrl(projectId: number, surveyId: number, linkId: string) {
+  const { data, error } = await apiClient.GET('/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url', {
+    params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } },
+  })
+  if (error) throw error
+  return data.url
 }
 
 function LinkCard({
@@ -393,10 +398,20 @@ function LinkCard({
   const sendEmail = useSendLinkEmail(projectId, surveyId)
   const [emailSent, setEmailSent] = useState(false)
   const [emailError, setEmailError] = useState<string | null>(null)
-  const url = linkUrl(link)
+  const [url, setUrl] = useState('')
+  async function readUrl() {
+    const address = await linkUrl(projectId, surveyId, link.id)
+    setUrl(address)
+    return address
+  }
 
-  function copyLink() {
-    navigator.clipboard.writeText(url).catch(() => {})
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(await readUrl())
+    } catch {
+      setEmailError('Unable to copy the invitation. Check link access and clipboard permissions.')
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -408,7 +423,7 @@ function LinkCard({
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <LinkStateBadge state={status} />
-            {link.link_type === 'authenticated' && (
+            {link.require_authentication && (
               <Badge variant="muted" size="xs">Requires sign-in</Badge>
             )}
           </div>
@@ -422,7 +437,7 @@ function LinkCard({
           <div className="min-w-0 flex-1">
             <p className="min-w-3 text-sm font-medium text-foreground">{link.name}</p>
             <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              {link.assigned_participant_id && (
+              {link.assigned_subject_id && (
                 <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                   <MailCheck size={13} strokeWidth={2} aria-hidden="true" className="shrink-0 text-muted-foreground" />
                   <span className="truncate">Assigned</span>
@@ -446,9 +461,9 @@ function LinkCard({
                   holding the page open. */}
               <p
                 className="min-w-0 flex-1 basis-[16rem] truncate text-right font-mono text-xs text-muted-foreground [contain:inline-size]"
-                title={url}
+                title={url || "Use Copy to get a signed link"}
               >
-                {url}
+                {url || "Use Copy to get a signed link"}
               </p>
             </div>
           </div>
@@ -505,7 +520,7 @@ function LinkCard({
                               <span>Show QR code</span>
                             </Button>
                           ),
-                          onSelect: () => setQrOpen(true),
+                          onSelect: () => void readUrl().then(() => setQrOpen(true)).catch(() => setEmailError('Unable to load survey URL.')),
                         },
                         {
                           key: 'toggle',
@@ -532,7 +547,7 @@ function LinkCard({
                           ),
                           onSelect: () => onToggle(link.id, !link.is_active),
                         },
-                        ...(link.assigned_participant_id && link.emailed_at ? [{
+                        ...(link.assigned_subject_id && link.emailed_at ? [{
                           key: 'resend-email',
                           content: (
                             <Button
@@ -625,7 +640,7 @@ function LinkCard({
                   setEmailError(null)
                   sendEmail.mutate(link.id, {
                     onSuccess: (data) => {
-                      if (data.message_id) {
+                      if (data.emailed_at) {
                         setEmailSent(true)
                       } else {
                         setEmailError('Email delivery is disabled, so no email was sent.')
@@ -653,8 +668,8 @@ function LinkCard({
           <div className="grid gap-2">
             <p className="text-sm text-foreground">
               {link.emailed_at
-                ? <>Resend the survey link for <span className="font-semibold">{link.name}</span> to <span className="font-semibold">{link.assigned_participant_email}</span>? The previous email was sent on {formatDate(link.emailed_at)}.</>
-                : <>Send the survey link for <span className="font-semibold">{link.name}</span> to <span className="font-semibold">{link.assigned_participant_email}</span>?</>}
+                ? <>Resend the survey link for <span className="font-semibold">{link.name}</span> to <span className="font-semibold">{link.assigned_subject_email}</span>? The previous email was sent on {formatDate(link.emailed_at)}.</>
+                : <>Send the survey link for <span className="font-semibold">{link.name}</span> to <span className="font-semibold">{link.assigned_subject_email}</span>?</>}
             </p>
             {emailError && (
               <p className="text-sm text-destructive">{emailError}</p>
@@ -727,13 +742,13 @@ function LinksSection({
     try {
       const result = await createLink.mutateAsync({
         name: form.name.trim(),
-        link_type: requiresAuth ? 'authenticated' : form.type === 'private_invite_link' ? 'private' : 'general',
+        require_authentication: requiresAuth,
         assignment_source: 'manual',
-        assigned_participant_id: form.assignedParticipantId,
+        assigned_subject_id: form.assignedParticipantId,
         expires_at: form.expiresAt ? `${form.expiresAt}T00:00:00Z` : null,
       })
       setCreateLinkOpen(false)
-      setCreatedTokenUrl(`${window.location.origin}/respond/${result.link.token}`)
+      setCreatedTokenUrl(await linkUrl(projectId, surveyId, result.id))
     } catch {
       setLinkError('Failed to create link. Please try again.')
     }
@@ -937,7 +952,7 @@ function LinksSection({
                   onValueChange={(value) => setForm((current) => ({ ...current, assignedParticipantId: value || null }))}
                   options={[
                     { value: '', label: 'Select a participant…' },
-                    ...(participantsQuery.data?.participants ?? []).map((p) => ({
+                    ...(participantsQuery.data?.items ?? []).map((p) => ({
                       value: p.id,
                       label: `${p.email ?? 'No email'} — ${p.subject_code}`,
                     })),
@@ -1223,9 +1238,9 @@ function MembersSection({ projectId, surveyId, canEdit }: { projectId: number; s
       cell: (member) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">
-            {member.user.display_name ?? member.user.email}
+            {member.display_name ?? member.email}
           </p>
-          <p className="truncate text-2xs text-muted-foreground">{member.user.email}</p>
+          <p className="truncate text-2xs text-muted-foreground">{member.email}</p>
         </div>
       ),
     },
@@ -1277,8 +1292,8 @@ function MembersSection({ projectId, surveyId, canEdit }: { projectId: number; s
       cellClassName: 'flex justify-center px-0',
       cell: (member: MemberRow) => (
         <MemberRoleActions
-          memberName={member.user.display_name ?? member.user.email}
-          memberEmail={member.user.email}
+          memberName={member.display_name ?? member.email}
+          memberEmail={member.email}
           editRoleLabel="Edit survey role"
           roles={surveyRoles.map((r) => ({
             id: String(r.id),
@@ -1491,7 +1506,7 @@ export function SurveyAccessTab() {
 
   const projectId = project?.id ?? 0
   const surveyId = survey?.id ?? 0
-  const savedAccessMode = (survey?.visibility ?? 'link_only') as SurveyAccessMode
+  const savedAccessMode = survey?.visibility === 'general' ? 'public' : 'link_only'
   const canEdit = useHasProjectPermission(project?.id ?? null, 'survey:edit')
 
   function showAccessToast(message: string, variant: 'success' | 'error') {
@@ -1502,11 +1517,10 @@ export function SurveyAccessTab() {
   async function handleModeChange(mode: SurveyAccessMode, publicSlug: string | null): Promise<boolean> {
     try {
       const updatedSurvey = await updateSurvey.mutateAsync({
-        visibility: mode,
-        title: null,
+        visibility: mode === 'public' ? 'general' : 'link_only',
         public_slug: mode === 'public' ? publicSlug : null,
       })
-      showAccessToast(`Access mode changed to ${SURVEY_ACCESS_MODES[updatedSurvey.visibility].label}.`, 'success')
+      showAccessToast(`Access mode changed to ${SURVEY_ACCESS_MODES[updatedSurvey.visibility === 'general' ? 'public' : 'link_only'].label}.`, 'success')
       return true
     } catch {
       showAccessToast('Failed to change access mode. Please check the public URL slug and try again.', 'error')

@@ -1,8 +1,8 @@
 // frontend/apps/studio-app/src/auth/bootstrap/session.ts
-import type { CurrentUserResponses } from '@/api/generated/schema'
+import type { ProfileResponse } from '@/api/generated/schema'
 
-const BOOTSTRAP_KEY = 'flowform.bootstrapped'
-const USER_KEY = 'flowform.user'
+const BOOTSTRAP_KEY = 'flowform.api.bootstrapped'
+const USER_KEY = 'flowform.api.user'
 const AVATAR_KEY = 'flowform.avatar'
 
 export function getBootstrappedUserId(): string | null {
@@ -31,7 +31,7 @@ export function clearBootstrapped(): void {
   }
 }
 
-export function saveUserToSession(user: CurrentUserResponses, avatarUrl: string | null): void {
+export function saveUserToSession(user: ProfileResponse, avatarUrl: string | null): void {
   try {
     window.sessionStorage.setItem(USER_KEY, JSON.stringify(user))
     if (avatarUrl) {
@@ -44,10 +44,10 @@ export function saveUserToSession(user: CurrentUserResponses, avatarUrl: string 
   }
 }
 
-export function getUserFromSession(): CurrentUserResponses | null {
+export function getUserFromSession(): ProfileResponse | null {
   try {
     const raw = window.sessionStorage.getItem(USER_KEY)
-    return raw ? (JSON.parse(raw) as CurrentUserResponses) : null
+    return raw ? (JSON.parse(raw) as ProfileResponse) : null
   } catch {
     return null
   }

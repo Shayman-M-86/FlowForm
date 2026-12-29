@@ -1,216 +1,115 @@
-import { useState } from 'react'
-import { MemoryRouter } from 'react-router-dom'
-import { useNavigate, useParams } from '@tanstack/react-router'
-import { NodePage, type SurveyNode } from '@flowform/builder'
-import { Button, Modal, Spinner, Toast } from '@flowform/ui'
-import { useGenerateAiImport } from '@/api/hooks/nodes'
-import { useCreatePublicLink, usePublicLinks } from '@/api/hooks/links'
-import { useUpdateSurvey } from '@/api/hooks/surveys'
-import { PublishSuccessModal } from '@/components/PublishSuccessModal'
-import { StudioAiImportModal } from '@/components/StudioAiImportModal'
-import {
-  SurveyBuilderArchivedPanel,
-  SurveyBuilderNoVersionsPanel,
-  SurveyBuilderPublishedNoDraftPanel,
-  SurveyBuilderVersionToolbar,
-} from '@/components/SurveyBuilderTabChrome'
-import { defaultLinkName } from '@/lib/surveyNames'
-import { useSurveyBuilderController } from './useSurveyBuilderController'
+import { useReducer, useState } from 'react'
+import { useParams } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { Button } from '@flowform/ui'
+import { apiClient } from '@/api/client'
+import { useProject } from '@/api/hooks/projects'
+import { useSurvey } from '@/api/hooks/surveys'
+import { useSurveyVersions, useVersionContent, useCreateSurveyVersion, useCopyVersionToDraft, usePublishSurveyVersion } from '@/api/hooks/versions'
+import { useHasSurveyPermission } from '@/api/hooks/permissions'
+import { SurveyBuilder } from '@/survey/builder'
+import { FormFiller } from '@/survey/filler'
+import { surveyReducer } from '@/survey/surveyReducer'
+import { serialize, deserialize } from '@/survey/document'
+import { createResponse, commitAnswer } from '@/survey/model/response'
+import { uid } from '@/survey/utils/ids'
+import type { BuilderSelection, SurveyBuilderController } from '@/survey/contracts/surfaces'
+import type { SurveyDefinition } from '@/survey/model/survey'
+import type { SurveyContent } from '@/api/generated/schema'
 
 export function SurveyBuilderTab() {
-  const builder = useSurveyBuilderController()
-  const navigate = useNavigate()
   const { slug, surveySlug } = useParams({ from: '/_studio/projects/$slug/surveys/$surveySlug/builder' })
-  const generateAiImport = useGenerateAiImport(
-    builder.projectId,
-    builder.surveyId > 0 ? builder.surveyId : null,
-    builder.selectedVersion?.status === 'draft' ? builder.selectedVersion.version_number : null,
-  )
-  const createLink = useCreatePublicLink(builder.projectId, builder.surveyId > 0 ? builder.surveyId : null)
-  const updateSurvey = useUpdateSurvey(builder.projectId, builder.surveyId > 0 ? String(builder.surveyId) : null)
-  const [debugOpen, setDebugOpen] = useState(false)
-  const [aiOpen, setAiOpen] = useState(false)
-  const [publishOpen, setPublishOpen] = useState(false)
-  // Existing links are only needed to number the general link's default name.
-  const { data: existingLinks = [] } = usePublicLinks(
-    publishOpen ? builder.projectId : null,
-    builder.surveyId > 0 ? builder.surveyId : null,
-  )
+  const { data: project } = useProject(slug)
+  const { data: survey } = useSurvey(slug, surveySlug)
+  const projectId = project?.id ?? 0, surveyId = Number(surveySlug)
+  const versions = useSurveyVersions(projectId, surveyId)
+  const create = useCreateSurveyVersion(projectId, surveyId)
+  const copy = useCopyVersionToDraft(projectId, surveyId)
+  const draft = versions.data?.find(v => v.status === 'draft')
+  const latest = versions.data?.find(v => v.status === 'published')
+  const detail = useVersionContent(projectId, surveyId, draft?.version_number ?? null)
+  if (versions.isError || detail.isError) return <p role="alert">Unable to load the survey draft.</p>
+  if (!project || !survey || versions.isPending) return <p>Loading survey…</p>
+  if (!draft) return <div className="p-6">
+    <Button disabled={create.isPending || copy.isPending} onClick={() => latest ? copy.mutate(latest.version_number) : create.mutate()}>
+      {latest ? 'Edit a copy of the published version' : 'Create draft'}
+    </Button>
+    {(create.isError || copy.isError) && <p role="alert">Could not create a draft. Refresh the survey and try again.</p>}
+  </div>
+  if (!detail.data) return <p>Loading draft…</p>
+  return <Editor key={detail.data.id} projectId={projectId} surveyId={surveyId} version={draft.version_number}
+    revision={detail.data.revision} projectName={project.name} title={survey.title} content={detail.data.content} />
+}
 
-  function handleAiImport(imported: SurveyNode[]) {
-    builder.setNodes(imported)
-    setAiOpen(false)
+function Editor({ projectId, surveyId, version, revision, projectName, title, content }: {
+  projectId: number; surveyId: number; version: number; revision: number; projectName: string; title: string; content: SurveyContent | null
+}) {
+  const client = useQueryClient()
+  const publish = usePublishSurveyVersion(projectId, surveyId)
+  const canPublish = useHasSurveyPermission(projectId, surveyId, 'survey:publish')
+  const [survey, dispatch] = useReducer(surveyReducer, null, () => deserialize(content ?? {
+    title, sections: [{ id: uid('section'), title: 'Section 1', blocks: [] }],
+  }, String(version), projectName))
+  const [selection, select] = useState<BuilderSelection>({ sectionId: null, blockId: null })
+  const [collapsedSections, collapse] = useState(new Set<string>())
+  const [preview, setPreview] = useState(false)
+  const [outline, setOutline] = useState(false)
+  const [savedRevision, setRevision] = useState(revision)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const controller: SurveyBuilderController = {
+    survey, dispatch, selection, collapsedSections,
+    selectBlock(sectionId, blockId) {
+      select({ sectionId, blockId })
+      if (collapsedSections.has(sectionId)) controller.toggleSectionCollapsed(sectionId)
+    },
+    selectSection: sectionId => select({ sectionId, blockId: null }),
+    clearSelection: () => select({ sectionId: null, blockId: null }),
+    toggleSectionCollapsed(sectionId) {
+      const next = new Set(collapsedSections)
+      if (!next.delete(sectionId)) next.add(sectionId)
+      collapse(next)
+    },
   }
-
-  async function handlePublish() {
-    if (await builder.publishDraft()) setPublishOpen(true)
+  async function save(publishing: boolean) {
+    setSaving(true)
+    setMessage('')
+    try {
+      const { data, error } = await apiClient.PUT('/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content', {
+        params: { path: { project_id: projectId, survey_id: surveyId, version_number: version } },
+        body: { content: serialize(survey), expected_revision: savedRevision },
+      })
+      if (error) throw Error(error.detail)
+      setRevision(data.revision)
+      if (publishing) await publish.mutateAsync(version)
+      await client.invalidateQueries({ queryKey: ['versions', 'project', projectId, 'survey', surveyId] })
+      await client.invalidateQueries({ queryKey: ['surveys', 'project', projectId] })
+      setMessage(publishing ? 'Published' : 'Draft saved')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to save or publish. Check the draft and try again.')
+    } finally { setSaving(false) }
   }
+  return <div className="flex h-[calc(100dvh-12rem)] min-h-[32rem] flex-col">
+    <div className="flex flex-wrap items-center gap-2 border-b p-2">
+      <Button variant="ghost" className="md:hidden" onClick={() => setOutline(true)}>Outline</Button>
+      <input aria-label="Survey heading" className="min-w-0 flex-1" value={survey.title}
+        onChange={event => dispatch({ type: 'survey.setTitle', title: event.target.value })} />
+      <span role="status">{message}</span>
+      <Button variant="secondary" onClick={() => setPreview(!preview)}>{preview ? 'Edit' : 'Preview'}</Button>
+      <Button disabled={saving} onClick={() => void save(false)}>Save draft</Button>
+      {canPublish && <Button disabled={saving} onClick={() => void save(true)}>Publish</Button>}
+    </div>
+    <div className="min-h-0 flex-1" inert={saving}>
+      {preview ? <Preview survey={survey} /> : <SurveyBuilder controller={controller} outlineOpen={outline} onOutlineOpenChange={setOutline} />}
+    </div>
+  </div>
+}
 
-  async function createGeneralLink(): Promise<string> {
-    if (builder.surveyVisibility === 'private') {
-      await updateSurvey.mutateAsync({ title: null, visibility: 'link_only', public_slug: null })
-    }
-    const result = await createLink.mutateAsync({
-      name: defaultLinkName('general_link', existingLinks),
-      link_type: 'general',
-      assignment_source: 'manual',
-      assigned_participant_id: null,
-      expires_at: null,
-    })
-    return result.url
-  }
-
-  function viewLiveResponses() {
-    setPublishOpen(false)
-    void navigate({
-      to: '/projects/$slug/surveys/$surveySlug/responses',
-      params: { slug, surveySlug },
-      search: { status: 'in_progress' },
-    })
-  }
-
-  if (builder.isLoading) {
-    return (
-      <div className="flex justify-center py-16">
-        <Spinner size={20} />
-      </div>
-    )
-  }
-
-  return (
-    <section className="grid gap-0">
-      {builder.toast && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-sm">
-          <Toast variant={builder.toast.variant} onClose={builder.dismissToast}>
-            {builder.toast.message}
-          </Toast>
-        </div>
-      )}
-
-      <Modal
-        open={builder.pendingSwitch != null}
-        onClose={builder.cancelSwitch}
-        title="Unsaved changes"
-        width={420}
-        footer={(
-          <div className="flex w-full items-center justify-between gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={builder.cancelSwitch}>
-              Keep editing
-            </Button>
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={builder.confirmSwitch}>
-                Discard changes
-              </Button>
-              <Button type="button" variant="primary" size="sm" disabled={builder.isSaving} onClick={() => void builder.saveAndSwitch()}>
-                {builder.isSaving ? 'Saving...' : 'Save and switch'}
-              </Button>
-            </div>
-          </div>
-        )}
-      >
-        <p className="text-sm text-muted-foreground">
-          You have unsaved changes to this draft. What would you like to do before switching versions?
-        </p>
-      </Modal>
-
-      <SurveyBuilderVersionToolbar
-        versions={builder.versions}
-        selectedVersion={builder.selectedVersion}
-        canEdit={builder.canEdit}
-        canPublish={builder.canPublish}
-        canArchive={builder.canArchive}
-        isDirty={builder.isDirty}
-        isCreating={builder.isCreating}
-        isCopying={builder.isCopying}
-        isSaving={builder.isSaving}
-        isPublishing={builder.isPublishing}
-        isArchiving={builder.isArchiving}
-        onSelectVersion={builder.selectVersion}
-        onCreateDraft={() => void builder.createDraft()}
-        onCopyToDraft={() => void builder.copyToDraft()}
-        onAiImport={() => setAiOpen(true)}
-        onSave={() => void builder.saveDraft()}
-        onPublish={() => void handlePublish()}
-        onArchive={() => void builder.archiveVersion()}
-      />
-
-      {builder.isError ? (
-        <div className="px-6 py-8 md:px-16">
-          <p className="text-sm text-destructive">Failed to load the survey builder.</p>
-        </div>
-      ) : !builder.selectedVersion ? (
-        <SurveyBuilderNoVersionsPanel
-          canEdit={builder.canEdit}
-          isCreating={builder.isCreating}
-          onCreateDraft={() => void builder.createDraft()}
-        />
-      ) : builder.selectedVersion.status === 'draft' ? (
-        <MemoryRouter>
-          <NodePage
-            nodes={builder.nodes}
-            disabled={!builder.canEdit || builder.isSaving}
-            onNodesChange={builder.setNodes}
-            invalidNodeIds={builder.invalidNodeIds}
-          />
-        </MemoryRouter>
-      ) : builder.selectedVersion.status === 'published' ? (
-        <>
-          <SurveyBuilderPublishedNoDraftPanel
-            publishedVersion={builder.selectedVersion}
-            canEdit={builder.canEdit}
-            isCopying={builder.isCopying}
-            onCopyToDraft={() => void builder.copyToDraft()}
-          />
-          <MemoryRouter>
-            <NodePage
-              nodes={builder.nodes}
-              disabled
-              readOnly
-              onNodesChange={() => undefined}
-            />
-          </MemoryRouter>
-        </>
-      ) : (
-        <SurveyBuilderArchivedPanel version={builder.selectedVersion} />
-      )}
-
-      {aiOpen && (
-        <StudioAiImportModal
-          open={aiOpen}
-          hasExistingNodes={builder.nodes.length > 0}
-          onClose={() => setAiOpen(false)}
-          onGenerate={(prompt) => generateAiImport.mutateAsync(prompt)}
-          onImport={handleAiImport}
-        />
-      )}
-
-      {publishOpen && (
-        <PublishSuccessModal
-          open={publishOpen}
-          canCreateLink={builder.canEdit}
-          requiresLinkOnly={builder.surveyVisibility === 'private'}
-          onClose={() => setPublishOpen(false)}
-          onCreateLink={createGeneralLink}
-          onViewResponses={viewLiveResponses}
-        />
-      )}
-
-      {import.meta.env.DEV && (
-        <div className="fixed bottom-6 left-6 z-50 max-w-sm font-mono text-xs">
-          <button
-            type="button"
-            onClick={() => setDebugOpen((o) => !o)}
-            className="rounded bg-black/70 px-2 py-1 text-white backdrop-blur"
-          >
-            {debugOpen ? '▼ nodes' : '▶ nodes'} ({builder.nodes.length})
-          </button>
-          {debugOpen && (
-            <pre className="mt-1 max-h-96 overflow-auto rounded bg-black/80 p-3 text-green-400 backdrop-blur">
-              {JSON.stringify(builder.nodes, null, 2)}
-            </pre>
-          )}
-        </div>
-      )}
-    </section>
-  )
+function Preview({ survey }: { survey: SurveyDefinition }) {
+  const [response, update] = useState(() => createResponse(survey.versionId, crypto.randomUUID()))
+  return <FormFiller controller={{ survey, response, answerSavedAt: null,
+    saveAnswer: (id, value) => update(current => commitAnswer(current, id, value)),
+    completeResponse: outcome => update(current => ({ ...current, status: 'completed', outcome })),
+    restartResponse: () => update(createResponse(survey.versionId, crypto.randomUUID())),
+  }} />
 }

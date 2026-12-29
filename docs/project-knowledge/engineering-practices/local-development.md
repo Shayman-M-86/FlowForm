@@ -5,11 +5,13 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [tooling, infrastructure]
 related_code:
   - "../../../scripts/dev/start-dev-stack.sh"
   - "../../../scripts/secrets/fetch-dev-secrets.sh"
+  - "../../../scripts/dev/hybrid-local/sample.py"
+  - "../../../scripts/dev/test-local-api.sh"
   - "../../../frontend/package.json"
 change_triggers:
   - "../../../infra/containers/runtime/development/compose/compose.yml"
@@ -42,31 +44,37 @@ source + local configuration + runtime secrets
 
 ## Working model
 
-The repository development entry point prepares the required local identity,
-configuration, and secrets before starting the backend and database runtime.
-Frontend development servers run separately against that runtime, and optional
-fixtures can populate disposable local data. The owning scripts and Compose
-definitions document the exact sequence, mounts, and prerequisites.
+Start with [Hybrid Local](../../../README.md#hybrid-local) for configuration
+templates, prerequisites and the account bootstrap. The development Compose
+project runs the Litestar API and separate core and response PostgreSQL
+services. Run Studio and the public site as separate pnpm processes. Studio
+serves the editor, preview and respondent routes. The public demo stores its
+own browser-local draft.
 
 ## Inputs, state, and recovery
 
-Inputs include gitignored development environment files, login state, runtime
-secret files, source, and optional mock SQL. Durable local state can include
-images, database volumes, dependencies, and build caches. Treat a volume reset
-as destructive and use it only for confirmed disposable data.
+Use fresh API volumes. The PostgreSQL entry points load the two schema
+snapshots from `backend/schema/` and the API seeds permissions before serving
+requests. The local volume names isolate this schema from earlier development
+databases. Stop the stack with `scripts/dev/stop-dev-stack.sh` and restart
+with `scripts/dev/start-dev-stack.sh --keep-data`. A reset discards local
+accounts, projects and submissions.
 
-When login expires or runtime secrets disappear, refresh the login and rerun
-the repository secret-fetch workflow. Diagnose configuration and service
-failures through rendered Compose configuration and targeted service logs before
-recreating state. Infrastructure pages own the current secret and container
-boundary rather than this workflow duplicating it.
+Keep generated database passwords and signing keys with the local volumes.
+The fetch script copies them to tmpfs and reads the management credential from
+the dev secrets profile. Login and permissions require the correct Auth0
+audience and user claim. Publishing and submission require separate survey
+and linkage KMS keys. A fresh local profile must use the UUID in the signed
+access token.
 
 ## Validation boundary
 
-The retained workflow uses Compose status, backend readiness, and frontend HTTP
-checks as smoke checks. They establish selected process reachability, not
-authentication correctness, end-to-end integration, or production equivalence.
-Use [[testing|Testing workflow]] for broader component checks.
+Check Compose health and the API readiness endpoint. Use the local fixture
+scripts to publish a sample and record a response, then review its answers in
+Studio. Verify the authenticated builder, an invitation and a public URL in
+separate browser sessions. Run `scripts/dev/test-local-api.sh` for tests
+against disposable PostgreSQL. Use [[testing|Testing workflow]] for other
+component checks. Assess deployment readiness separately.
 
 ## Related documents
 

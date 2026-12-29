@@ -24,7 +24,7 @@ export function SurveySettingsTab() {
 
   function handleSave() {
     if (!survey) return
-    updateSurvey.mutate({ title: displayTitle, visibility: null, public_slug: null })
+    updateSurvey.mutate({ title: displayTitle })
   }
 
   function handleDelete() {

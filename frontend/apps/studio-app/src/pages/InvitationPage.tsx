@@ -11,7 +11,7 @@ import {
 } from '@/api/hooks/members'
 import type { components } from '@/api/generated/schema'
 
-type ResolveResponse = components['schemas']['PublicInvitationResolveResponse']
+type ResolveResponse = components['schemas']['InvitationPreviewResponse']
 
 type PageState =
   | { phase: 'loading' }
@@ -64,7 +64,7 @@ export function InvitationPage({ token }: InvitationPageProps) {
     if (!isAuthenticated || !user?.email) {
       return { phase: 'resolved', invitation: data }
     }
-    if (user.email.toLowerCase() !== data.invited_email.toLowerCase()) {
+    if (user.email.toLowerCase() !== data.email.toLowerCase()) {
       return { phase: 'email-mismatch', invitation: data, userEmail: user.email }
     }
     return { phase: 'accepting', invitation: data }
@@ -79,19 +79,18 @@ export function InvitationPage({ token }: InvitationPageProps) {
     })
   }, [accept, projects.data])
 
-  const handleDecline = useCallback(async (invitedEmail: string) => {
+  const handleDecline = useCallback(async () => {
     setDeclining(true)
     try {
       const { data: invitations } = await myInvitations.refetch()
-      const match = invitations?.find(
-        (inv) => inv.invited_email.toLowerCase() === invitedEmail.toLowerCase()
-          && inv.status === 'pending',
+      const matches = invitations?.filter(
+        (inv) => inv.project_name === resolved.data?.project_name && inv.expires_at === resolved.data?.expires_at && inv.invited_by_name === resolved.data?.invited_by_name,
       )
-      if (!match) {
+      if (matches?.length !== 1) {
         setDeclining(false)
         return
       }
-      decline.mutate(match.id, {
+      decline.mutate(matches[0].id, {
         onSuccess: () => {
           setOutcome({ kind: 'declined', projectName: resolved.data?.project_name ?? 'the project' })
         },
@@ -100,19 +99,19 @@ export function InvitationPage({ token }: InvitationPageProps) {
     } catch {
       setDeclining(false)
     }
-  }, [decline, myInvitations, resolved.data?.project_name])
+  }, [decline, myInvitations, resolved.data])
 
   const handleSignIn = useCallback((invitation: ResolveResponse) => {
     void loginWithRedirect({
       appState: { returnTo: window.location.pathname },
-      authorizationParams: { login_hint: invitation.invited_email },
+      authorizationParams: { login_hint: invitation.email },
     })
   }, [loginWithRedirect])
 
   const handleSignUp = useCallback((invitation: ResolveResponse) => {
     void loginWithRedirect({
       appState: { returnTo: window.location.pathname },
-      authorizationParams: { login_hint: invitation.invited_email, screen_hint: 'signup' as const },
+      authorizationParams: { login_hint: invitation.email, screen_hint: 'signup' as const },
     })
   }, [loginWithRedirect])
 
@@ -141,12 +140,12 @@ export function InvitationPage({ token }: InvitationPageProps) {
           <h1 className="text-2xl font-semibold mb-3">You&rsquo;re invited</h1>
           <div className="grid gap-1 mb-6">
             <p className="text-sm text-foreground">
-              <span className="font-semibold">{state.invitation.inviter_name ?? 'A team member'}</span>
+              <span className="font-semibold">{state.invitation.invited_by_name ?? 'A team member'}</span>
               {' '}has invited you to join{' '}
               <span className="font-semibold">{state.invitation.project_name}</span>.
             </p>
             <p className="text-xs text-muted-foreground">
-              Invitation sent to {state.invitation.invited_email}
+              Invitation sent to {state.invitation.email}
             </p>
           </div>
           <div className="flex flex-col gap-3">
@@ -165,7 +164,7 @@ export function InvitationPage({ token }: InvitationPageProps) {
         <CenteredCard>
           <h1 className="text-2xl font-semibold mb-3">Wrong account</h1>
           <p className="text-muted-foreground text-sm mb-6">
-            This invitation was sent to <span className="font-semibold">{state.invitation.invited_email}</span>,
+            This invitation was sent to <span className="font-semibold">{state.invitation.email}</span>,
             but you&rsquo;re signed in as <span className="font-semibold">{state.userEmail}</span>.
             Please sign in with the correct account.
           </p>
@@ -181,7 +180,7 @@ export function InvitationPage({ token }: InvitationPageProps) {
           <h1 className="text-2xl font-semibold mb-3">Welcome to FlowForm</h1>
           <div className="grid gap-1 mb-6">
             <p className="text-sm text-foreground">
-              <span className="font-semibold">{state.invitation.inviter_name ?? 'A team member'}</span>
+              <span className="font-semibold">{state.invitation.invited_by_name ?? 'A team member'}</span>
               {' '}has invited you to join{' '}
               <span className="font-semibold">{state.invitation.project_name}</span>.
             </p>
@@ -189,7 +188,7 @@ export function InvitationPage({ token }: InvitationPageProps) {
           <div className="flex gap-3">
             <Button
               variant="secondary"
-              onClick={() => void handleDecline(state.invitation.invited_email)}
+              onClick={() => void handleDecline()}
               disabled={declining || accept.isPending}
             >
               {declining ? 'Declining…' : 'Decline'}

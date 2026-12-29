@@ -14,6 +14,7 @@ import { Route as RespondentRouteImport } from './routes/_respondent'
 import { Route as StudioRouteImport } from './routes/_studio'
 import { Route as StudioIndexRouteImport } from './routes/_studio/index'
 import { Route as PublicInvitationsTokenRouteImport } from './routes/_public/invitations/$token'
+import { Route as RespondentRespondIndexRouteImport } from './routes/_respondent/respond/index'
 import { Route as RespondentRespondTokenRouteImport } from './routes/_respondent/respond/$token'
 import { Route as RespondentSSlugRouteImport } from './routes/_respondent/s/$slug'
 import { Route as StudioAccountIndexRouteImport } from './routes/_studio/account/index'
@@ -59,6 +60,11 @@ const PublicInvitationsTokenRoute = PublicInvitationsTokenRouteImport.update({
   id: '/invitations/$token',
   path: '/invitations/$token',
   getParentRoute: () => PublicRoute,
+} as any)
+const RespondentRespondIndexRoute = RespondentRespondIndexRouteImport.update({
+  id: '/respond/',
+  path: '/respond/',
+  getParentRoute: () => RespondentRoute,
 } as any)
 const RespondentRespondTokenRoute = RespondentRespondTokenRouteImport.update({
   id: '/respond/$token',
@@ -196,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/respond/$token': typeof RespondentRespondTokenRoute
   '/s/$slug': typeof RespondentSSlugRoute
   '/projects/$slug': typeof StudioProjectsSlugRouteWithChildren
+  '/respond/': typeof RespondentRespondIndexRoute
   '/account/': typeof StudioAccountIndexRoute
   '/projects/': typeof StudioProjectsIndexRoute
   '/ui-test-2/': typeof StudioUiTest2IndexRoute
@@ -222,6 +229,7 @@ export interface FileRoutesByTo {
   '/invitations/$token': typeof PublicInvitationsTokenRoute
   '/respond/$token': typeof RespondentRespondTokenRoute
   '/s/$slug': typeof RespondentSSlugRoute
+  '/respond': typeof RespondentRespondIndexRoute
   '/account': typeof StudioAccountIndexRoute
   '/projects': typeof StudioProjectsIndexRoute
   '/ui-test-2': typeof StudioUiTest2IndexRoute
@@ -251,6 +259,7 @@ export interface FileRoutesById {
   '/_respondent/respond/$token': typeof RespondentRespondTokenRoute
   '/_respondent/s/$slug': typeof RespondentSSlugRoute
   '/_studio/projects/$slug': typeof StudioProjectsSlugRouteWithChildren
+  '/_respondent/respond/': typeof RespondentRespondIndexRoute
   '/_studio/account/': typeof StudioAccountIndexRoute
   '/_studio/projects/': typeof StudioProjectsIndexRoute
   '/_studio/ui-test-2/': typeof StudioUiTest2IndexRoute
@@ -280,6 +289,7 @@ export interface FileRouteTypes {
     | '/respond/$token'
     | '/s/$slug'
     | '/projects/$slug'
+    | '/respond/'
     | '/account/'
     | '/projects/'
     | '/ui-test-2/'
@@ -306,6 +316,7 @@ export interface FileRouteTypes {
     | '/invitations/$token'
     | '/respond/$token'
     | '/s/$slug'
+    | '/respond'
     | '/account'
     | '/projects'
     | '/ui-test-2'
@@ -334,6 +345,7 @@ export interface FileRouteTypes {
     | '/_respondent/respond/$token'
     | '/_respondent/s/$slug'
     | '/_studio/projects/$slug'
+    | '/_respondent/respond/'
     | '/_studio/account/'
     | '/_studio/projects/'
     | '/_studio/ui-test-2/'
@@ -398,6 +410,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/invitations/$token'
       preLoaderRoute: typeof PublicInvitationsTokenRouteImport
       parentRoute: typeof PublicRoute
+    }
+    '/_respondent/respond/': {
+      id: '/_respondent/respond/'
+      path: '/respond'
+      fullPath: '/respond/'
+      preLoaderRoute: typeof RespondentRespondIndexRouteImport
+      parentRoute: typeof RespondentRoute
     }
     '/_respondent/respond/$token': {
       id: '/_respondent/respond/$token'
@@ -577,11 +596,13 @@ const PublicRouteWithChildren =
 interface RespondentRouteChildren {
   RespondentRespondTokenRoute: typeof RespondentRespondTokenRoute
   RespondentSSlugRoute: typeof RespondentSSlugRoute
+  RespondentRespondIndexRoute: typeof RespondentRespondIndexRoute
 }
 
 const RespondentRouteChildren: RespondentRouteChildren = {
   RespondentRespondTokenRoute: RespondentRespondTokenRoute,
   RespondentSSlugRoute: RespondentSSlugRoute,
+  RespondentRespondIndexRoute: RespondentRespondIndexRoute,
 }
 
 const RespondentRouteWithChildren = RespondentRoute._addFileChildren(

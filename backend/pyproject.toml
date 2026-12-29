@@ -31,6 +31,7 @@ dependencies = [
     "auth0-python>=5,<6",
     "cbor2>=6.3.0",
     "openai>=2,<3",
+    "botocore[crt]>=1.43.117",
 ]
 
 [dependency-groups]

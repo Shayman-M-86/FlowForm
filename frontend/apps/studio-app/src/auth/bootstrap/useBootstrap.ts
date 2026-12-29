@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { initApiAuth } from '@/api/client'
 import { bootstrapCurrentUser } from './api'
-import type { CurrentUserResponses } from '@/api/generated/schema'
+import type { ProfileResponse } from '@/api/generated/schema'
 import {
   getBootstrappedUserId,
   markBootstrapped,
@@ -18,12 +18,12 @@ import { ensureCacheOwner, clearCacheOwner } from '@/lib/query/queryCacheOwner'
 
 export interface BootstrapState {
   bootstrapReady: boolean
-  currentUser: CurrentUserResponses | null
+  currentUser: ProfileResponse | null
   avatarUrl: string | null
   error: string | null
   errorCode: string | null
   retry: () => void
-  updateUser: (user: CurrentUserResponses) => void
+  updateUser: (user: ProfileResponse) => void
   clearAndLogout: () => Promise<void>
 }
 
@@ -39,7 +39,6 @@ export function useBootstrap(): BootstrapState {
   const {
     isLoading,
     isAuthenticated,
-    getIdTokenClaims,
     getAccessTokenSilently,
     logout,
     user,
@@ -54,7 +53,7 @@ export function useBootstrap(): BootstrapState {
   }, [getAccessTokenSilently])
 
   const [bootstrapReady, setBootstrapReady] = useState(() => !!getBootstrappedUserId())
-  const [currentUser, setCurrentUser] = useState<CurrentUserResponses | null>(getUserFromSession)
+  const [currentUser, setCurrentUser] = useState<ProfileResponse | null>(getUserFromSession)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(getAvatarFromSession)
   const [error, setError] = useState<string | null>(null)
   const [errorCode, setErrorCode] = useState<string | null>(null)
@@ -75,7 +74,7 @@ export function useBootstrap(): BootstrapState {
     }
   }
 
-  function updateUser(updatedUser: CurrentUserResponses) {
+  function updateUser(updatedUser: ProfileResponse) {
     const currentAvatarUrl = avatarUrl ?? user?.picture ?? null
     setCurrentUser(updatedUser)
     saveUserToSession(updatedUser, currentAvatarUrl)
@@ -116,21 +115,16 @@ export function useBootstrap(): BootstrapState {
       try {
         await ensureCacheOwner(queryClient, user.sub!)
 
-        const [claims, accessToken] = await Promise.all([
-          getIdTokenClaims(),
-          getAccessTokenSilently({
-            authorizationParams: { audience: import.meta.env.VITE_AUTH0_AUDIENCE as string },
-          }),
-        ])
-        const idToken = claims?.__raw
-        if (!idToken) throw new Error('Auth0 did not return a raw ID token.')
-        const result = await bootstrapCurrentUser(idToken, accessToken)
+        const accessToken = await getAccessTokenSilently({
+          authorizationParams: { audience: import.meta.env.VITE_AUTH0_AUDIENCE as string },
+        })
+        const result = await bootstrapCurrentUser(accessToken)
         if (!cancelled) {
           const picture = user.picture ?? null
           markBootstrapped(user.sub!)
-          saveUserToSession(result.user, picture)
+          saveUserToSession(result, picture)
           await restorePersistedQueries()
-          setCurrentUser(result.user)
+          setCurrentUser(result)
           setAvatarUrl(picture)
           setBootstrapReady(true)
         }
@@ -144,7 +138,7 @@ export function useBootstrap(): BootstrapState {
     })()
 
     return () => { cancelled = true }
-  }, [attempt, getAccessTokenSilently, getIdTokenClaims, isAuthenticated, isLoading, user?.picture, user?.sub])
+  }, [attempt, getAccessTokenSilently, isAuthenticated, isLoading, user?.picture, user?.sub])
 
   return {
     bootstrapReady,

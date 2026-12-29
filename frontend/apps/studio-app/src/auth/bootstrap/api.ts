@@ -1,6 +1,6 @@
 // frontend/apps/studio-app/src/auth/bootstrap/api.ts
 import { apiClient } from '@/api/client'
-import type { BootstrapUserResponses } from '@/api/generated/schema'
+import type { ProfileResponse } from '@/api/generated/schema'
 
 export const BACKEND_UNAVAILABLE_CODE = 'BACKEND_UNAVAILABLE'
 
@@ -29,12 +29,10 @@ function isBackendNetworkError(err: unknown): boolean {
 }
 
 export async function bootstrapCurrentUser(
-  idToken: string,
   accessToken: string,
-): Promise<BootstrapUserResponses> {
+): Promise<ProfileResponse> {
   try {
-    const { data, error } = await apiClient.POST('/api/v1/account/bootstrap-user', {
-      body: { id_token: idToken },
+    const { data, error } = await apiClient.GET('/account/profile', {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     if (error) throw error

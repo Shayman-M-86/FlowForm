@@ -26,6 +26,7 @@ from litestar import Litestar
 from litestar.datastructures import State
 from litestar.di import Provide
 from litestar.middleware import DefineMiddleware
+from litestar.plugins.pydantic import PydanticPlugin
 from openai import AsyncOpenAI
 
 from app.api.errors import EXCEPTION_HANDLERS
@@ -153,7 +154,12 @@ def create_app(settings: Settings | None = None) -> Litestar:
             DefineMiddleware(RequestContextMiddleware),
             DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http),
         ],
-        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), RouteDocumentation(), *telemetry_plugins],
+        plugins=[
+            SQLAlchemyPlugin(config=[core_db, response_db]),
+            PydanticPlugin(prefer_alias=True),
+            RouteDocumentation(),
+            *telemetry_plugins,
+        ],
         lifespan=[
             core_pg.lifespan,
             response_pg.lifespan,

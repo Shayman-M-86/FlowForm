@@ -8,28 +8,7 @@
         "kind": "build",
         "isDefault": true
     },
-    "windows": {
-        "command": "powershell",
-        "args": [
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            "${workspaceFolder}/backend/scripts/bootstrap/bootstrap.ps1"
-        ]
-    },
-    "linux": {
-        "command": "bash",
-        "args": [
-            "${workspaceFolder}/backend/scripts/bootstrap/bootstrap.sh"
-        ]
-    },
-    "osx": {
-        "command": "bash",
-        "args": [
-            "${workspaceFolder}/backend/scripts/bootstrap/bootstrap.sh"
-        ]
-    },
+    "command": "uv sync --locked",
     "options": {
         "cwd": "${workspaceFolder}/backend"
     },
@@ -57,7 +36,7 @@
     {
         "label": "dev-env: up",
         "type": "shell",
-        "command": "docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.yml up -d --build",
+        "command": "bash scripts/dev/start-dev-stack.sh --keep-data",
         "options": {
             "cwd": "${workspaceFolder}"
         },
@@ -67,48 +46,19 @@
     {
         "label": "dev-env: down",
         "type": "shell",
-        "command": "docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.yml down",
+        "command": "bash scripts/dev/stop-dev-stack.sh",
         "options": {
             "cwd": "${workspaceFolder}"
         },
         "problemMatcher": []
     },
     {
-        "label": "test-env: setup",
+        "label": "test-env: run",
         "type": "shell",
-        "command": "docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.test.yml up -d --build && docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.test.yml exec backend-test uv sync --extra dev --extra test && docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.test.yml exec backend-test uv python find",
-        "options": {
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "FLOWFORM_SECRET_DIR": "${workspaceFolder}/infra/env/test/secrets"
-            }
-        },
+        "command": "bash scripts/dev/test-local-api.sh",
+        "options": { "cwd": "${workspaceFolder}" },
         "problemMatcher": [],
-        "detail": "Start the integration test stack and set up the Python environment inside the backend test container."
-    },
-    {
-        "label": "test-env: up",
-        "type": "shell",
-        "command": "docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.test.yml up -d --build",
-        "options": {
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "FLOWFORM_SECRET_DIR": "${workspaceFolder}/infra/env/test/secrets"
-            }
-        },
-        "problemMatcher": []
-    },
-    {
-        "label": "test-env: down",
-        "type": "shell",
-        "command": "docker compose --env-file infra/env/dev/.env -f infra/containers/dev/compose/compose.test.yml down",
-        "options": {
-            "cwd": "${workspaceFolder}",
-            "env": {
-                "FLOWFORM_SECRET_DIR": "${workspaceFolder}/infra/env/test/secrets"
-            }
-        },
-        "problemMatcher": []
+        "detail": "Run the imported pytest suite on an isolated PostgreSQL database and stop the test container."
     }
-] 
+]
 }

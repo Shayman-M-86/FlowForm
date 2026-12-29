@@ -4,7 +4,7 @@ import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
 import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
 import type { components } from '@/api/generated/schema'
 
-export type SurveyMemberRoleOut = components['schemas']['SurveyMemberRoleResponses']
+export type SurveyMemberRoleOut = components['schemas']['SurveyMemberResponse']
 
 const surveyMemberKeys = {
   list: (projectId: number, surveyId: number) =>
@@ -17,7 +17,7 @@ export function useSurveyMembers(projectId: number | null, surveyId: number | nu
     enabled: projectId != null && projectId > 0 && surveyId != null && surveyId > 0,
     queryFn: async () => {
       const { data, error } = await apiClient.GET(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members',
+        '/projects/{project_id}/surveys/{survey_id}/members',
         { params: { path: { project_id: projectId!, survey_id: surveyId! } } },
       )
       if (error) throw error
@@ -30,11 +30,11 @@ export function useSurveyMembers(projectId: number | null, surveyId: number | nu
 export function useAssignSurveyMemberRole(projectId: number | null, surveyId: number | null) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (body: components['schemas']['AssignSurveyMemberRoleRequest']) => {
+    mutationFn: async (body: components['schemas']['SetSurveyRoleRequest'] & { membership_id: number }) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
-      const { data, error } = await apiClient.POST(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members',
-        { params: { path: { project_id: projectId, survey_id: surveyId } }, body },
+      const { data, error } = await apiClient.PUT(
+        '/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
+        { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: body.membership_id } }, body: { role_id: body.role_id } },
       )
       if (error) throw error
       return data
@@ -55,11 +55,11 @@ export function useUpdateSurveyMemberRole(projectId: number | null, surveyId: nu
       body,
     }: {
       membershipId: number
-      body: components['schemas']['UpdateSurveyMemberRoleRequest']
+      body: components['schemas']['SetSurveyRoleRequest']
     }) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
-      const { data, error } = await apiClient.PATCH(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
+      const { data, error } = await apiClient.PUT(
+        '/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
         { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: membershipId } }, body },
       )
       if (error) throw error
@@ -79,7 +79,7 @@ export function useRemoveSurveyMemberRole(projectId: number | null, surveyId: nu
     mutationFn: async (membershipId: number) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
       const { error } = await apiClient.DELETE(
-        '/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
+        '/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
         { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: membershipId } } },
       )
       if (error) throw error

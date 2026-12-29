@@ -18,9 +18,9 @@ import {
 import { useProject } from '@/api/hooks/projects'
 import { useSurvey } from '@/api/hooks/surveys'
 import { useSurveyVersions, type SurveyVersionOut } from '@/api/hooks/versions'
-import { useSurveyNodes } from '@/api/hooks/nodes'
+import { useVersionContent } from '@/api/hooks/versions'
 import { usePublicLinks } from '@/api/hooks/links'
-import { useSurveyResultSubjects, type ResponseStatus } from '@/api/hooks/results'
+import { useSubmissions, type ResponseStatus } from '@/api/hooks/results'
 import { useHasProjectPermission } from '@/api/hooks/permissions'
 import { SURVEY_ACCESS_MODES } from '@/lib/surveyAccessDesign'
 import { useRenderDebug } from '@/debug/useRenderDebug'
@@ -109,20 +109,20 @@ export function SurveyOverviewTab() {
   const draftVersion = versions.find((v) => v.status === 'draft')
   const stage: Stage = publishedVersion ? 'live' : draftVersion ? 'draft' : 'empty'
 
-  const { data: draftNodes = [] } = useSurveyNodes(projectId || null, surveyId || null, draftVersion?.version_number ?? null)
-  const draftQuestionCount = draftNodes.filter((node) => node.node_type === 'question').length
+  const { data: draft } = useVersionContent(projectId || null, surveyId || null, draftVersion?.version_number ?? null)
+  const draftQuestionCount = draft?.content?.sections.reduce((n, section) => n + section.blocks.filter(block => block.type === 'input').length, 0) ?? 0
 
   const { data: links = [] } = usePublicLinks(projectId || null, surveyId || null)
   const activeLinkCount = links.filter((link) => link.is_active).length
 
-  const { data: results } = useSurveyResultSubjects(canViewResults ? projectId : 0, surveyId, { pageSize: RESPONSE_SAMPLE_SIZE })
+  const { data: results } = useSubmissions(canViewResults ? projectId : 0, surveyId, { pageSize: RESPONSE_SAMPLE_SIZE })
   const responseStats = useMemo(() => {
-    const sessions = (results?.items ?? []).flatMap((subject) => subject.sessions.map((tree) => tree.session))
+    const sessions = results?.items ?? []
     const counts: Record<ResponseStatus, number> = { completed: 0, in_progress: 0, abandoned: 0 }
     let lastActivity: string | null = null
     for (const session of sessions) {
       counts[session.status] += 1
-      if (!lastActivity || session.last_activity_at > lastActivity) lastActivity = session.last_activity_at
+      if (!lastActivity || (session.completed_at ?? session.started_at) > lastActivity) lastActivity = (session.completed_at ?? session.started_at)
     }
     return { counts, sessions: sessions.length, subjects: results?.total ?? 0, lastActivity, sampled: (results?.total ?? 0) > RESPONSE_SAMPLE_SIZE }
   }, [results])
@@ -130,9 +130,9 @@ export function SurveyOverviewTab() {
   const goTo = (tab: TabPath, search?: { status: ResponseStatus }) =>
     void navigate({ to: `/projects/$slug/surveys/$surveySlug/${tab}`, params: { slug, surveySlug }, search })
 
-  const visibility = survey?.visibility ?? 'private'
+  const visibility = survey?.visibility === 'general' ? 'public' : 'link_only'
   const accessMode = SURVEY_ACCESS_MODES[visibility]
-  const hasAccessPath = visibility !== 'private' || activeLinkCount > 0
+  const hasAccessPath = visibility === 'public' || activeLinkCount > 0
   const currentVersion: SurveyVersionOut | undefined = publishedVersion ?? draftVersion
   const lastEdited = [...versions].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]?.updated_at
 
@@ -257,7 +257,7 @@ export function SurveyOverviewTab() {
                   </dl>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">
-                      {responseStats.sampled ? `Breakdown of the first ${RESPONSE_SAMPLE_SIZE} respondents.` : `${responseStats.sessions} session${responseStats.sessions === 1 ? '' : 's'} in total.`}
+                      {responseStats.sampled ? `Breakdown of the first ${RESPONSE_SAMPLE_SIZE} sessions.` : `${responseStats.sessions} session${responseStats.sessions === 1 ? '' : 's'} in total.`}
                     </p>
                     {responseStats.counts.in_progress > 0 && (
                       <Button variant="secondary" size="sm" onClick={() => goTo('responses', { status: 'in_progress' })}>
@@ -341,7 +341,7 @@ export function SurveyOverviewTab() {
             ) : (
               <ol className="relative grid gap-3 before:absolute before:bottom-2 before:left-[9px] before:top-2 before:w-px before:bg-border">
                 {[...versions].sort((a, b) => b.version_number - a.version_number).slice(0, 4).map((v) => (
-                  <li key={v.version_id} className="relative flex items-start gap-3">
+                  <li key={v.id} className="relative flex items-start gap-3">
                     <span className="relative z-10 mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-border bg-card text-[0.65rem] font-semibold text-muted-foreground">
                       {v.version_number}
                     </span>

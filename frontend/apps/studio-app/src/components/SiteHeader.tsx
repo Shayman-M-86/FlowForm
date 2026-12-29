@@ -26,7 +26,7 @@ const MoonIcon = () => (
 
 function hasBootstrappedSession(): boolean {
   try {
-    return !!window.sessionStorage.getItem('flowform.bootstrapped')
+    return !!window.sessionStorage.getItem('flowform.api.bootstrapped')
   } catch {
     return false
   }

@@ -14,6 +14,7 @@ from typing import Any
 import yaml
 from litestar import Litestar
 from litestar.di import Provide
+from litestar.plugins.pydantic import PydanticPlugin
 from litestar.routes import HTTPRoute
 from litestar.serialization import encode_json
 
@@ -46,7 +47,7 @@ def build_schema() -> dict[str, Any]:
     app = Litestar(
         route_handlers=routers,
         dependencies={name: unavailable_provider() for name in sorted(dependency_names)},
-        plugins=[RouteDocumentation()],
+        plugins=[PydanticPlugin(prefer_alias=True), RouteDocumentation()],
         openapi_config=openapi_config(),
         logging_config=None,
     )

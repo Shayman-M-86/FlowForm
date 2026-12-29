@@ -87,7 +87,7 @@ export function AccountSettingsPage() {
   const displayName = draftDisplayName.trim() || email
   const canDeleteConfirm = deleteConfirm.trim() === email
   const displayNameDirty = draftDisplayNameOverride !== null && draftDisplayName !== profileDisplayName
-  const passwordManagement = getPasswordManagement(profile.data?.auth0_user_id ?? auth0User?.sub)
+  const passwordManagement = getPasswordManagement(auth0User?.sub)
   const passwordProviderName = passwordManagement.providerName ?? 'your sign-in provider'
 
   function showToast(message: string, variant: 'success' | 'error') {

@@ -74,21 +74,21 @@ Work continues on checking every path through a published survey and validating 
 
 ## How it fits together
 
-The public website introduces the product. **Studio** is the management application and currently also hosts the respondent experience. Both reuse the same survey-building components, while the Flask API owns permissions, publishing, and durable data.
+The public website introduces the product and runs a standalone demo. **Studio** uses the Test-suite editor and form filler for authenticated authoring and respondent sessions. The Litestar API checks permissions, publishes versions and persists responses.
 
 ```mermaid
 flowchart TB
     Visitor["Visitor"] --> Site["Public website · Astro<br/>Browser-local builder demo"]
     Team["Survey creator / team"] --> Studio["Studio · React + TypeScript"]
     Respondent["Survey respondent"] --> Filler["Respondent app · Studio build"]
-    Shared["Shared builder, schema and UI packages"] -.-> Site
+    Shared["Shared schema, styles and UI packages"] -.-> Site
     Shared -.-> Studio
     Shared -.-> Filler
-    Studio --> API["Flask API<br/>Access, publishing and results"]
+    Studio --> API["Litestar API<br/>Access, publishing and results"]
     Filler --> API
     API --> Core[("Core PostgreSQL<br/>Projects, versions and session metadata")]
     API --> Responses[("Response PostgreSQL<br/>Encrypted answer payloads")]
-    API --> Keys["AWS KMS + Secrets Manager<br/>Key wrapping and linkage secrets"]
+    API --> Keys["AWS KMS + Secrets Manager<br/>Survey and linkage keys, dev secrets"]
     classDef interface fill:#eef5ff,stroke:#4b78b5,color:#1e3655
     classDef service fill:#edf9f5,stroke:#408677,color:#183f36
     classDef storage fill:#fff8eb,stroke:#ad8746,color:#513e1e
@@ -104,13 +104,13 @@ flowchart TB
 | Decision | Why it matters |
 | --- | --- |
 | **Published snapshots** | Preserve the meaning of collected responses while authors continue editing. |
-| **Shared builder and runtime** | Reuse authoring and form-filling behaviour across the demo and application. |
+| **Studio builder and filler** | Preview the same survey definition respondents see after publication. |
 | **Generated API contracts** | Carry backend schemas into TypeScript types, builder constraints, and runtime validators. |
 | **Explicit response protection** | Separate identity-bearing metadata from encrypted answers, with decryption behind authorised results requests. |
 | **Server-side access decisions** | Treat login, team permissions, and participant invitations as separate responsibilities. |
 | **Tests with real PostgreSQL** | Exercise database constraints and persistence behaviour alongside unit and frontend tests. |
 
-For diagrams of publishing, encryption, and the main tradeoffs, continue with the **[engineering tour](ENGINEERING_TOUR.md)**.
+The [engineering tour](ENGINEERING_TOUR.md) traces publication, submission and review through the local implementation.
 
 ## Technology at a glance
 
@@ -119,9 +119,9 @@ For diagrams of publishing, encryption, and the main tradeoffs, continue with th
 | Public website | Astro, React islands |
 | Studio and respondent UI | React, TypeScript, Vite, TanStack Router and Query |
 | Shared interface | Tailwind CSS, workspace UI and design tokens |
-| Backend | Python, Flask, Pydantic, SQLAlchemy |
+| Backend | Python 3.15, Litestar, asyncpg, SQLAlchemy |
 | Persistence and identity | PostgreSQL, Auth0 |
-| Answer protection | AES-256-GCM, AWS KMS, HMAC-SHA256 locators |
+| Answer protection | Separate survey and linkage keys managed through AWS KMS |
 | Tooling | pnpm workspaces, uv, OpenAPI, pytest, Vitest, GitHub Actions |
 
 ## Explore the repository
@@ -137,6 +137,95 @@ infra/                 Database schemas, containers and deployment definitions
 scripts/               Development, contract and documentation tooling
 docs/                  Architecture, domain explanations and workflows
 ```
+
+## Hybrid Local
+
+Use the reconciliation branch, Docker Desktop with WSL integration, uv, pnpm
+and the existing dev AWS profile. Start at the repository root. Copy the templates from `scripts/dev/hybrid-local/` to their destinations.
+For each example, remove the `.example` suffix from the filename. The backend
+and two database environment files go under `infra/env/dev/`. The Compose
+`.env` belongs beside `infra/containers/runtime/development/compose/compose.yml`. Fill in the dev domain, audience and encryption
+key ARNs. Set the separate linkage KMS key ARN in the Compose environment or
+export it in the shell. The old linkage secret cannot act as a KMS key.
+Copy `frontend/apps/studio-app/.env.example` to `.env.local` in that directory.
+Set the SPA client ID, domain and API audience. Use the same domain and
+audience as the backend. Existing dev configurations need the new
+`FLOWFORM_AUTH0_MGMT_ID` and `FLOWFORM_AUTH0_MGMT_DOMAIN` names. Under WSL,
+check that `XDG_RUNTIME_DIR` points to a user-owned tmpfs. If it is unset,
+create one private directory on the existing shared-memory filesystem with
+`export XDG_RUNTIME_DIR="$(mktemp -d /dev/shm/flowform-runtime.XXXXXX)"`.
+Keep that value for the stop and restart commands.
+
+```sh
+export AWS_PROFILE=flowform-dev
+aws login --profile flowform-dev
+scripts/dev/start-dev-stack.sh --keep-data
+curl -fsS http://localhost:5000/health/ready
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend dev:studio
+```
+
+Studio and the respondent pages run at http://localhost:5174. Start the public
+site in a separate terminal with `pnpm --dir frontend dev:site`. Stop each
+frontend with Ctrl+C and run `scripts/dev/stop-dev-stack.sh` to stop Compose.
+The local database volumes have distinct API names. A first run creates new
+schemas from `backend/schema/core.sql` and `response.sql`, grants access to the
+application roles and seeds the permission catalogue. Use
+`scripts/dev/start-dev-stack.sh --yes` **only for an intentional full reset**
+of both local API volumes. Use the API fixture commands below to add sample data.
+
+The start script fetches the nonprod Auth0 Management credential and optional
+OpenAI key into tmpfs. It generates local PostgreSQL passwords and separate
+permission and submission signing material, retained across restarts in the
+ignored dev secrets directory. Configure AWS access to both KMS keys. Set
+`FLOWFORM_AUTH0_PROVISIONING_CLIENT_ID` for the Auth0 login Action in
+`backend/infra/auth0/`. A fresh account needs a provisioned UUID in this
+database and the matching claim in its API access token. Each fresh database
+needs its own provisioning context. The normal login Action cannot call a
+loopback address from Auth0. See the local account bootstrap instructions below.
+
+Create a project and survey, start a draft in Builder, add an input, save and
+publish. Under Access, use a public slug or copy a signed invitation. Open it
+in a new browser context, start the survey, enter answers and submit. Verify
+the completed session in Responses and open its saved snapshot. API logs
+are available through the backend Compose service. Check liveness and readiness
+at `/health/live` and `/health/ready`. Tracing is opt-in through
+`FLOWFORM_TRACING_ENABLED` and the existing OTLP exporter settings.
+
+Run `bash scripts/ci/sync-openapi.sh --check` for drift or omit `--check` to
+regenerate. Use `bash backend/scripts/run-tests.sh --ai` and
+`pnpm --dir frontend/apps/studio-app exec vitest run`. Set
+`FLOWFORM_TEST_POSTGRES_URL` only for an isolated disposable test database.
+A successful local run provides no deployment approval.
+
+### Local account bootstrap
+
+When the dev identity already has a FlowForm UUID in its Auth0 access token,
+populate the empty local database with that exact UUID. Use the subject, email
+and UUID for your own dev account. This command runs only against the local core
+service and refuses conflicting identities. It assigns no project roles.
+
+```sh
+scripts/dev/provision-local-user.sh 'auth0|your-subject' you@example.org 'your-flowform-uuid'
+```
+
+Sign in again, check the profile and create a project. The API requires the
+FlowForm UUID claim even on the first profile request. Creating an Auth0
+Action or changing a tenant is separate work. For an isolated PostgreSQL
+test run, `scripts/dev/test-local-api.sh` starts and removes a throwaway
+Postgres 17 container and passes its URL only to pytest.
+
+### Local survey fixtures
+
+With the stack running, set `FLOWFORM_DEV_ACCESS_TOKEN` in the current shell
+to an API access token for your development account. Keep the token out of files
+and shell history. Run `scripts/dev/load-core-mock-data.sh` to publish a
+sample survey. Pass the printed public slug to
+`scripts/dev/load-response-mock-data.sh sample-…` to submit one answer.
+These commands target the loopback API. The response loader uses public access.
+`scripts/dev/bootstrap-dev-and-load-mocks.sh --keep-data` starts Compose,
+runs both steps and starts Studio. Use a token whose user already exists in the
+local database. A new sample project is created on each run.
 
 ## Project checks
 
