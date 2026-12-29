@@ -1,0 +1,3 @@
+from opentelemetry import trace
+def configure_observability():
+    trace.set_tracer_provider(trace.NoOpTracerProvider())

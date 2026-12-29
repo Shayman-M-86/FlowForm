@@ -5,7 +5,7 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend]
 related_code: []
 change_triggers:
@@ -18,7 +18,7 @@ related_docs:
 
 # Backend implementation documentation
 
-This branch provides construction-level guidance for changing the Flask
+This branch provides construction-level guidance for changing the Litestar
 backend. Routes form the HTTP boundary; schemas define API and persistence
 shapes; services coordinate use cases and authorization-aware work; repositories
 encapsulate persistence; and core assembly owns settings, extensions, sessions,

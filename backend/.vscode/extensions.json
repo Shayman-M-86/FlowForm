@@ -1,0 +1,12 @@
+{
+    "recommendations": [
+        "ms-python.python",
+        "meta.pyrefly",
+        "charliermarsh.ruff",
+        "ms-python.black-formatter",
+    ],
+    "unwantedRecommendations": [
+        "ms-python.autopep8",
+        "ms-python.vscode-pylance"
+    ]
+}

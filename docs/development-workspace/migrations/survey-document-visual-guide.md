@@ -5,18 +5,21 @@ document_type: planning
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-11-19
+last_edited: 2026-12-29
 tags: [backend, frontend]
 related_code:
-  - "../../../backend/app/schema/orm/core/survey.py"
-  - "../../../backend/app/schema/models/survey_document/document.py"
-  - "../../../backend/app/schema/orm/core/submission_answer_slot.py"
-  - "../../../backend/app/services/public_submissions/api/session_management.py"
-  - "../../../backend/app/services/admin_results/core/session_tree.py"
+  - "../../../backend/app/models/orm/survey.py"
+  - "../../../backend/app/models/schema/survey_document/definition/document.py"
+  - "../../../backend/app/models/orm/encrypted_response.py"
+  - "../../../backend/app/features/respondent/services/sessions.py"
+  - "../../../backend/app/features/submissions/service.py"
 related_docs: ["FlowForm V2 survey document definition", "FlowForm V2 answer data definition", "Survey document model reference", "Survey document data structure comparison"]
 ---
 
 # Survey document visual guide
+
+> Historical design notes. For the implemented Hybrid Local contract, use the versioned survey document in `backend/app/models/schema/survey_document/`, `backend/openapi.yaml` and the Studio adapter in `frontend/apps/studio-app/src/survey/document.ts`. Earlier design sketches below are superseded.
+
 
 [Open the short visual presentation](assets/survey-document-visual-guide.pdf).
 The authoritative data shapes remain the V2 [survey](flowform-v2-survey-document-definition.md)

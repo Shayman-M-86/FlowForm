@@ -1,0 +1,8 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.orm import Survey
+async def get(session: AsyncSession, survey_id: int):
+    return await session.get(Survey, survey_id)
+async def get_questions(session: AsyncSession, survey_id: int):
+    return await session.get(Survey, survey_id)
+async def get_settings(session: AsyncSession, survey_id: int):
+    return await session.get(Survey, survey_id)

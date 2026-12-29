@@ -1,0 +1,8 @@
+from litestar import Request
+from litestar.plugins.problem_details import ProblemDetailsException
+from app.core.errors import ApplicationError
+
+def unexpected_error(request: Request, error: Exception):
+    return ProblemDetailsException(status_code=500).to_response(request)
+
+EXCEPTION_HANDLERS = {Exception: unexpected_error}

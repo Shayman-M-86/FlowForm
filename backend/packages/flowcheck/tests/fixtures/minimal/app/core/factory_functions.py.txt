@@ -1,0 +1,12 @@
+from litestar.di import Provide
+from litestar.logging.config import LoggingConfig
+from app.core.settings import Settings
+
+def logging_config(settings: Settings):
+    return LoggingConfig(
+        # The exception handlers log failures themselves (see app/api/errors.py).
+        log_exceptions="never",
+    )
+
+def provide_services(*services):
+    return {service.dependency_key: Provide(lambda: service, sync_to_thread=False) for service in services}

@@ -5,19 +5,22 @@ document_type: planning
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-11-19
+last_edited: 2026-12-29
 tags: [backend, frontend]
 related_code:
-  - "../../../backend/app/schema/models/survey_document/document.py"
-  - "../../../backend/app/services/surveys.py"
-  - "../../../backend/app/schema/models/survey_document/fields.py"
-  - "../../../backend/app/schema/api/requests/submission_sessions.py"
-  - "../../../backend/app/schema/orm/core/submission_answer_slot.py"
-  - "../../../backend/app/crypto/_internal/models.py"
+  - "../../../backend/app/models/schema/survey_document/definition/document.py"
+  - "../../../backend/app/features/surveys/services/surveys.py"
+  - "../../../backend/app/models/schema/survey_document/definition/fields.py"
+  - "../../../backend/app/features/respondent/schemas.py"
+  - "../../../backend/app/models/orm/encrypted_response.py"
+  - "../../../backend/app/capabilities/encryption/material.py"
 related_docs: ["FlowForm V2 survey document definition", "FlowForm V2 answer data definition", "Survey document reconciliation plan"]
 ---
 
 # Survey document data structure comparison
+
+> Historical design notes. For the implemented Hybrid Local contract, use the versioned survey document in `backend/app/models/schema/survey_document/`, `backend/openapi.yaml` and the Studio adapter in `frontend/apps/studio-app/src/survey/document.ts`. Earlier design sketches below are superseded.
+
 
 [Open the simplified HTML presentation](assets/flowform-data-structure.html).
 Use Arrow keys or Space to navigate, F for fullscreen, and E to edit. Ctrl+S/Cmd+S
@@ -72,10 +75,10 @@ The comparison describes the pre-migration node model. Its node request and
 question-content schema files have been removed during consolidation. Current
 schema definitions and the publication implementation are available here:
 
-- [Document schema](../../../backend/app/schema/models/survey_document/document.py)
-- [Field schema](../../../backend/app/schema/models/survey_document/fields.py)
-- [Publication implementation](../../../backend/app/services/surveys.py)
-- [Answer request](../../../backend/app/schema/api/requests/submission_sessions.py)
+- [Document schema](../../../backend/app/models/schema/survey_document/definition/document.py)
+- [Field schema](../../../backend/app/models/schema/survey_document/definition/fields.py)
+- [Publication implementation](../../../backend/app/features/surveys/services/surveys.py)
+- [Answer request](../../../backend/app/features/respondent/schemas.py)
 
 The guide does not define HTTP routes, database columns or an execution engine.
 Feature implementation remains excluded from the migration. See the

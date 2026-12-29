@@ -5,23 +5,25 @@ document_type: planning
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-12-27
+last_edited: 2026-12-29
 tags: [backend, frontend]
 related_code:
-  - "../../../backend/app/schema/README.md"
-  - "../../../backend/app/db/base.py"
-  - "../../../backend/app/schema/types.py"
-  - "../../../backend/app/db/type_mapping.py"
-  - "../../../backend/app/openapi/README.md"
+  - "../../../backend/app/models/orm/SCHEMA.md"
+  - "../../../backend/app/models/orm/base.py"
+  - "../../../backend/app/models/schema/types.py"
+  - "../../../backend/app/api/openapi.py"
 related_docs: ["Engineering migrations", "FlowForm V2 survey document definition", "FlowForm V2 answer data definition"]
 ---
 
 # Declarative data and typing migration
 
-Scope update, 2026-12-27: this page records the Flask checkout's typing and
+> Historical design notes. For the implemented Hybrid Local contract, use the versioned survey document in `backend/app/models/schema/survey_document/`, `backend/openapi.yaml` and the Studio adapter in `frontend/apps/studio-app/src/survey/document.ts`. Earlier design sketches below are superseded.
+
+
+Scope update, 2026-12-27: this page records the Litestar checkout's typing and
 schema work. The replacement backend is now FlowForm-New-API. Follow the
 [[survey-document-reconciliation-plan|Survey document reconciliation plan]]
-for integration; the Flask paths and UUID answer shapes below are not the
+for integration; the Litestar paths and UUID answer shapes below are not the
 replacement API contract.
 
 FlowForm is moving toward data structures whose meaning, allowed values, and
@@ -30,7 +32,7 @@ value has an authoritative type, shared by the layers that handle that same
 value. Request parsing, services, persistence, response serialization, and
 OpenAPI should describe a consistent contract.
 
-In this Flask checkout, shared schemas and ORM construction have advanced
+In this Litestar checkout, shared schemas and ORM construction have advanced
 ahead of some application callers. This document records the direction and
 current verification boundary; it does not certify the complete application.
 
@@ -176,7 +178,7 @@ another request use `NestedModel`. Shared domain models retain domain names.
 
 ## Derive OpenAPI from the same contracts
 
-Flask route registration supplies paths and methods. Pydantic supplies schemas,
+Litestar route registration supplies paths and methods. Pydantic supplies schemas,
 including input/output aliases, formats, bounds, requiredness, and discriminators.
 Exported unions need stable titles. Referenced definitions must be registered,
 and conflicting component definitions must fail explicitly.
@@ -224,6 +226,6 @@ ordering are preserved.
 Do not hide these gaps with permissive constructors, compatibility aliases, omitted routes,
 or a success claim based only on isolated schema checks.
 
-See [Schema conventions](../../../backend/app/schema/README.md) for the practical
-review rules and [OpenAPI pipeline](../../../backend/app/openapi/README.md) for
+See [Schema conventions](../../../backend/app/models/orm/SCHEMA.md) for the practical
+review rules and [OpenAPI pipeline](../../../backend/app/api/openapi.py) for
 export responsibilities.

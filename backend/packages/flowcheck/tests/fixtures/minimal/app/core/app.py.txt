@@ -1,0 +1,41 @@
+from functools import partial
+import httpx
+from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
+from litestar import Litestar
+from litestar.datastructures import State
+from litestar.di import Provide
+from litestar.middleware import DefineMiddleware
+from app.api.errors import EXCEPTION_HANDLERS
+from app.api.routers import routers
+from app.api.guards.permissions.guard import PermissionGuard
+from app.api.guards.machine import MachineClientGuard
+from app.api.middleware.authentication import Auth0AuthenticationMiddleware
+from app.core.settings import Settings
+from app.core.factory_functions import logging_config, provide_services
+from app.database.config import database_configs
+from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
+
+def create_app(settings: Settings | None = None) -> Litestar:
+    settings = settings if settings is not None else Settings()
+    http = httpx.AsyncClient(timeout=5, follow_redirects=False)
+    core_db, response_db = database_configs(settings)
+    telemetry_plugins = []
+    permission_guard = PermissionGuard(settings.permission_signing_secret, core_db.create_session_maker())
+    machine_client_guard = MachineClientGuard(settings.auth0_provisioning_client_id)
+    return Litestar(
+        route_handlers=routers,
+        exception_handlers=EXCEPTION_HANDLERS,
+        state=State({"permission_guard": permission_guard, "machine_client_guard": machine_client_guard}),
+        dependencies={
+            "key_cache": Provide(provide_key_cache, sync_to_thread=False),
+        },
+        middleware=[DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http)],
+        plugins=[SQLAlchemyPlugin(config=[core_db, response_db]), *telemetry_plugins],
+        lifespan=[partial(key_cache_lifespan, settings=settings)],
+        logging_config=logging_config(settings),
+    )
+
+from app.features.surveys.service import ProbeService
+
+def build_probe():
+    return ProbeService()

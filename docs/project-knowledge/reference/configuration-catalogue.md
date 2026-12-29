@@ -5,11 +5,11 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [configuration]
 related_code:
-  - "../../../backend/app/core/config.py"
-  - "../../../backend/gunicorn.conf.py"
+  - "../../../backend/app/core/settings.py"
+  - "../../../backend/scripts/start.sh"
 change_triggers:
   - "../../../frontend/"
   - "../../../infra/"

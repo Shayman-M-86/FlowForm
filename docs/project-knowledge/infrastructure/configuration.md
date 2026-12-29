@@ -5,11 +5,11 @@ document_type: architecture
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [configuration, infrastructure, security]
 related_code:
-  - "../../../backend/app/core/config.py"
-  - "../../../backend/app/db/iam_auth.py"
+  - "../../../backend/app/core/settings.py"
+  - "../../../backend/app/database/config.py"
   - "../../../infra/contracts/runtime-parameters.json"
 change_triggers:
   - "../../../infra/deployment/bootstrap/"

@@ -5,17 +5,15 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend, frontend, infrastructure, security]
 related_code:
-  - "../../../backend/app/core/factory.py"
+  - "../../../backend/app/core/app.py"
 change_triggers:
   - "../../../frontend/apps/"
   - "../../../frontend/packages/"
-  - "../../../backend/app/api/v1/"
-  - "../../../backend/app/services/"
+  - "../../../backend/app/features/"
   - "../../../backend/app/repositories/"
-  - "../../../backend/app/schema/orm/"
   - "../../../infra/database/init/schema/"
 related_docs:
   - "Reference documentation"

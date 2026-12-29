@@ -5,11 +5,10 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [tooling]
 related_code:
   - "../../../backend/scripts/run-tests.sh"
-  - "../../../backend/scripts/run-tests.py"
   - "../../../backend/pyproject.toml"
   - "../../../.github/workflows/ci.yml"
 change_triggers:
@@ -43,8 +42,8 @@ hosted CI or deployed verification where required
 
 ## Test layers
 
-- Backend tests run through `backend/scripts/run-tests.sh`, which prepares a
-  Docker-backed PostgreSQL environment before pytest.
+- Run `bash backend/scripts/run-tests.sh --ai` with uv. Set `FLOWFORM_TEST_POSTGRES_URL` only for a disposable database. PostgreSQL fixtures create and drop tables.
+
 - Backend lint, type, and security checks are owned beside the backend.
 - Studio has lint, Vitest, and production-build checks; public-site checks use
   its defined package scripts.

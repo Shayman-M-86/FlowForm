@@ -1,0 +1,3 @@
+from app.core.errors import UnavailableError
+class DatabaseUnavailableError(UnavailableError):
+    pass

@@ -1,0 +1,189 @@
+# FlowForm's architecture, declared. Claude.md is the authority; this encodes
+# where code lives and who may import what. Changing the shape of the
+# repository is an edit here, not to any rule code: FlowCheck evaluates these
+# rules against every existing and future file that matches.
+#
+# Patterns are repository-relative paths:
+#   *       one directory level (or part of a file name)
+#   **      any depth, including none
+#   {name}  one directory level, captured as `name`; the rest of the same
+#           constraint can reuse it ("app/features/{feature}/**")
+#   !       a leading "!" excludes
+#
+# Run `flowcheck architecture` to see what each constraint currently matches.
+
+# Roles -------------------------------------------------------------------------
+# Every file under app/ has the role of its first matching pattern, and every
+# file must match one: FF-R3-012 reports files the architecture does not cover.
+
+[roles]
+"app/__init__.py" = "package"
+"app/features/__init__.py" = "package"
+"app/features/*/__init__.py" = "package"
+"app/features/*/routes.py" = "routes"
+# A feature with several URL areas splits its routes into a package, one module per area.
+"app/features/*/routes/**" = "routes"
+"app/features/*/service.py" = "service"
+"app/features/*/services/**" = "service"
+"app/features/*/repository.py" = "repository"
+"app/features/*/repositories/**" = "repository"
+# Database queries shared across features or workers.
+"app/repositories/**" = "repository"
+"app/features/*/schemas.py" = "schemas"
+"app/features/*/errors.py" = "errors"
+"app/features/*/dependencies.py" = "dependencies"
+"app/api/**" = "api"
+"app/core/**" = "core"
+# Small dependency-free helpers any layer may use (base64url).
+"app/helpers.py" = "core"
+"app/capabilities/**" = "capabilities"
+"app/integrations/**" = "integrations"
+"app/models/**" = "models"
+"app/database/**" = "database"
+"app/workers/**" = "workers"
+
+# Rules -------------------------------------------------------------------------
+# Each [[rule]] is a FlowCheck rule (suppressions, per-folder overrides and the
+# rules table apply as usual) made of one or more constraints:
+#
+#   target                  files the constraint is about (required)
+#   exclude                 files left out of the target
+#   group_by                a captured name: evaluate per feature, domain, ...
+#   allowed_consumers       only these files may import the target
+#   forbidden_consumers     these files may not import the target
+#   min_consumers           at least this many distinct importers per group
+#   max_consumers           at most this many distinct importers per group
+#   allowed_dependencies    the target may only import these app files
+#   forbidden_dependencies  the target may not import these app files, or
+#                           packages named without a "/" ("litestar")
+#   transitive              forbidden dependencies count through import chains
+#   allowed_roles           every target file has one of these roles
+#   require_roles           every group has a file with each of these roles
+#   acyclic                 no import cycles among targets (or among groups)
+#   type_checking           count `if TYPE_CHECKING:` imports too (default no)
+#   allowed_calls           the target's functions may only call app functions
+#                           (or methods of an injected app class) in these files
+#   allowed_constructions   the target's functions may only construct app classes
+#                           defined in these files
+#   forbidden_operations    operation kinds the target's functions may not perform
+#                           themselves (read, write, acquire, release, ...;
+#                           operations.py): calls into app code are allowed_calls'
+#   message, suggestion     override the rule's wording for this constraint
+#
+# Importers in the same group as the target (or the target file itself) are
+# not its consumers.
+
+[[rule]]
+id = "FF-R3-001"
+severity = "error"
+detection = "Capabilities import API/worker/HTTP mechanisms; integrations import API/features/workers; shared models import API/features/integrations/workers/HTTP mechanisms"
+message = "Dependency crosses an execution boundary."
+suggestion = "Keep execution-specific wiring in api/ or workers/; extract only shared functionality."
+
+  [[rule.constraint]]
+  target = ["app/capabilities/**"]
+  # A capability may ship one adapter per consumer beside its core: api.py
+  # (Litestar wiring) and worker.py. Each depends only on its own mechanism.
+  exclude = ["app/capabilities/*/api.py", "app/capabilities/*/worker.py"]
+  forbidden_dependencies = ["app/api/**", "app/workers/**", "litestar"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/capabilities/*/api.py"]
+  forbidden_dependencies = ["app/workers/**", "app/capabilities/*/worker.py"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/capabilities/*/worker.py"]
+  forbidden_dependencies = ["app/api/**", "app/capabilities/*/api.py", "litestar"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/integrations/**"]
+  forbidden_dependencies = ["app/features/**", "app/api/**", "app/workers/**"]
+  type_checking = true
+
+  [[rule.constraint]]
+  target = ["app/models/**"]
+  forbidden_dependencies = [
+    "app/api/**", "app/features/**", "app/integrations/**", "app/workers/**", "litestar",
+  ]
+  type_checking = true
+
+[[rule]]
+id = "FF-R3-006"
+severity = "warning"
+detection = "Runtime imports form a cycle between modules, or between two features"
+message = "Runtime imports form a cycle."
+suggestion = "Break the cycle: move what both sides need into a shared model or capability, or invert one dependency. TYPE_CHECKING imports do not count."
+
+  [[rule.constraint]]
+  target = ["app/**"]
+  acyclic = true
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/**"]
+  group_by = "feature"
+  acyclic = true
+  message = "Two features import each other."
+
+[[rule]]
+id = "FF-R3-007"
+severity = "error"
+detection = "A file in a feature package has none of the feature roles"
+message = "This file does not fit the feature package shape."
+suggestion = "Move the code into the feature's routes, service, repository, schemas, errors or dependencies module, or to a shared layer. If the shape should change, add a role in architecture.toml."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/**"]
+  allowed_roles = ["package", "routes", "service", "repository", "schemas", "errors", "dependencies"]
+
+[[rule]]
+id = "FF-R3-008"
+severity = "error"
+detection = "A feature package lacks a routes module"
+message = "This feature package is missing a required module."
+suggestion = "Add the missing module (every feature exposes its routes), or change require_roles in architecture.toml if the shape should change."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/**"]
+  group_by = "feature"
+  require_roles = ["routes"]
+
+[[rule]]
+id = "FF-R3-010"
+severity = "error"
+detection = "A feature's routes module is imported by anything but the API router registry"
+message = "This module may not import that one: its consumers are restricted."
+suggestion = "A feature's routes are its HTTP entry point, mounted only by app/api/routers.py. Depend on the feature's service instead."
+
+  [[rule.constraint]]
+  target = ["app/features/*/routes.py", "app/features/*/routes/**"]
+  allowed_consumers = ["app/api/routers.py"]
+
+[[rule]]
+id = "FF-R3-011"
+severity = "error"
+detection = "A feature's schemas are imported from outside that feature"
+message = "A feature's schemas are its own request and response contracts."
+suggestion = "Keep the schema inside its feature. If other code needs the shape, move it to a shared model in app/models."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**"]
+  allowed_consumers = ["app/features/{feature}/**"]
+
+# Call contracts: what each role's code may call, not only what it may import.
+
+[[rule]]
+id = "FF-R3-017"
+severity = "error"
+detection = "A route handler calls app code other than its own feature's service (module functions, or methods on an injected service instance) or a capability, constructs app classes other than schemas and errors, or performs a database operation or transaction itself"
+message = "This route handler bypasses its feature's service."
+suggestion = "Call the feature's service, which owns the operation (module functions, or methods on the injected service instance). A query that serves this feature belongs in its repository, behind the service; one several features share belongs in a capability."
+
+  [[rule.constraint]]
+  target = ["app/features/{feature}/routes.py", "app/features/{feature}/routes/**"]
+  allowed_calls = ["app/features/{feature}/service.py", "app/features/{feature}/services/**", "app/capabilities/**"]
+  allowed_constructions = ["app/features/{feature}/schemas.py", "app/features/{feature}/schemas/**", "app/features/{feature}/errors.py", "app/models/schema/**"]
+  forbidden_operations = ["read", "write", "acquire", "release"]
+

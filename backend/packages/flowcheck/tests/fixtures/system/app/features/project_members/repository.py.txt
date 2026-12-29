@@ -1,0 +1,7 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.models.orm import ProjectMembership, User, ProjectRole
+def members(project_id):
+    return select(ProjectMembership).join(User).join(ProjectRole)
+async def list_members(session: AsyncSession, project_id):
+    return await session.scalars(members(project_id).order_by(ProjectMembership.id))

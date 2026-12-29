@@ -5,7 +5,7 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend]
 related_code: []
 change_triggers:
@@ -18,7 +18,7 @@ related_docs:
 
 # Backend knowledge
 
-This branch describes the Flask backend's domain responsibilities and the
+This branch describes the Litestar backend's domain responsibilities and the
 implementation patterns used to change it. The backend accepts account, Studio,
 respondent, and system requests, coordinates authorization and domain services,
 and keeps core project metadata separate from encrypted response persistence.

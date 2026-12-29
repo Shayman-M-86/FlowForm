@@ -1,1 +1,0 @@
-"""Response database integration tests."""

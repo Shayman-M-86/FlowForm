@@ -1,95 +1,64 @@
-from dataclasses import dataclass, field
-from typing import Any
+"""Application errors: what went wrong, in the application's own terms.
 
-from pydantic import ValidationError
+Application code raises a subclass of one of these categories, defined in the
+owning feature's or integration's ``errors.py``:
 
-# ----------------------------------------------------------
-# Application errors
-# ----------------------------------------------------------
+    class SurveyNotFoundError(NotFoundError):
+        detail = "The survey does not exist."
+
+The category says what the failure means; it never says how it is reported.
+``app/api/errors.py`` maps each category to an HTTP response in one table, so
+a new error needs no wiring and cannot accidentally become a 500.
+
+``detail`` is the message clients see, so keep it safe to show. The exception's
+own message (``raise SurveyNotFoundError(f"survey {id}")``) is for logs only
+and never reaches a client.
+
+Not application errors, and not raised by application code:
+  * malformed input: declare it in the request schema or parameter constraints;
+    Litestar rejects it with 400 before the handler runs;
+  * missing authentication or permission: the authentication middleware and
+    permission guard raise Litestar's 401 and 403.
+"""
 
 
 class ApplicationError(Exception):
-    """Base class for application-level errors."""
+    """A failure with no more specific category: reported as a server error."""
 
-    description = "An application error occurred."
-
-
-class InitializationError(Exception):
-    """Error raised when the application fails to initialize correctly."""
-
-    description = "An initialization error occurred."
+    detail = "The request could not be completed."
 
 
-class ConfigError(Exception):
-    """Error raised when application configuration is invalid or missing."""
+class NotFoundError(ApplicationError):
+    """The resource the request refers to does not exist."""
 
-    description = "A configuration error occurred."
-
-
-# ----------------------------------------------------------
-# API-surface error base classes
-#
-# Concrete subclasses live in their respective layers:
-#   - app/domain/errors.py        domain rule violations
-#   - app/middleware/auth/...     auth middleware errors built from auth_errors.py
-#   - app/middleware/rate_limit/  rate-limit errors
-# ----------------------------------------------------------
+    detail = "The requested resource does not exist."
 
 
-@dataclass(slots=True)
-class AppError(Exception):
-    """Base class for domain-specific errors that can be returned in API responses.
+class AuthenticationRequiredError(ApplicationError):
+    """This operation requires a signed-in person."""
 
-    Attributes:
-        status_code: HTTP status code to return for this error.
-        code: Application-specific error code string.
-        message: Human-readable error message.
-        details: Optional dictionary of additional error details.
-    """
-
-    status_code: int
-    code: str
-    message: str
-    details: dict[str, Any] = field(default_factory=dict)
+    detail = "Authentication is required."
 
 
-class AuthError(AppError):
-    """Base auth error that flows through the normal AppError handler.
+class ForbiddenError(ApplicationError):
+    """The caller cannot access this resource in its current state."""
 
-    Carries an optional ``headers`` dict (e.g. ``WWW-Authenticate``) that the
-    error handler attaches to the response.
-    """
-
-    def __init__(
-        self,
-        *,
-        message: str,
-        code: str,
-        status_code: int = 401,
-        details: dict[str, Any] | None = None,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        super().__init__(message=message, code=code, status_code=status_code, details=details or {})
-        self.headers = headers or {}
+    detail = "Access is denied."
 
 
-class RequestValidationError(Exception):
-    """The client request does not satisfy the endpoint schema."""
+class ConflictError(ApplicationError):
+    """The request conflicts with the resource's current state (e.g. a duplicate)."""
 
-    def __init__(self, original_error: ValidationError) -> None:
-        super().__init__("Request validation failed")
-        self.original_error = original_error
+    detail = "The request conflicts with the current state of the resource."
 
 
-class ResponseValidationError(Exception):
-    """Server-side data does not satisfy the declared response schema."""
+class RejectedError(ApplicationError):
+    """A well-formed request that a business rule does not allow."""
 
-    def __init__(
-        self,
-        *,
-        schema_name: str,
-        original_error: ValidationError,
-    ) -> None:
-        super().__init__(f"Response validation failed for {schema_name}")
-        self.schema_name = schema_name
-        self.original_error = original_error
+    detail = "The request is not allowed."
+
+
+class UnavailableError(ApplicationError):
+    """A dependency the request needs (a database, an external provider) is down."""
+
+    detail = "A required service is unavailable."

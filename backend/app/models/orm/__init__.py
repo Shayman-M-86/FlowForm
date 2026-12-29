@@ -1,0 +1,55 @@
+"""ORM mappings for the core and response databases."""  # flowcheck: ignore[FF-C-005] imports every model module so Alembic sees each table
+
+from app.models.orm.audit_log import AuditLog
+from app.models.orm.base import CoreBase, ResponseBase, TimestampMixin
+from app.models.orm.encrypted_response import EncryptedResponse
+from app.models.orm.invitation import ProjectInvitation
+from app.models.orm.permission import Permission
+from app.models.orm.project import (
+    Project,
+    ProjectMembership,
+    ProjectRole,
+    project_role_permissions,
+)
+from app.models.orm.project_subject import (
+    ProjectSubject,
+)
+from app.models.orm.response_store import ResponseStore
+from app.models.orm.subject_ip_observation import SubjectIpObservation
+from app.models.orm.submission_session import SubmissionSession
+from app.models.orm.survey import Survey, SurveyVersion, document_json
+from app.models.orm.survey_key import SurveyKeyVersion
+from app.models.orm.survey_link import SurveyLink
+from app.models.orm.survey_role import (
+    SurveyMembershipRole,
+    SurveyRole,
+    survey_role_permissions,
+)
+from app.models.orm.user import User
+
+__all__ = (
+    "AuditLog",
+    "CoreBase",
+    "EncryptedResponse",
+    "Permission",
+    "Project",
+    "ProjectInvitation",
+    "ProjectMembership",
+    "ProjectRole",
+    "ProjectSubject",
+    "ResponseBase",
+    "ResponseStore",
+    "SubjectIpObservation",
+    "SubmissionSession",
+    "Survey",
+    "SurveyKeyVersion",
+    "SurveyLink",
+    "SurveyMembershipRole",
+    "SurveyRole",
+    "SurveyVersion",
+    "document_json",
+    "TimestampMixin",
+    "User",
+    "project_role_permissions",
+    "survey_role_permissions",
+)

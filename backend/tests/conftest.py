@@ -1,218 +1,158 @@
-from __future__ import annotations
+import time
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any, cast
+from uuid import uuid4
 
-import logging
-from collections.abc import Generator
-from typing import NamedTuple
+import pytest
+from asyncpg import Connection
+from auth0_api_python.errors import MissingAuthorizationError
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from flowform_cache import SurveyPublicKeyCache
+from litestar.testing import TestClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-import pytest  # type: ignore[import]
-from sqlalchemy.engine import Connection
-from sqlalchemy.orm import Session, sessionmaker
-
-from app import create_app
-from app.core.config import get_settings
-from app.core.extensions import db_manager
-from app.db.base import CoreBase, ResponseBase
-from app.logging.logging_config import configure_third_party_loggers
-from app.logging.sensitive_data import protect_root_handlers
-
-logger = logging.getLogger("app.tests.integration.conftest")
-
-
-def pytest_configure() -> None:
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-
-    configure_third_party_loggers()
-    protect_root_handlers()
-
-    logging.getLogger("sqlalchemy").setLevel(logging.WARNING)
-    logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
+from app.api.guards.permissions.tokens import Grant
+from app.capabilities.encryption.claims import encode_definitions
+from app.capabilities.encryption.keys import HybridPrivateKey
+from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
+from app.core.app import create_app
+from app.database.native import NativeDatabase
+from app.models.schema.enums import PermissionName
+from app.models.schema.survey_document.definitions import IntegerDefinition
+from app.models.schema.survey_document.types import SurveyFieldKey
+from app.models.schema.types import ProtocolVersion
+from tests.settings_values import make_settings
 
 
-@pytest.hookimpl(trylast=True)
-def pytest_sessionstart() -> None:
-    """Protect pytest's capture handlers before test-module collection begins."""
-    protect_root_handlers()
+@pytest.fixture(autouse=True)
+def tracing_disabled_by_default(monkeypatch):
+    """Tests run without exporting to a collector. Tracing tests opt back in."""
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
 
 
-@pytest.hookimpl(trylast=True)
-def pytest_runtest_setup() -> None:
-    """Protect capture handlers that pytest installs after initial configuration."""
-    protect_root_handlers()
+@pytest.fixture(autouse=True)
+def key_cache_namespace(monkeypatch):
+    """Each test gets a private shared-memory name, inherited by spawned workers."""
+    name = f"api-test-{uuid4().hex}"
+    monkeypatch.setenv("FLOWFORM_CACHE_NAME", name)
+    yield name
+    SurveyPublicKeyCache(name).unlink()
 
 
-@pytest.fixture(scope="session")
-def settings():
-    """Return test settings derived from the normal app settings."""
-    base_settings = get_settings()
-
-    return base_settings.model_copy(
-        update={
-            "env": "test",
-            "flowform": base_settings.flowform.model_copy(
-                update={
-                    "debug": False,
-                    "secret_key": "test-secret",
-                }
-            ),
-        }
-    )
+@pytest.fixture
+def survey_key_cache():
+    cache = SurveyPublicKeyCache(f"keys-test-{uuid4().hex}", 16)
+    yield cache
+    cache.unlink()
 
 
-@pytest.fixture(scope="session")
-def app(settings):
-    """Create the Flask app once for the whole test session."""
-    app = create_app(settings=settings)
-    yield app
+@pytest.fixture
+def mock_user_auth(monkeypatch):
+    """Stub the Auth0 SDK boundary; retain the real identity middleware and guards.
 
-    with app.app_context():
-        db_manager.dispose()
-
-
-@pytest.fixture()
-def app_ctx(app):
-    """Push an app context for tests that need Flask context access."""
-    with app.app_context():
-        yield app
-
-
-@pytest.fixture()
-def core_connection(app_ctx) -> Generator[Connection]:
-    """Open a core DB connection wrapped in an outer test transaction."""
-    if db_manager.core_engine is None:
-        raise RuntimeError("Core engine is not initialized.")
-
-    connection = db_manager.core_engine.connect()
-    transaction = connection.begin()
-
-    try:
-        yield connection
-    finally:
-        if transaction.is_active:
-            transaction.rollback()
-        connection.close()
-
-
-@pytest.fixture()
-def response_connection(app_ctx) -> Generator[Connection]:
-    """Open a response DB connection wrapped in an outer test transaction."""
-    if db_manager.response_engine is None:
-        raise RuntimeError("Response engine is not initialized.")
-
-    connection = db_manager.response_engine.connect()
-    transaction = connection.begin()
-
-    try:
-        yield connection
-    finally:
-        if transaction.is_active:
-            transaction.rollback()
-        connection.close()
-
-
-def _seed_linkage_key_version(session: Session) -> None:
-    """Insert a default linkage_key_versions row so FK constraints pass."""
-    from app.schema.orm.core.linkage_key_version import LinkageKeyVersion
-
-    existing = session.get(LinkageKeyVersion, 1)
-    if existing is None:
-        import uuid
-
-        session.add(LinkageKeyVersion(
-            version=1,
-            aws_secret_id="arn:aws:secretsmanager:us-east-1:000:secret:test",
-            aws_secret_version_id=uuid.uuid4(),
-            is_current=True,
-        ))
-        session.flush()
-
-
-@pytest.fixture()
-def core_db_session(core_connection: Connection) -> Generator[Session]:
-    """Return a core-only SQLAlchemy session for tests."""
-    SessionLocal = sessionmaker(
-        bind=core_connection,
-        autoflush=False,
-        autocommit=False,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-        class_=Session,
-    )
-    session = SessionLocal()
-    _seed_linkage_key_version(session)
-
-    try:
-        yield session
-    finally:
-        session.close()
-
-
-@pytest.fixture()
-def response_db_session(response_connection: Connection) -> Generator[Session]:
-    """Return a response-only SQLAlchemy session for tests."""
-    SessionLocal = sessionmaker(
-        bind=response_connection,
-        autoflush=False,
-        autocommit=False,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-        class_=Session,
-    )
-    session = SessionLocal()
-
-    try:
-        yield session
-    finally:
-        session.close()
-
-
-@pytest.fixture()
-def db_session(
-    core_connection: Connection,
-    response_connection: Connection,
-) -> Generator[Session]:
+    Existing authorization tests verify real signed tokens. These feature tests
+    use a user UUID as the bearer value, or ``machine`` for a machine token.
     """
-    Compatibility fixture for older tests.
 
-    This exposes a single Session that can operate on both CoreBase and
-    ResponseBase models by binding each base to its own test connection.
-    """
-    SessionLocal = sessionmaker(
-        bind=core_connection,  # default / fallback bind
-        binds={
-            CoreBase: core_connection,
-            ResponseBase: response_connection,
-        },
-        autoflush=False,
-        autocommit=False,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-        class_=Session,
+    async def verify_request(*, headers):
+        authorization = headers["authorization"]
+        if not authorization.startswith("Bearer "):
+            raise MissingAuthorizationError()
+        identity = authorization.removeprefix("Bearer ")
+        if identity == "machine":
+            return {"sub": "test-service@clients", "gty": "client-credentials"}
+        return {"sub": "auth0|test", "https://flow-form.com.au/user_id": identity}
+
+    monkeypatch.setattr(
+        "app.api.middleware.authentication.create_auth0_client",
+        lambda settings, client: SimpleNamespace(verify_request=verify_request),
     )
-    session = SessionLocal()
-    _seed_linkage_key_version(session)
-
-    try:
-        yield session
-    finally:
-        session.close()
 
 
-class DbSessions(NamedTuple):
-    core: Session
-    response: Session
+@pytest.fixture
+def stub_native_connections(monkeypatch):
+    @asynccontextmanager
+    async def acquire(self, *, stateless=False):
+        yield Transaction()
+
+    monkeypatch.setattr(NativeDatabase, "acquire", acquire)
 
 
-@pytest.fixture()
-def db_sessions(
-    core_db_session: Session,
-    response_db_session: Session,
-) -> Generator[DbSessions]:
-    """Return both sessions together for explicit cross-database service tests."""
-    yield DbSessions(
-        core=core_db_session,
-        response=response_db_session,
-    )
+@pytest.fixture
+def feature_client(mock_user_auth, stub_native_connections):
+    """A client for feature routes whose services are stubbed: the real
+    application, middleware and guards on unused in-memory databases."""
+    with TestClient(create_app(make_settings())) as client:
+        yield client
+
+
+@pytest.fixture
+def granted(monkeypatch):
+    """The permissions the guard's database lookup grants every user. Tests
+    remove from the set to deny one."""
+    permissions: set[PermissionName] = set()
+
+    async def get_grant(session, user_id, project_id, survey_id):
+        return Grant(user_id=user_id, project_id=project_id, survey_id=survey_id, permissions=frozenset(permissions))
+
+    monkeypatch.setattr("app.api.guards.permissions.repository.get_grant", get_grant)
+    return permissions
+
+
+class Transaction:
+    """Stands in for a session in service tests: records whether its
+    transaction committed or rolled back."""
+
+    def __init__(self) -> None:
+        self.outcome: str | None = None
+
+    def transaction(self, *, isolation: str | None = None):
+        return self
+
+    def begin(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, error_type, error, traceback):
+        self.outcome = "rolled back" if error else "committed"
+
+
+def connection(fake: Any) -> Connection:
+    return cast(Connection, fake)
+
+
+def session(fake: Any) -> AsyncSession:
+    """A fake session (``Transaction`` or ``None``) typed as the session services take."""
+    return cast(AsyncSession, fake)
+
+
+def integrity_error(driver: type[Exception], constraint: str) -> IntegrityError:
+    """What SQLAlchemy raises when the database refuses a write on ``constraint``."""
+    cause = driver("database refused")
+    setattr(cause, "constraint_name", constraint)
+    original = Exception()
+    original.__cause__ = cause
+    return IntegrityError("write", {}, original)
+
+
+@pytest.fixture
+def transaction():
+    return Transaction()
+
+
+@pytest.fixture
+def credential():
+    key = Ed25519PrivateKey.generate()
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    issuer = SubmissionIssuer(pem, "test", "test:issuer", "test:snapshot", 3600)
+    verifier = SubmissionVerifier(verification_keys({}, issuer), "test:issuer", "test:snapshot", frozenset({"response"}))
+    recipient = HybridPrivateKey.generate()
+    definitions = (IntegerDefinition(field_key=SurveyFieldKey(21), min=1, max=10),)
+    claim = encode_definitions(definitions)
+    token = issuer.issue(recipient.public_bytes(), b"L" * 32, "response", ProtocolVersion(1), claim, int(time.time()))
+    return SimpleNamespace(issuer=issuer, verifier=verifier, recipient=recipient, definitions=definitions, claim=claim, token=token)

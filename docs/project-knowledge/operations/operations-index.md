@@ -5,13 +5,13 @@ document_type: architecture
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [infrastructure, backend]
 related_code:
-  - "../../../backend/app/logging/logging_config.py"
-  - "../../../backend/app/tracing/extension.py"
+  - "../../../backend/app/integrations/structured_logging.py"
+  - "../../../backend/app/integrations/observability.py"
 change_triggers:
-  - "../../../backend/app/api/v1/system/health.py"
+  - "../../../backend/app/core/app.py"
   - "../../../infra/containers/images/alloy/"
 related_docs: ["Infrastructure knowledge", "Container runtime", "Proxmox rehearsal"]
 ---

@@ -1,0 +1,6 @@
+from app.features.projects import repository
+async def list_projects(session):
+    return await repository.list_projects(session)
+async def create(session):
+    async with session.begin():
+        return await repository.create(session)

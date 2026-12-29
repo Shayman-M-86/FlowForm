@@ -5,16 +5,16 @@ document_type: domain
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [frontend]
 related_code:
-  - "../../../frontend/apps/studio-app/src/pages/SurveyWorkspaceTabPages/useSurveyBuilderController.ts"
+  - "../../../frontend/apps/studio-app/src/pages/SurveyWorkspaceTabPages/SurveyBuilderTab.tsx"
   - "../../../frontend/apps/studio-app/src/pages/RespondPage.tsx"
-  - "../../../backend/app/services/content.py"
+  - "../../../backend/app/features/surveys/services/versions.py"
 change_triggers:
   - "../../../frontend/packages/builder/src/"
   - "../../../frontend/packages/schema/src/generated/"
-  - "../../../backend/app/schema/api/requests/content/"
+  - "../../../backend/app/features/"
 related_docs: ["Product knowledge", "Frontend implementation"]
 ---
 

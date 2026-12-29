@@ -31,6 +31,7 @@ if [[ "${MODE}" == "--check" ]]; then
 
   cd "${REPO_ROOT}"
   git diff --exit-code -- \
+    frontend/apps/studio-app/src/api/generated/schema.ts \
     frontend/apps/studio-app/src/api/generated/rbac.gen.ts \
     frontend/packages/schema/src/generated
 

@@ -5,14 +5,12 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-11-20
+last_edited: 2026-12-29
 tags: [backend, configuration]
 related_code:
-  - "../../../../backend/app/core/config.py"
-  - "../../../../backend/app/core/extensions.py"
-  - "../../../../backend/app/core/factory.py"
-  - "../../../../backend/app/services/openai.py"
-  - "../../../../backend/app/aws/startup_validation.py"
+  - "../../../../backend/app/core/settings.py"
+  - "../../../../backend/app/core/app.py"
+  - "../../../../backend/app/features/surveys/services/ai_import.py"
 change_triggers:
   - "../../../../infra/env/"
   - "../../../../scripts/secrets/"
@@ -23,43 +21,7 @@ related_docs:
 
 # Backend configuration patterns
 
-This draft records the configuration boundary centred on
-`backend/app/core/config.py`. A runtime setting should enter through the typed
-settings model and be supplied to the application assembly path, rather than
-being read from the environment at a route or service call site.
-
-```text
-environment / secret file
-           |
-           v
-     typed settings
-           |
-     startup validation
-           |
-           v
-  application factory
-           |
- extensions / services / clients
-```
-
-The legacy implementation guide describes nested environment configuration,
-typed validation, secret-file support, and startup validation for selected
-external dependencies. Group a new value with the responsibility that owns it;
-validate incompatible settings during configuration construction; then pass the
-typed value through the factory/extension boundary. Secrets need a delivery
-mechanism appropriate to their sensitivity rather than a tracked plaintext
-environment file.
-
-AI survey generation follows this startup path. `OpenAISettings` resolves the
-optional mounted key as settings load. The extension initializer calls
-`OpenAIServiceManager.init_app(app)`, which registers one generator for the
-Flask app and creates a provider client when a key is available. A configured
-file path must be readable. The route calls the service from the application
-context. The service reports a missing client or failed generation to the shared
-API error handler.
-
-Exact setting names and provider checks require re-verification against the
-linked code and configuration references before this document can be promoted.
+The Litestar factory in `app/core/app.py` builds the API from settings in `app/core/settings.py`. Settings read the process environment, the backend environment file and the files named after settings under `/run/secrets`, in that order. Hybrid Local supplies two database connections, signing material, the site origin and CORS origins. Publishing requires independent encryption and linkage KMS keys. Auth0 Management settings must be supplied as a pair. The factory owns service lifetimes, logging and optional OpenTelemetry export. See the Hybrid Local instructions in the repository README and the backend environment example.
 
 ## Related documents
 

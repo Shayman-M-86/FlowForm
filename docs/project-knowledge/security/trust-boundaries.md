@@ -5,15 +5,15 @@ document_type: architecture
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend, infrastructure, security]
 related_code:
-  - "../../../backend/app/core/extensions.py"
+  - "../../../backend/app/core/app.py"
 change_triggers:
-  - "../../../backend/app/middleware/auth/"
-  - "../../../backend/app/services/public_submissions/"
-  - "../../../backend/app/db/"
-  - "../../../backend/app/crypto/"
+  - "../../../backend/app/features/"
+  - "../../../backend/app/features/respondent/"
+  - "../../../backend/app/database/"
+  - "../../../backend/app/capabilities/encryption/"
   - "../../../infra/containers/"
   - "../../../infra/deployment/"
 related_docs:

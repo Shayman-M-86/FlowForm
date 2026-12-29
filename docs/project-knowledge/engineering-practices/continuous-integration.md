@@ -5,12 +5,12 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [ci-cd]
 related_code:
   - "../../../.github/workflows/ci.yml"
   - "../../../backend/scripts/run_backend_security.sh"
-  - "../../../backend/scripts/run-tests.py"
+  - "../../../backend/scripts/run-tests.sh"
   - "../../../scripts/ci/check-openapi-contracts.sh"
 change_triggers:
   - "../../../tools/docs/"

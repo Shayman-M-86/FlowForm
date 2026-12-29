@@ -1,0 +1,109 @@
+# FlowForm survey public-key cache
+
+A Linux Rust/PyO3 cache used only for the survey's encryption and linkage public
+keys. One fixed record holds both 1,216-byte profile-1 keys, their protocol
+version, expiry and integrity fingerprint. The lookup identity is the numeric
+`(survey_id, key_version)` pair, so rotating a survey's keys cannot make an old
+access token select a different version.
+
+Rust owns allocation, lookup, eviction, TTL and process synchronization. The
+Python application supplies database values and performs database fallback on
+misses. There are no key/blob variants or generic byte-value cache APIs.
+
+```python
+from flowform_cache import SurveyPublicKeyCache
+
+cache = SurveyPublicKeyCache("flowform-api", capacity=1_000)
+digest = cache.insert(survey_id, key_version, 1, encryption_public_key, linkage_public_key)
+keys = cache.get(survey_id, key_version, expected_digest=digest)
+# keys is None, or (protocol_version, encryption_public_key, linkage_public_key).
+```
+
+## Operations
+
+- `insert(survey_id, key_version, protocol_version, encryption_public_key,
+  linkage_public_key, ttl=300.0) -> bytes`: return the 32-byte integrity
+  fingerprint. If the slot is busy, skip caching but still return the caller's
+  fingerprint, allowing access-token issuance to continue.
+- `get(survey_id, key_version, *, expected_digest=None)`: return a copied pair
+  and protocol version. Absence, expiry, contention, interrupted writes,
+  corruption and an unexpected signed fingerprint are misses. Production
+  session start always supplies the fingerprint from its verified access token.
+- `delete(survey_id, key_version) -> bool`: invalidate and wipe a matching record;
+  false means absent or busy.
+- `unlink()`: remove this shared-memory name during deployment teardown. Existing
+  handles remain valid until detached; subsequent opens create an empty segment.
+  Do not unlink on individual worker shutdown, since newly started workers would
+  otherwise attach to a separate cache.
+- `public_keys_digest(survey_id, key_version, protocol_version,
+  encryption_public_key, linkage_public_key) -> bytes`: the same fingerprint
+  without needing a cache handle.
+
+Identifiers follow the database's positive BIGINT/SMALLINT bounds. Only protocol
+1 and its exact public-key sizes are supported. TTL must be finite, positive
+and at most one year. Invalid input or OS errors raise exceptions; they are not
+silently treated as misses. Capacity is 1–1,000,000, with a 1 GiB segment limit.
+
+## Shared memory and concurrency
+
+The package uses **System V shared memory**, not mapped files. It creates no
+files, directories or filesystem locks. Workers must use the same name,
+capacity, effective UID and Linux IPC namespace. A SHA-256-derived IPC name is
+used only when attaching; table operations select a slot using integer
+arithmetic on survey ID and key version, then compare both identifiers exactly.
+The complete name and layout are validated on attachment, so an IPC-name hash
+collision fails startup rather than sharing another cache.
+
+The segment is fixed at 256 header bytes plus 1,000 × 2,560-byte slots by default
+(on Linux x86-64). A collision replaces one slot; expired slots are wiped when
+read or overwritten. Each operation visits one slot, with no scan, background
+cleanup, heap or expiration index. Memory stays bounded even for entries never
+read again. Expired bytes can remain until that slot is reused or read.
+
+Each slot has a nonblocking, process-shared robust pthread mutex. Contention is
+a miss. A writer invalidates the record, copies both keys, then publishes it
+before unlocking. If a process dies holding a slot, the next owner discards its
+record and repairs the mutex. No spinning or blocking lock acquisition occurs
+on the request path. Threads and independently spawned workers use the same
+protocol; inherited handles also work after fork.
+
+The creator initializes all mutexes before atomically publishing the header.
+Other initializers wait at most one second. A creator killed before publication
+can leave an incomplete segment; startup fails explicitly rather than hanging.
+Remove that segment during deployment recovery (for example with Linux `ipcs`
+and `ipcrm`) before restarting. An ordinary worker restart preserves the shared
+cache. A segment persists until explicitly unlinked, its IPC namespace is
+removed or the host reboots; dropping a handle only detaches it.
+
+## Integrity boundary
+
+SHA-256 is used for the **signed-token fingerprint**, not for table lookup. Rust
+preserves the existing fingerprint: SHA-256 of the canonical MessagePack
+five-item array `[survey_id, key_version, protocol_version, encryption_key,
+linkage_key]`. It feeds that representation directly into SHA-256 without a
+Python serialization or an intermediate encoded allocation. Reads verify the
+stored keys and the expected fingerprint before returning either key.
+
+Segments have owner-only (0600) permissions and contain public keys only. Other
+same-UID processes and privileged processes remain inside the shared-memory
+trust boundary. The cache never grants access: Python verifies access tokens,
+checks account binding and performs the authoritative database/session work.
+An eviction or miss adds a database read and cannot skip those checks.
+
+## Build and validation
+
+The API installs the checked-in CPython 3.15 Linux x86-64 wheel. After Rust
+changes, run `./packages/flowform-cache/build-wheel.sh` from the repository root;
+it rebuilds the wheel and refreshes the root lock and environment.
+
+```sh
+cargo test --manifest-path packages/flowform-cache/Cargo.toml --release
+cargo clippy --manifest-path packages/flowform-cache/Cargo.toml --all-targets -- -D warnings
+uv run python -m pytest packages/flowform-cache/tests tests/test_key_cache.py
+```
+
+Rust fault tests kill independent writers while locked, invalidated, half-copied
+and published, and verify recovery. Python tests exercise spawned workers,
+concurrent startup, contention, collisions, expiry, fixed record validation,
+thread safety, fork inheritance and lifecycle teardown. Application tests check
+signed-fingerprint compatibility and database fallback.

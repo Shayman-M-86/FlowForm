@@ -5,16 +5,15 @@ document_type: architecture
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-11-19
+last_edited: 2026-12-29
 tags: [backend, frontend, security]
 related_code:
-  - "../../../backend/app/services/surveys.py"
-  - "../../../backend/app/schema/models/results/service_results.py"
+  - "../../../backend/app/features/surveys/services/surveys.py"
+  - "../../../backend/app/features/submissions/schemas.py"
 change_triggers:
-  - "../../../backend/app/api/v1/"
-  - "../../../backend/app/services/public_submissions/"
-  - "../../../backend/app/crypto/"
-  - "../../../backend/app/schema/orm/"
+  - "../../../backend/app/features/"
+  - "../../../backend/app/features/respondent/"
+  - "../../../backend/app/capabilities/encryption/"
 related_docs:
   - "Backend knowledge"
   - "Surveys and versioning"
@@ -25,39 +24,7 @@ related_docs:
 
 # Data flows
 
-This draft maps the major runtime paths through the Studio/respondent clients,
-the Flask backend, core metadata, and encrypted response storage. It is a
-boundary map, not an endpoint or field catalogue.
-
-| Flow | Initiator | Core metadata | Response storage |
-| --- | --- | --- | --- |
-| Survey authoring and publication | Studio user | survey, draft/version, compiled rules | publication prepares a destination/key boundary |
-| Respondent entry | respondent browser | link, subject, session metadata | response envelope is created |
-| Answer save and completion | respondent browser | slots and lifecycle events | encrypted answer payloads are upserted |
-| Results access | Studio user | survey/session metadata | ciphertext is read through the authorized service boundary |
-| Recovery | reconciliation work | incomplete sessions may be marked abandoned | envelope presence is checked |
-
-```text
-Studio authoring ------------------------------------+
-   |                                                  |
-   v                                                  |
-Core: project -> survey -> draft -> published version |
-   |                                                  |
-   +--> respondent access -> submission session ------+
-                              |
-                    +---------+---------+
-                    |                   |
-                    v                   v
-              Core metadata      encrypted response data
-                    \                   /
-                     +---- results ----+
-```
-
-The legacy design records no SQL join between the two stores. Cross-store
-references use derived opaque locators, so a workflow must explicitly order its
-commits and handle partial failure. [[submissions|Submissions]] owns the
-respondent lifecycle; [[responses-and-encryption|Responses and encryption]]
-owns the encryption/data boundary.
+Studio sends an Auth0 access token to the Litestar API. The profile comes from `GET /account/profile`. Permissions guard project and survey operations. A published document supplies respondent access, which starts a submission session. Each decimal revision replaces the encrypted response snapshot. Completion and session metadata belong to core, while the separate response store holds the encrypted answers. Studio lists sessions and reads individual responses subject to the submission permission.
 
 ## Related documents
 

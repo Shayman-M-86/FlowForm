@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
-# Regenerate backend/openapi.yaml from the current Python sources.
-#
-# Run from anywhere — the script resolves its own location.
-#
-# Examples:
-#   bash backend/scripts/export-openapi.sh
-#   bash backend/scripts/export-openapi.sh --check   # CI drift check
-#   bash backend/scripts/export-openapi.sh --output /tmp/snapshot.yaml
-
+# Same interface as FlowForm/backend/scripts/export-openapi.sh; works from any cwd.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BACKEND_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "${SCRIPT_DIR}/.."
 
-cd "${BACKEND_DIR}"
-
-# Strip a leading "--" so `pnpm run openapi:export -- --check` works.
+# pnpm forwards this separator in `pnpm run openapi:export -- --check`.
 if [[ "${1:-}" == "--" ]]; then shift; fi
-
-exec uv run --extra dev python -m app.openapi.export "$@"
+exec uv run --locked --group dev python -m scripts.export_openapi "$@"

@@ -5,14 +5,14 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend, frontend, security]
 related_code:
-  - "../../../backend/app/services/content.py"
-  - "../../../backend/app/domain/submission_access_rules.py"
+  - "../../../backend/app/features/surveys/services/versions.py"
+  - "../../../backend/app/features/respondent/services/identity.py"
 change_triggers:
   - "../../../frontend/packages/builder/src/"
-  - "../../../backend/app/services/public_submissions/"
+  - "../../../backend/app/features/respondent/"
 related_docs:
   - "Builder and rules"
   - "Respondent access and continuity"

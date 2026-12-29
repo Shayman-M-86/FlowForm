@@ -1,0 +1,10 @@
+from typing import Annotated, NewType
+from uuid import UUID
+from annotated_types import Gt
+from litestar.params import PathParameter  # flowcheck: ignore[FF-R3-001] specimen keeps path and identity aliases together
+DatabaseId = Annotated[int, Gt(0)]
+ProjectId = NewType('ProjectId', int)
+SurveyId = NewType('SurveyId', int)
+UserId = NewType('UserId', UUID)
+PathProjectId = Annotated[ProjectId, PathParameter(gt=0)]
+PathSurveyId = Annotated[SurveyId, PathParameter(gt=0)]

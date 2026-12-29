@@ -5,7 +5,7 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-29
 tags: [backend, frontend, infrastructure, tooling]
 related_code:
   - "../../../backend/pyproject.toml"
@@ -31,7 +31,7 @@ constraints, action versions, and image selections.
 
 ## Core application
 
-Python and Flask provide the backend API. Typed configuration, validation,
+Python and Litestar provide the backend API. Typed configuration, validation,
 database access, migrations, OpenAPI generation, authentication, encryption,
 and telemetry are maintained alongside it. PostgreSQL supplies the core and
 response-data stores; AWS services support selected identity, key-management,

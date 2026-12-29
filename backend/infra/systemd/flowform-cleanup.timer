@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily FlowForm submission retention
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=5min
+Persistent=true
+Unit=flowform-cleanup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,497 @@
+# FlowForm as a system: what the code cannot say about its data and operations.
+# FlowCheck extracts endpoints, tables, columns, parameters, responses and
+# effects from the code (system.py); this file adds their meaning, and the
+# rules in checks/system_rules.py hold the code to it.
+#
+# Run `flowcheck query system` to see the extracted model next to these
+# declarations, and `flowcheck query system SurveyId` (or a table, or an
+# endpoint) for one item's lifecycle.
+
+# Stores --------------------------------------------------------------------------
+# Which declarative base maps to which database. FlowForm keeps survey
+# responses apart from the core database, so a response row must never
+# identify a person (see the stores of each identity below).
+
+[stores]
+"app.models.orm.base.CoreBase" = "core"
+"app.models.orm.base.ResponseBase" = "response"
+
+# Identities ----------------------------------------------------------------------
+# What each id type identifies (app/models/schema/types.py), which stores may
+# hold it (empty: any), and its classification: identifier, personal (about a
+# person: must stay in the core database) or secret (must never reach a client).
+
+[identities]
+ProjectId = { entity = "project" }
+ProjectRoleId = { entity = "project role", stores = ["core"] }
+MembershipId = { entity = "project membership", stores = ["core"] }
+InvitationId = { entity = "project invitation", stores = ["core"] }
+SurveyId = { entity = "survey" }
+SurveyVersionId = { entity = "survey version" }
+SurveyRoleId = { entity = "survey role", stores = ["core"] }
+SurveyLinkId = { entity = "survey link" }
+ResponseStoreId = { entity = "response store" }
+UserId = { entity = "user", stores = ["core"], classification = "personal" }
+Auth0UserId = { entity = "user", stores = ["core"], classification = "personal" }
+Email = { entity = "user", stores = ["core"], classification = "personal" }
+PermissionId = { entity = "permission", stores = ["core"] }
+AuditLogId = { entity = "audit log entry", stores = ["core"] }
+SurveyKeyVersionId = { entity = "survey key version", stores = ["core"] }
+# Correlation-sensitive but not secret: participants hold their own locators.
+ResponseLocator = { entity = "encrypted response" }
+# Subjects and sessions identify respondents: the response
+# database reaches them only through pseudonymous locators.
+SubjectId = { entity = "project subject", stores = ["core"], classification = "personal" }
+SubjectCode = { entity = "project subject", stores = ["core"], classification = "personal" }
+SubjectName = { entity = "project subject", stores = ["core"], classification = "personal" }
+SubmissionSessionId = { entity = "submission session", stores = ["core"] }
+IpObservationId = { entity = "subject IP observation", stores = ["core"] }
+IpAddress = { entity = "subject IP observation", stores = ["core"], classification = "personal" }
+
+# Field names that must never reach a client, whatever their type.
+[sensitive]
+fields = ["token", "secret", "password", "private_key", "key_hash", "token_hash"]
+
+# Guarantees ----------------------------------------------------------------------
+# A guarantee is established by running one of its functions (or anything that
+# runs one) before an operation's work. Lifetime: request, transaction,
+# persistent (survives the request: a row exists) or time-limited.
+
+[guarantees.authenticated]
+established_by = ["app.api.middleware.authentication.Auth0AuthenticationMiddleware.authenticate_request"]
+lifetime = "request"
+
+[guarantees.authorized]
+# The permission the route declares (opt["permission"]) on the resource it
+# names, for the authenticated subject.
+established_by = ["app.api.guards.permissions.guard.require_permission"]
+lifetime = "request"
+
+[guarantees.machine_authorized]
+# A machine token from the configured client carrying the scope the route
+# declares (opt["scope"]); never a user (docs/architecture/authentication.md).
+established_by = ["app.api.guards.machine.require_machine_scope"]
+lifetime = "request"
+
+[guarantees.user_authenticated]
+# Authentication distinguishes user and machine tokens. User-only routes also
+# reject machine tokens before any feature or permission inspection runs.
+established_by = ["app.api.guards.user.require_user", "app.api.guards.permissions.guard.PermissionGuard.__call__"]
+lifetime = "request"
+
+# Operations ----------------------------------------------------------------------
+# One contract per endpoint ("METHOD /path", path parameters without their
+# converter): the guarantees it requires, those it establishes, its effects
+# ("read:<table>", "write:<table>", or ":database" when no model is named) and
+# the identities its response produces. Every endpoint needs one (FF-R3-013).
+
+[operations."GET /health/live"]
+requires = []
+effects = []
+
+[operations."GET /health/ready"]
+requires = []
+effects = ["read:database"]  # a ping of each database
+
+[operations."POST /respondent/links/associate"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:survey_links", "read:project_subjects", "read:users", "write:project_subjects"]
+
+[operations."POST /respondent/links/resolve"]
+# One read authorises the entry and signs an identity plan; no mutations.
+requires = []
+effects = ["read:survey_links", "read:surveys", "read:survey_versions", "read:survey_key_versions", "read:project_subjects"]
+produces = ["SurveyId", "SurveyVersionId"]
+
+[operations."POST /respondent/public-surveys/resolve"]
+# The same read-only planning for a public survey.
+requires = []
+effects = ["read:surveys", "read:survey_versions", "read:survey_key_versions"]
+produces = ["SurveyId", "SurveyVersionId"]
+
+[operations."POST /respondent/submission-sessions"]
+# One atomic SQL statement applies the signed plan and current-state checks.
+# Only a public-key cache miss adds a standalone read.
+requires = []
+effects = ["read:surveys", "read:survey_versions", "read:response_stores", "read:survey_key_versions", "read:project_subjects", "write:project_subjects", "read:survey_links", "write:submission_sessions"]
+produces = ["SubjectCode"]
+
+[operations."PUT /respondent/submission-sessions/current/snapshot"]
+# The dedicated JWT verifier authorizes locator, recipient, namespace and definitions.
+# Auth0 is intentionally excluded. There is no core dependency on this path.
+requires = []
+effects = ["write:encrypted_responses"]
+
+[operations."POST /respondent/submission-sessions/current/complete"]
+# A hashed, session-bound opaque credential authorizes this lifecycle marker only.
+requires = []
+effects = ["read:submission_sessions", "write:submission_sessions", "write:survey_links", "read:survey_key_versions", "read:encrypted_responses"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/submissions"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_versions"]
+produces = ["SubmissionSessionId", "SubjectId", "SurveyLinkId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response"]
+# fresh=true: plaintext recovery always checks current submission:view authority.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_key_versions", "read:survey_versions", "read:encrypted_responses"]
+produces = ["SubmissionSessionId", "SubjectId", "SurveyLinkId"]
+
+[operations."POST /users/provision"]
+# Called only by the Auth0 Post-Login Action.
+requires = ["authenticated", "machine_authorized"]
+effects = ["write:users", "read:users"]
+produces = ["UserId"]
+
+[operations."POST /projects"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["write:projects", "write:response_stores", "write:project_roles", "read:permissions", "write:project_role_permissions", "write:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:projects", "read:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects/{project_id}"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:projects", "read:project_memberships"]
+produces = ["ProjectId", "UserId"]
+
+[operations."GET /projects/{project_id}/my-permissions"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:permissions", "read:project_memberships", "read:project_role_permissions"]
+
+[operations."PATCH /projects/{project_id}"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:projects"]
+produces = ["ProjectId", "UserId"]
+
+[operations."DELETE /projects/{project_id}"]
+# Refused while the project has submission sessions: they hold the only
+# locators to its responses in the response database. Their RESTRICT
+# foreign keys refuse the delete.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:projects"]
+
+[operations."GET /projects/{project_id}/members"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:users", "read:project_roles"]
+produces = ["MembershipId", "UserId", "ProjectRoleId"]
+
+[operations."PATCH /projects/{project_id}/members/{membership_id}"]
+# The acting user's own membership and the owner's are refused; the Owner role is never assigned.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:project_roles", "write:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "ProjectRoleId"]
+
+[operations."DELETE /projects/{project_id}/members/{membership_id}"]
+# The acting user's own membership and the owner's are refused; survey roles go with the membership.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_memberships", "read:project_roles", "read:users", "write:project_memberships"]
+
+[operations."GET /projects/{project_id}/invitations"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_invitations", "read:users"]
+produces = ["InvitationId", "UserId", "ProjectRoleId"]
+
+[operations."POST /projects/{project_id}/invitations"]
+# Refused for a member's address, an address with a pending invitation, and the Owner role.
+# Emails the invitee before committing; only the token's hash is stored.
+requires = ["authenticated", "authorized"]
+effects = ["read:projects", "read:project_memberships", "read:users", "read:project_roles", "write:project_invitations"]
+produces = ["InvitationId", "UserId", "ProjectRoleId"]
+
+[operations."DELETE /projects/{project_id}/invitations/{invitation_id}"]
+# Only a pending invitation is revoked; it is kept with status 'revoked'.
+# Existence is read only when nothing was revoked, to tell 404 from 409.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_invitations", "write:project_invitations"]
+
+[operations."GET /account/profile"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+produces = ["UserId"]
+
+[operations."PATCH /account/profile"]
+# display_name in FlowForm and Auth0; nickname and picture only in Auth0.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+produces = ["UserId"]
+
+[operations."POST /account/change-email"]
+# The new address is unverified here and in Auth0, which emails it a link.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+
+[operations."POST /account/change-username"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/change-password"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/clear-mfa"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/resend-verification"]
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users"]
+
+[operations."POST /account/check-verification"]
+# Asks Auth0 only when FlowForm's record says unverified, and records a yes.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users"]
+
+[operations."DELETE /account"]
+# Refused while the user owns a project; the Auth0 identity is deleted before the commit.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "read:project_memberships", "read:project_roles", "write:users"]
+
+[operations."GET /account/invitations"]
+# Only for an email verified here or, when not, in Auth0 (recorded); matched case-insensitively.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "read:project_invitations", "read:projects"]
+produces = ["InvitationId", "ProjectId", "ProjectRoleId", "UserId"]
+
+[operations."POST /account/invitations/{invitation_id}/accept"]
+# Only for a verified email and a pending invitation addressed to it; the invitee joins with its role.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "write:project_invitations", "write:project_memberships"]
+produces = ["MembershipId", "ProjectId", "ProjectRoleId"]
+
+[operations."POST /account/invitations/{invitation_id}/decline"]
+# Only for a verified email and a pending invitation addressed to it.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:users", "write:users", "write:project_invitations"]
+
+[operations."POST /account/invitations/resolve/{token}/accept"]
+# Holding the emailed token proves the mailbox, so the user's email is marked verified.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:project_invitations", "read:users", "write:project_invitations", "write:project_memberships", "write:users"]
+produces = ["MembershipId", "ProjectId", "ProjectRoleId"]
+
+[operations."GET /account/invitations/resolve/{token}"]
+# Public: anyone holding the token sees the invitation, whatever its status.
+requires = []
+effects = ["read:project_invitations", "read:projects", "read:users"]
+
+[operations."GET /projects/{project_id}/roles"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "read:permissions", "read:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."POST /projects/{project_id}/roles"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_roles", "read:permissions", "write:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."PATCH /projects/{project_id}/roles/{role_id}"]
+# System roles (the Owner role) are refused.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "write:project_roles", "write:project_role_permissions", "read:permissions", "read:project_role_permissions"]
+produces = ["ProjectRoleId", "ProjectId"]
+
+[operations."DELETE /projects/{project_id}/roles/{role_id}"]
+# System roles (the Owner role) are refused; members holding the role keep no role.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_roles", "write:project_roles"]
+
+[operations."GET /projects/{project_id}/surveys"]
+# Granted by the project role's survey:view (opt resource "project").
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_versions"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "UserId"]
+
+[operations."POST /projects/{project_id}/surveys"]
+# Granted by the project role's survey:create. Responses go to the project's platform store.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:response_stores", "write:surveys"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "UserId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_versions"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "UserId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/my-permissions"]
+# The project role's and the survey role's permissions together; none outside the project.
+requires = ["authenticated", "user_authenticated"]
+effects = ["read:permissions", "read:project_memberships", "read:project_role_permissions", "read:survey_membership_roles", "read:survey_role_permissions", "read:surveys"]
+
+[operations."PATCH /projects/{project_id}/surveys/{survey_id}"]
+# A public survey has a public slug and only a public survey has one. The
+# update is written first and the survey it returns is checked.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:surveys", "read:survey_versions"]
+produces = ["SurveyId", "ProjectId", "ResponseStoreId", "UserId"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}"]
+# Refused while the survey has submission sessions: they hold the only
+# locators to its responses in the response database. Their RESTRICT
+# foreign key refuses the delete.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["write:surveys"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/versions"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions"]
+# A draft numbered after the survey's last version, empty or copying version copy_from.
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_versions", "write:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/versions/{version_number}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."PUT /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content"]
+# Only a draft, and only over the revision the editor read.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "write:survey_versions"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish"]
+# Only a draft with content; the previously published version is archived.
+# The survey's first publication creates its first encryption key.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "read:surveys", "read:survey_key_versions", "write:survey_key_versions", "write:survey_versions", "write:surveys"]
+produces = ["SurveyVersionId"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive"]
+# Archiving the published version leaves the survey unpublished.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_versions", "read:surveys", "write:survey_versions", "write:surveys"]
+produces = ["SurveyVersionId"]
+
+[operations."GET /projects/{project_id}/survey-roles"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_roles", "read:permissions", "read:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."POST /projects/{project_id}/survey-roles"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_roles", "read:permissions", "write:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."PATCH /projects/{project_id}/survey-roles/{role_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_roles", "write:survey_roles", "write:survey_role_permissions", "read:permissions", "read:survey_role_permissions"]
+produces = ["SurveyRoleId", "ProjectId"]
+
+[operations."DELETE /projects/{project_id}/survey-roles/{role_id}"]
+# Assignments of the role to members go with it.
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_roles"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/members"]
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_membership_roles", "read:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "SurveyRoleId"]
+
+[operations."PUT /projects/{project_id}/surveys/{survey_id}/members/{membership_id}"]
+# Assigns the survey role or replaces the member's; the composite foreign keys
+# refuse a survey, member or role outside the project (404).
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_membership_roles", "read:survey_membership_roles", "read:project_memberships", "read:users"]
+produces = ["MembershipId", "UserId", "SurveyRoleId"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}/members/{membership_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_membership_roles"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/links"]
+# Links are listed without their credential.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_links", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."GET /projects/{project_id}/surveys/{survey_id}/links/{link_id}/url"]
+# The signed invitation reaches clients only inside the link's respondent url,
+# given only here: sharing it is the link's purpose.
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_links", "read:surveys", "read:survey_versions"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/links"]
+# Authenticated assignments require an account or a contact email.
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_links", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."PATCH /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_links", "read:submission_sessions", "write:survey_links", "read:project_subjects"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}/links/{link_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:survey_links"]
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email"]
+# Emails the assigned subject before committing emailed_at.
+requires = ["authenticated", "authorized"]
+effects = ["read:surveys", "read:survey_versions", "read:project_subjects", "write:survey_links"]
+produces = ["SurveyLinkId", "SubjectId", "Email"]
+
+[operations."GET /projects/{project_id}/participants"]
+# Participants are the project's enrolled subjects.
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."POST /projects/{project_id}/participants"]
+# A subject enrolled now.
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."PATCH /projects/{project_id}/participants/{participant_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email"]
+
+[operations."DELETE /projects/{project_id}/participants/{participant_id}"]
+# Unenrols the subject; the subject and its history stay.
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+
+[operations."GET /projects/{project_id}/subjects"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]
+
+[operations."GET /projects/{project_id}/subjects/{subject_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["read:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]
+
+[operations."PATCH /projects/{project_id}/subjects/{subject_id}"]
+requires = ["authenticated", "authorized"]
+effects = ["write:project_subjects"]
+produces = ["SubjectId", "SubjectCode", "SubjectName", "Email", "UserId"]
+
+
+[operations."GET /respondent/surveys"]
+requires = []
+effects = ["read:surveys"]
+produces = ["SurveyId"]
+
+[operations."POST /surveys/ai-import"]
+requires = ["authenticated", "user_authenticated"]
+effects = []
+
+[operations."POST /projects/{project_id}/surveys/{survey_id}/submissions/export"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_key_versions", "read:survey_versions", "read:encrypted_responses"]
+produces = ["SubmissionSessionId", "SubjectId", "SurveyLinkId"]
+
+[operations."DELETE /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}"]
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_key_versions", "read:survey_versions", "write:encrypted_responses", "write:submission_sessions"]

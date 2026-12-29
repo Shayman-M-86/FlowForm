@@ -1,0 +1,2 @@
+class FeatureService:
+    dependency_key: str

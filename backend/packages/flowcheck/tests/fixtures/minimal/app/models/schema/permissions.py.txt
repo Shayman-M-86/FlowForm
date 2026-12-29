@@ -1,0 +1,15 @@
+from dataclasses import dataclass
+PermissionName = str
+ProjectPermission = str
+SurveyPermission = str
+@dataclass(frozen=True)
+class SurveyPermissionSet:
+    view: str = 'survey:view'
+@dataclass(frozen=True)
+class ProjectPermissionSet:
+    edit: str = 'project:edit'
+@dataclass(frozen=True)
+class PermissionsSet:
+    survey: SurveyPermissionSet = SurveyPermissionSet()
+    project: ProjectPermissionSet = ProjectPermissionSet()
+PERMISSIONS = PermissionsSet()

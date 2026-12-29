@@ -4,271 +4,7 @@
  */
 
 export interface paths {
-    "/api/v1/account/bootstrap-user": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Bootstrap current user
-         * @description Bootstrap current user
-         */
-        post: operations["bootstrapUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/invitations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get my invitations
-         * @description Get my invitations
-         */
-        get: operations["getMyInvitations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/invitations/{invitation_id}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept invitation
-         * @description Accept invitation
-         */
-        post: operations["acceptInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/invitations/{invitation_id}/decline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Decline invitation
-         * @description Decline invitation
-         */
-        post: operations["declineInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/invitations/resolve/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Resolve invitation by token
-         * @description Resolve invitation by token
-         */
-        get: operations["resolveInvitation"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/invitations/resolve/{token}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept invitation by token
-         * @description Accept invitation by token
-         */
-        post: operations["acceptInvitationByToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/profile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get my profile
-         * @description Get my profile
-         */
-        get: operations["getMyProfile"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update my profile
-         * @description Update my profile
-         */
-        patch: operations["updateMyProfile"];
-        trace?: never;
-    };
-    "/api/v1/account/change-email": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Change email
-         * @description Change email
-         */
-        post: operations["changeEmail"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/change-username": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Change username
-         * @description Change username
-         */
-        post: operations["changeUsername"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/change-password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Change password
-         * @description Change password
-         */
-        post: operations["changePassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/clear-mfa": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Clear MFA devices
-         * @description Clear MFA devices
-         */
-        post: operations["clearMfa"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/resend-verification": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resend email verification
-         * @description Resend email verification
-         */
-        post: operations["resendVerification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/check-verification": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check email verification status
-         * @description Check email verification status
-         */
-        post: operations["checkVerification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account": {
+    "/account": {
         parameters: {
             query?: never;
             header?: never;
@@ -278,17 +14,14 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete my account
-         * @description Delete my account
-         */
-        delete: operations["deleteMyAccount"];
+        /** DeleteAccount */
+        delete: operations["AccountDeleteAccount"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/links/resolve": {
+    "/account/change-email": {
         parameters: {
             query?: never;
             header?: never;
@@ -297,18 +30,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Resolve survey access link
-         * @description Anonymous access is allowed for links that do not require authentication. If the resolved link requires authentication, a bearer token must be supplied.
-         */
-        post: operations["resolveLink"];
+        /** ChangeEmail */
+        post: operations["AccountChangeEmailChangeEmail"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/links/verification/link": {
+    "/account/change-password": {
         parameters: {
             query?: never;
             header?: never;
@@ -317,29 +47,74 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Verify authenticated survey link participant
-         * @description Verify the authenticated account against the participant assigned to an authenticated survey link. The account email must match the participant identity email before the participant is linked to the user.
-         */
-        post: operations["verifyAuthenticatedLinkParticipant"];
+        /** ChangePassword */
+        post: operations["AccountChangePasswordChangePassword"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/surveys": {
+    "/account/change-username": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List public surveys
-         * @description List public surveys
-         */
-        get: operations["listPublicSurveys"];
+        get?: never;
+        put?: never;
+        /** ChangeUsername */
+        post: operations["AccountChangeUsernameChangeUsername"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/check-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CheckVerification */
+        post: operations["AccountCheckVerificationCheckVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/clear-mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ClearMfa */
+        post: operations["AccountClearMfaClearMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListInvitations */
+        get: operations["AccountInvitationsListInvitations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -348,18 +123,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/surveys/{public_slug}": {
+    "/account/invitations/resolve/{token}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get public survey
-         * @description Get public survey
-         */
-        get: operations["getPublicSurvey"];
+        /** PreviewInvitation */
+        get: operations["AccountInvitationsResolveTokenPreviewInvitation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -368,7 +140,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/submission-sessions": {
+    "/account/invitations/resolve/{token}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -377,18 +149,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Start submission session
-         * @description Start submission session
-         */
-        post: operations["startSubmissionSession"];
+        /** AcceptInvitationByToken */
+        post: operations["AccountInvitationsResolveTokenAcceptAcceptInvitationByToken"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/submission-sessions/current/resolve": {
+    "/account/invitations/{invitation_id}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -397,38 +166,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Resume current submission session
-         * @description Resume current submission session
-         */
-        post: operations["resumeSubmissionSession"];
+        /** AcceptInvitation */
+        post: operations["AccountInvitationsInvitationIdAcceptAcceptInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/submission-sessions/current/answers/{field_uuid}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Save submission session answer
-         * @description Save submission session answer
-         */
-        put: operations["saveSubmissionSessionAnswer"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/respondent/submission-sessions/current/events": {
+    "/account/invitations/{invitation_id}/decline": {
         parameters: {
             query?: never;
             header?: never;
@@ -437,93 +183,58 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Record submission session event
-         * @description Record submission session event
-         */
-        post: operations["recordSubmissionSessionEvent"];
+        /** DeclineInvitation */
+        post: operations["AccountInvitationsInvitationIdDeclineDeclineInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/respondent/submission-sessions/current/complete": {
+    "/account/profile": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Complete submission session
-         * @description Complete submission session
-         */
-        post: operations["completeSubmissionSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/invitations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List project invitations
-         * @description List project invitations
-         */
-        get: operations["listInvitations"];
-        put?: never;
-        /**
-         * Invite project member
-         * @description Invite project member
-         */
-        post: operations["sendInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/invitations/{invitation_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
+        /** GetProfile */
+        get: operations["AccountProfileGetProfile"];
         put?: never;
         post?: never;
-        /**
-         * Revoke project invitation
-         * @description Revoke project invitation
-         */
-        delete: operations["revokeInvitation"];
+        delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** UpdateProfile */
+        patch: operations["AccountProfileUpdateProfile"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/members": {
+    "/account/resend-verification": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List project members
-         * @description List project members
-         */
-        get: operations["listMembers"];
+        get?: never;
+        put?: never;
+        /** ResendVerification */
+        post: operations["AccountResendVerificationResendVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Liveness */
+        get: operations["HealthLiveLiveness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -532,103 +243,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/members/{membership_id}": {
+    "/health/ready": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Readiness */
+        get: operations["HealthReadyReadiness"];
         put?: never;
         post?: never;
-        /**
-         * Remove project member
-         * @description Remove project member
-         */
-        delete: operations["removeMember"];
-        options?: never;
-        head?: never;
-        /**
-         * Update project member
-         * @description Update project member
-         */
-        patch: operations["updateMember"];
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/participants": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List participants
-         * @description List participants
-         */
-        get: operations["listParticipants"];
-        put?: never;
-        /**
-         * Create participant
-         * @description Create participant
-         */
-        post: operations["createParticipant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/participants/{participant_id}": {
+    "/projects": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** ListProjects */
+        get: operations["ProjectsListProjects"];
         put?: never;
-        post?: never;
-        /**
-         * Delete participant
-         * @description Delete participant
-         */
-        delete: operations["deleteParticipant"];
-        options?: never;
-        head?: never;
-        /**
-         * Update participant
-         * @description Update participant
-         */
-        patch: operations["updateParticipant"];
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List project roles
-         * @description List project roles
-         */
-        get: operations["listRoles"];
-        put?: never;
-        /**
-         * Create project role
-         * @description Create project role
-         */
-        post: operations["createRole"];
+        /** CreateProject */
+        post: operations["ProjectsCreateProject"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/roles/{role_id}": {
+    "/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetProject */
+        get: operations["ProjectsProjectIdGetProject"];
+        put?: never;
+        post?: never;
+        /** DeleteProject */
+        delete: operations["ProjectsProjectIdDeleteProject"];
+        options?: never;
+        head?: never;
+        /** UpdateProject */
+        patch: operations["ProjectsProjectIdUpdateProject"];
+        trace?: never;
+    };
+    "/projects/{project_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListInvitations */
+        get: operations["ProjectsProjectIdInvitationsListInvitations"];
+        put?: never;
+        /** SendInvitation */
+        post: operations["ProjectsProjectIdInvitationsSendInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/invitations/{invitation_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -638,84 +325,22 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete project role
-         * @description Delete project role
-         */
-        delete: operations["deleteRole"];
-        options?: never;
-        head?: never;
-        /**
-         * Update project role
-         * @description Update project role
-         */
-        patch: operations["updateRole"];
-        trace?: never;
-    };
-    "/api/v1/studio/projects": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List projects
-         * @description List projects
-         */
-        get: operations["listProjects"];
-        put?: never;
-        /**
-         * Create project
-         * @description Create project
-         */
-        post: operations["createProject"];
-        delete?: never;
+        /** RevokeInvitation */
+        delete: operations["ProjectsProjectIdInvitationsInvitationIdRevokeInvitation"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}": {
+    "/projects/{project_id}/members": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get project
-         * @description Get project
-         */
-        get: operations["getProject"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete project
-         * @description Delete project
-         */
-        delete: operations["deleteProject"];
-        options?: never;
-        head?: never;
-        /**
-         * Update project
-         * @description Update project
-         */
-        patch: operations["updateProject"];
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/my-permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get my project permissions
-         * @description Get my project permissions
-         */
-        get: operations["getMyProjectPermissions"];
+        /** ListMembers */
+        get: operations["ProjectsProjectIdMembersListMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -724,75 +349,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/subjects": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List subjects
-         * @description List subjects
-         */
-        get: operations["listSubjects"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/subjects/{subject_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get subject
-         * @description Get subject
-         */
-        get: operations["getSubject"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Update subject
-         * @description Update subject
-         */
-        patch: operations["updateSubject"];
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List survey access links
-         * @description List survey access links
-         */
-        get: operations["listSurveyAccessLinks"];
-        put?: never;
-        /**
-         * Create survey access link
-         * @description Create survey access link
-         */
-        post: operations["createSurveyAccessLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/links/{link_id}": {
+    "/projects/{project_id}/members/{membership_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -802,65 +359,50 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete survey access link
-         * @description Delete survey access link
-         */
-        delete: operations["deleteSurveyAccessLink"];
+        /** RemoveMember */
+        delete: operations["ProjectsProjectIdMembersMembershipIdRemoveMember"];
         options?: never;
         head?: never;
-        /**
-         * Update survey access link
-         * @description Update survey access link
-         */
-        patch: operations["updateSurveyAccessLink"];
+        /** UpdateMember */
+        patch: operations["ProjectsProjectIdMembersMembershipIdUpdateMember"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email": {
+    "/projects/{project_id}/my-permissions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** GetMyPermissions */
+        get: operations["ProjectsProjectIdMyPermissionsGetMyPermissions"];
         put?: never;
-        /**
-         * Send survey link email
-         * @description Send survey link email
-         */
-        post: operations["sendSurveyLinkEmail"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members": {
+    "/projects/{project_id}/participants": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List survey member role assignments
-         * @description List survey member role assignments
-         */
-        get: operations["listSurveyMembers"];
+        /** ListParticipants */
+        get: operations["ProjectsProjectIdParticipantsListParticipants"];
         put?: never;
-        /**
-         * Assign survey role to member
-         * @description Assign survey role to member
-         */
-        post: operations["assignSurveyMemberRole"];
+        /** CreateParticipant */
+        post: operations["ProjectsProjectIdParticipantsCreateParticipant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/members/{membership_id}": {
+    "/projects/{project_id}/participants/{participant_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -870,81 +412,33 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Remove survey member role assignment
-         * @description Remove survey member role assignment
-         */
-        delete: operations["removeSurveyMemberRole"];
+        /** RemoveParticipant */
+        delete: operations["ProjectsProjectIdParticipantsParticipantIdRemoveParticipant"];
         options?: never;
         head?: never;
-        /**
-         * Update survey member role assignment
-         * @description Update survey member role assignment
-         */
-        patch: operations["updateSurveyMemberRole"];
+        /** UpdateParticipant */
+        patch: operations["ProjectsProjectIdParticipantsParticipantIdUpdateParticipant"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/results/subjects": {
+    "/projects/{project_id}/roles": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List survey result subjects
-         * @description List survey result subjects
-         */
-        get: operations["listSurveyResultSubjects"];
+        /** ListRoles */
+        get: operations["ProjectsProjectIdRolesListRoles"];
         put?: never;
-        post?: never;
+        /** CreateRole */
+        post: operations["ProjectsProjectIdRolesCreateRole"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/results/subjects/{subject_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get survey result subject tree
-         * @description Get survey result subject tree
-         */
-        get: operations["getSubjectTree"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/results/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Export survey results
-         * @description Streams a CSV or JSON file attachment (one row per answer slot), not a JSON envelope. Use the `format` field on the request body to choose CSV or JSON.
-         */
-        post: operations["exportResults"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/results/sessions/{session_id}": {
+    "/projects/{project_id}/roles/{role_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -954,41 +448,68 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete survey response session
-         * @description Delete survey response session
-         */
-        delete: operations["deleteSession"];
+        /** DeleteRole */
+        delete: operations["ProjectsProjectIdRolesRoleIdDeleteRole"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** UpdateRole */
+        patch: operations["ProjectsProjectIdRolesRoleIdUpdateRole"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/survey-roles": {
+    "/projects/{project_id}/subjects": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List survey roles
-         * @description List survey roles
-         */
-        get: operations["listSurveyRoles"];
+        /** ListSubjects */
+        get: operations["ProjectsProjectIdSubjectsListSubjects"];
         put?: never;
-        /**
-         * Create survey role
-         * @description Create survey role
-         */
-        post: operations["createSurveyRole"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/survey-roles/{role_id}": {
+    "/projects/{project_id}/subjects/{subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetSubject */
+        get: operations["ProjectsProjectIdSubjectsSubjectIdGetSubject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** UpdateSubject */
+        patch: operations["ProjectsProjectIdSubjectsSubjectIdUpdateSubject"];
+        trace?: never;
+    };
+    "/projects/{project_id}/survey-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListRoles */
+        get: operations["ProjectsProjectIdSurveyRolesListRoles"];
+        put?: never;
+        /** CreateRole */
+        post: operations["ProjectsProjectIdSurveyRolesCreateRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/survey-roles/{role_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -998,117 +519,70 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Delete survey role
-         * @description Delete survey role
-         */
-        delete: operations["deleteSurveyRole"];
+        /** DeleteRole */
+        delete: operations["ProjectsProjectIdSurveyRolesRoleIdDeleteRole"];
         options?: never;
         head?: never;
-        /**
-         * Update survey role
-         * @description Update survey role
-         */
-        patch: operations["updateSurveyRole"];
+        /** UpdateRole */
+        patch: operations["ProjectsProjectIdSurveyRolesRoleIdUpdateRole"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys": {
+    "/projects/{project_id}/surveys": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List surveys
-         * @description List surveys
-         */
-        get: operations["listSurveys"];
+        /** ListSurveys */
+        get: operations["ProjectsProjectIdSurveysListSurveys"];
         put?: never;
-        /**
-         * Create survey
-         * @description Create survey
-         */
-        post: operations["createSurvey"];
+        /** CreateSurvey */
+        post: operations["ProjectsProjectIdSurveysCreateSurvey"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}": {
+    "/projects/{project_id}/surveys/{survey_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get survey
-         * @description Get survey
-         */
-        get: operations["getSurvey"];
+        /** GetSurvey */
+        get: operations["ProjectsProjectIdSurveysSurveyIdGetSurvey"];
         put?: never;
         post?: never;
-        /**
-         * Delete survey
-         * @description Delete survey
-         */
-        delete: operations["deleteSurvey"];
+        /** DeleteSurvey */
+        delete: operations["ProjectsProjectIdSurveysSurveyIdDeleteSurvey"];
         options?: never;
         head?: never;
-        /**
-         * Update survey
-         * @description Update survey
-         */
-        patch: operations["updateSurvey"];
+        /** UpdateSurvey */
+        patch: operations["ProjectsProjectIdSurveysSurveyIdUpdateSurvey"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/my-permissions": {
+    "/projects/{project_id}/surveys/{survey_id}/links": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get my survey permissions
-         * @description Get my survey permissions
-         */
-        get: operations["getMySurveyPermissions"];
+        /** ListLinks */
+        get: operations["ProjectsProjectIdSurveysSurveyIdLinksListLinks"];
         put?: never;
-        post?: never;
+        /** CreateLink */
+        post: operations["ProjectsProjectIdSurveysSurveyIdLinksCreateLink"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List survey versions
-         * @description List survey versions
-         */
-        get: operations["listVersions"];
-        put?: never;
-        /**
-         * Create survey version
-         * @description Create survey version
-         */
-        post: operations["createVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/copy-to-draft": {
+    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1117,38 +591,16 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Copy survey version to draft
-         * @description Copy survey version to draft
-         */
-        post: operations["copyVersionToDraft"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get survey version
-         * @description Get survey version
-         */
-        get: operations["getVersion"];
-        put?: never;
         post?: never;
-        delete?: never;
+        /** DeleteLink */
+        delete: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** UpdateLink */
+        patch: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink"];
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish": {
+    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email": {
         parameters: {
             query?: never;
             header?: never;
@@ -1157,89 +609,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Publish survey version
-         * @description Publish survey version
-         */
-        post: operations["publishVersion"];
+        /** SendEmail */
+        post: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive": {
+    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Archive survey version
-         * @description Archive survey version
-         */
-        post: operations["archiveVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/projects/{project_id}/surveys/{survey_id}/versions/{version_id}/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Save survey content
-         * @description Save survey content
-         */
-        put: operations["saveSurveyContent"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/studio/surveys/ai-import": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate a survey draft with AI
-         * @description Generate a survey draft with AI
-         */
-        post: operations["generateAiImport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/system/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Health check
-         * @description Health check
-         */
-        get: operations["healthCheck"];
+        /** GetUrl */
+        get: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1248,20 +634,342 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system/health/ready": {
+    "/projects/{project_id}/surveys/{survey_id}/members": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Readiness check
-         * @description Readiness check
-         */
-        get: operations["readinessCheck"];
+        /** ListMembers */
+        get: operations["ProjectsProjectIdSurveysSurveyIdMembersListMembers"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/members/{membership_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** SetRole */
+        put: operations["ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole"];
+        post?: never;
+        /** RemoveRole */
+        delete: operations["ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/my-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetMyPermissions */
+        get: operations["ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListSessions */
+        get: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/submissions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ExportResults */
+        post: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DeleteSubmission */
+        delete: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetResponse */
+        get: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListVersions */
+        get: operations["ProjectsProjectIdSurveysSurveyIdVersionsListVersions"];
+        put?: never;
+        /** CreateVersion */
+        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GetVersion */
+        get: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ArchiveVersion */
+        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** SaveContent */
+        put: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** PublishVersion */
+        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/links/associate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** AssociateAccount */
+        post: operations["RespondentLinksAssociateAssociateAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/links/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ResolveLink */
+        post: operations["RespondentLinksResolveResolveLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/public-surveys/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** ResolvePublicSurvey */
+        post: operations["RespondentPublicSurveysResolveResolvePublicSurvey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/submission-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** StartSession */
+        post: operations["RespondentSubmissionSessionsStartSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/submission-sessions/current/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** CompleteSession */
+        post: operations["RespondentSubmissionSessionsCurrentCompleteCompleteSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/submission-sessions/current/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** SaveSnapshot */
+        put: operations["RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/respondent/surveys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListSurveys */
+        get: operations["RespondentSurveysListSurveys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/surveys/ai-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate */
+        post: operations["SurveysAiImportGenerate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1272,2232 +980,1098 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Machine-readable error code */
-        ErrorCode: string;
-        ErrorDetails: {
-            [key: string]: unknown;
+        /** AIImportRequest */
+        AIImportRequest: {
+            prompt: string;
         };
-        /** @description Human-readable error message */
-        ErrorMessage: string;
-        /**
-         * ErrorPayload
-         * @description Wire envelope shared by runtime error handlers and OpenAPI.
-         */
-        ErrorPayload: {
-            code: components["schemas"]["ErrorCode"];
-            message: components["schemas"]["ErrorMessage"];
-            details?: components["schemas"]["ErrorDetails"];
-        };
-        /** ErrorResponse */
-        ErrorResponse: components["schemas"]["ErrorPayload"];
-        IdentityToken: string;
-        /**
-         * BootstrapUserRequest
-         * @description Request body for post-auth user bootstrap.
-         */
-        BootstrapUserRequest: {
-            id_token: components["schemas"]["IdentityToken"];
-        };
-        /** @description Opaque external Auth0 subject; distinct from the internal user ID */
-        Auth0UserId: string;
-        /**
-         * CurrentUserResponses
-         * @description API response shape for a bootstrapped user.
-         */
-        CurrentUserResponses: {
-            id: components["schemas"]["UserId"];
-            auth0_user_id: components["schemas"]["Auth0UserId"];
-            email: components["schemas"]["EmailAddress"];
-            display_name: components["schemas"]["ProfileName"] | null;
-        };
-        /** Format: email */
-        EmailAddress: string;
-        ProfileName: string;
-        /** @description Project identity */
-        ProjectId: number;
-        ProjectName: string;
-        /**
-         * ProjectResponses
-         * @description API response shape for a project.
-         */
-        ProjectResponses: {
-            id: components["schemas"]["ProjectId"];
-            name: components["schemas"]["ProjectName"];
-            slug: components["schemas"]["Slug"];
-            created_by_user_id: components["schemas"]["UserId"] | null;
-            created_at: components["schemas"]["Timestamp"];
-        };
-        Slug: string;
-        /**
-         * Format: date-time
-         * @description Recorded timestamp supplied by the owning operation
-         */
-        Timestamp: string;
-        /** @description Internal users.id database identity */
-        UserId: number;
-        /**
-         * BootstrapUserResponses
-         * @description API response shape for a bootstrap-user request.
-         */
-        BootstrapUserResponses: {
-            /** Created */
-            created: boolean;
-            user: components["schemas"]["CurrentUserResponses"];
-            /** @default null */
-            default_project: components["schemas"]["ProjectResponses"] | null;
-        };
-        InvitationMessage: string;
-        /** @description Project invitation identity */
-        ProjectInvitationId: number;
-        /**
-         * ProjectInvitationResponses
-         * @description API response shape for a project invitation.
-         */
-        ProjectInvitationResponses: {
-            id: components["schemas"]["ProjectInvitationId"];
-            project_id: components["schemas"]["ProjectId"];
-            /** @default null */
-            project_name: components["schemas"]["ProjectName"] | null;
-            invited_email: components["schemas"]["EmailAddress"];
-            /** @default null */
-            invite_message: components["schemas"]["InvitationMessage"] | null;
-            invited_by_user_id: components["schemas"]["UserId"] | null;
-            /** @default null */
-            invited_by_display: components["schemas"]["Text"] | null;
-            role_id: components["schemas"]["ProjectRoleId"] | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "accepted" | "declined" | "revoked";
-            expires_at: components["schemas"]["Timestamp"] | null;
-            accepted_at: components["schemas"]["Timestamp"] | null;
-            created_at: components["schemas"]["Timestamp"];
-        };
-        /** @description Project role identity */
-        ProjectRoleId: number;
-        Text: string;
-        /**
-         * MemberUserResponses
-         * @description Embedded user details on a project member response.
-         */
-        MemberUserResponses: {
-            id: components["schemas"]["UserId"];
-            email: components["schemas"]["EmailAddress"];
-            display_name: components["schemas"]["ProfileName"] | null;
-        };
-        /** @description Project membership identity */
-        ProjectMembershipId: number;
-        /**
-         * ProjectMemberResponses
-         * @description API response shape for a project membership.
-         */
-        ProjectMemberResponses: {
-            id: components["schemas"]["ProjectMembershipId"];
-            user_id: components["schemas"]["UserId"];
-            project_id: components["schemas"]["ProjectId"];
-            role_id: components["schemas"]["ProjectRoleId"] | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "active" | "suspended";
-            created_at: components["schemas"]["Timestamp"];
-            user: components["schemas"]["MemberUserResponses"];
-        };
-        /**
-         * PublicInvitationResolveResponse
-         * @description Public-facing response when resolving an invitation token.
-         */
-        PublicInvitationResolveResponse: {
-            invited_email: components["schemas"]["EmailAddress"];
-            project_name: components["schemas"]["ProjectName"];
-            /** @default null */
-            inviter_name: components["schemas"]["Text"] | null;
-            /** @default null */
-            expires_at: components["schemas"]["Timestamp"] | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "accepted" | "declined" | "revoked";
-        };
-        /**
-         * CurrentUserProfileResponses
-         * @description Current-user identity and profile with verification state.
-         */
-        CurrentUserProfileResponses: {
-            id: components["schemas"]["UserId"];
-            auth0_user_id: components["schemas"]["Auth0UserId"];
-            email: components["schemas"]["EmailAddress"];
-            display_name: components["schemas"]["ProfileName"] | null;
-            /** Email Verified */
-            email_verified: boolean;
-        };
-        ProfilePictureUrl: string;
-        /**
-         * UpdateProfileRequest
-         * @description Update display name, nickname, and/or profile picture.
-         */
-        UpdateProfileRequest: {
-            /** @default null */
-            display_name: components["schemas"]["ProfileName"] | null;
-            /** @default null */
-            nickname: components["schemas"]["ProfileName"] | null;
-            /** @default null */
-            picture: components["schemas"]["ProfilePictureUrl"] | null;
-        };
-        /**
-         * ChangeEmailRequest
-         * @description Request body for changing the account email address.
-         */
-        ChangeEmailRequest: {
-            email: components["schemas"]["EmailAddress"];
-        };
-        Username: string;
-        /**
-         * ChangeUsernameRequest
-         * @description Request body for changing the Auth0 username.
-         */
-        ChangeUsernameRequest: {
-            username: components["schemas"]["Username"];
-        };
-        Url: string;
-        /**
-         * PasswordChangeTicketResponses
-         * @description Hosted Auth0 password-change ticket URL.
-         */
-        PasswordChangeTicketResponses: {
-            ticket_url: components["schemas"]["Url"];
-        };
-        /**
-         * EmailVerificationCheckResponses
-         * @description Result of a live, on-demand email verification check against Auth0.
-         */
-        EmailVerificationCheckResponses: {
-            /** Email Verified */
-            email_verified: boolean;
-        };
-        SurveyAccessToken: string;
-        /**
-         * ResolveSurveyAccessLinkTokenRequest
-         * @description Request body for resolving a respondent survey access link token.
-         */
-        ResolveSurveyAccessLinkTokenRequest: {
-            token: components["schemas"]["SurveyAccessToken"];
-        };
-        /**
-         * AllCondition
-         * @description Conjunction of one or more conditions.
-         */
-        AllCondition: {
-            all: components["schemas"]["ConditionList_Union_Annotated_Union_ValueComparison__OrderedComparison__ContainsComparison__AnsweredCondition___FieldInfo_annotation_NoneType__required_True__title__ComparisonCondition___discriminator__operator_____AllCondition__AnyCondition__NotCondition__"];
-        };
-        /**
-         * AlwaysVisible
-         * @description Unconditional visibility.
-         */
-        AlwaysVisible: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            mode: "always";
-        };
-        AnswerInteger: number;
-        AnswerLength: number;
-        AnswerNumber: number;
-        /**
-         * AnsweredCondition
-         * @description Test whether the field is answered; no comparison value is supplied.
-         */
-        AnsweredCondition: {
-            fieldUuid: components["schemas"]["SurveyFieldUuid"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            operator: "is_answered";
-        };
-        /**
-         * AnyCondition
-         * @description Disjunction of one or more conditions.
-         */
-        AnyCondition: {
-            any: components["schemas"]["ConditionList_Union_Annotated_Union_ValueComparison__OrderedComparison__ContainsComparison__AnsweredCondition___FieldInfo_annotation_NoneType__required_True__title__ComparisonCondition___discriminator__operator_____AllCondition__AnyCondition__NotCondition__"];
-        };
-        /**
-         * BooleanAnswerSpec
-         * @description Boolean value specification.
-         */
-        BooleanAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "boolean";
-            /** Required */
-            required: boolean;
-        };
-        /**
-         * BooleanInteraction
-         * @description Boolean input presentation.
-         */
-        BooleanInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "boolean";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("yes_no" | "toggle") | null;
-        };
-        /** Format: date */
-        CalendarDate: string;
-        /**
-         * ChoiceAnswerSpec
-         * @description Single option UUID specification.
-         */
-        ChoiceAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "choice";
-            /** Required */
-            required: boolean;
-        };
-        /**
-         * ChoiceOption
-         * @description A readable option identifier and its stable machine identity.
-         */
-        ChoiceOption: {
-            id: components["schemas"]["ReadableId"];
-            uuid: components["schemas"]["ChoiceOptionUuid"];
-            label: components["schemas"]["ChoiceOptionLabel"];
-        };
-        ChoiceOptionLabel: string;
-        /**
-         * Format: uuid
-         * @description Stable selectable option identity
-         */
-        ChoiceOptionUuid: string;
-        /**
-         * ChoiceSetAnswerSpec
-         * @description Array of option UUIDs specification.
-         */
-        ChoiceSetAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "choice_set";
-            /** Required */
-            required: boolean;
-            /** @default null */
-            constraints: components["schemas"]["SelectionAnswerBounds"] | null;
-        };
-        ConditionList_Union_Annotated_Union_ValueComparison__OrderedComparison__ContainsComparison__AnsweredCondition___FieldInfo_annotation_NoneType__required_True__title__ComparisonCondition___discriminator__operator_____AllCondition__AnyCondition__NotCondition__: ((components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"])[];
-        ConditionNumber: components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"];
-        ConditionScalar: components["schemas"]["LongString"] | components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | boolean | components["schemas"]["CalendarDate"];
-        ConditionText: string;
-        /**
-         * ConditionalVisibility
-         * @description Visibility described by a condition.
-         */
-        ConditionalVisibility: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            mode: "conditional";
-            /** Condition */
-            condition: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
-        };
-        /**
-         * ContainsComparison
-         * @description Text or choice-set membership comparison.
-         */
-        ContainsComparison: {
-            fieldUuid: components["schemas"]["SurveyFieldUuid"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            operator: "contains";
-            value: components["schemas"]["ConditionText"];
-        };
-        ContentText: string;
-        /**
-         * DateAnswerBounds
-         * @description Inclusive calendar-date bounds.
-         */
-        DateAnswerBounds: {
-            /** @default null */
-            min: components["schemas"]["CalendarDate"] | null;
-            /** @default null */
-            max: components["schemas"]["CalendarDate"] | null;
-        };
-        /**
-         * DateAnswerSpec
-         * @description Calendar date specification.
-         */
-        DateAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "date";
-            /** Required */
-            required: boolean;
-            /** @default null */
-            constraints: components["schemas"]["DateAnswerBounds"] | null;
-        };
-        /**
-         * DateInteraction
-         * @description Calendar date input presentation.
-         */
-        DateInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "date";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("calendar" | "input") | null;
-        };
-        /**
-         * DividerBlock
-         * @description Visual separator.
-         */
-        DividerBlock: {
-            id: components["schemas"]["ReadableId"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "divider";
-        };
-        /**
-         * FieldBehaviour
-         * @description Optional field visibility data.
-         */
-        FieldBehaviour: {
-            /** FieldVisibility */
-            visibility: components["schemas"]["AlwaysVisible"] | components["schemas"]["ConditionalVisibility"];
-        };
-        FieldPrompt: string;
-        /**
-         * HeadingBlock
-         * @description Heading content block.
-         */
-        HeadingBlock: {
-            id: components["schemas"]["ReadableId"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "heading";
-            content: components["schemas"]["HeadingContent"];
-        };
-        /**
-         * HeadingContent
-         * @description Heading text and level.
-         */
-        HeadingContent: {
-            text: components["schemas"]["ContentText"];
-            level: components["schemas"]["HeadingLevel"];
-        };
-        HeadingLevel: number;
-        InputAffix: string;
-        /**
-         * InputBlock
-         * @description A block containing an answerable field.
-         */
-        InputBlock: {
-            id: components["schemas"]["ReadableId"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "input";
-            field: components["schemas"]["SurveyField"];
-        };
-        InputPlaceholder: string;
-        LimitedList_ChoiceOption_: components["schemas"]["ChoiceOption"][];
-        LimitedList_SurveySection_: components["schemas"]["SurveySection"][];
-        LimitedList_WorkflowRule_: components["schemas"]["WorkflowRule"][];
-        LongString: string;
-        /**
-         * MatchingAnswerSpec
-         * @description The documented structured matching value specification.
-         */
-        MatchingAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "object";
-            /** Required */
-            required: boolean;
-            /**
-             * Valuetype
-             * @constant
-             */
-            valueType: "matching";
-        };
-        /**
-         * MultipleChoiceInteraction
-         * @description Presentation and options for multiple selections.
-         */
-        MultipleChoiceInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "multiple_choice";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("checkboxes" | "buttons" | "cards") | null;
-            options: components["schemas"]["LimitedList_ChoiceOption_"];
-        };
-        /**
-         * NotCondition
-         * @description Negation of a condition.
-         */
-        NotCondition: {
-            /** Not */
-            not: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
-        };
-        /**
-         * NoticeBlock
-         * @description Notice content block.
-         */
-        NoticeBlock: {
-            id: components["schemas"]["ReadableId"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "notice";
-            content: components["schemas"]["NoticeContent"];
-        };
-        /**
-         * NoticeContent
-         * @description Notice presentation and text.
-         */
-        NoticeContent: {
-            /**
-             * Tone
-             * @enum {string}
-             */
-            tone: "info" | "success" | "warning" | "error";
-            title: components["schemas"]["NoticeTitle"];
-            text: components["schemas"]["ContentText"];
-        };
-        NoticeTitle: string;
-        /**
-         * NumberInteraction
-         * @description Numeric input presentation.
-         */
-        NumberInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "number";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("input" | "stepper") | null;
-            /** @default null */
-            prefix: components["schemas"]["InputAffix"] | null;
-            /** @default null */
-            suffix: components["schemas"]["InputAffix"] | null;
-        };
-        /**
-         * NumericAnswerBounds
-         * @description Inclusive numeric bounds.
-         */
-        NumericAnswerBounds: {
-            /**
-             * Min
-             * @default null
-             */
-            min: components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | null;
-            /**
-             * Max
-             * @default null
-             */
-            max: components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | null;
-        };
-        /**
-         * NumericAnswerSpec
-         * @description Integer or decimal-capable number specification.
-         */
-        NumericAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "integer" | "number";
-            /** Required */
-            required: boolean;
-            /** @default null */
-            constraints: components["schemas"]["NumericAnswerBounds"] | null;
-        };
-        /**
-         * OrderedComparison
-         * @description Ordered comparison against a numeric or calendar-date answer value.
-         */
-        OrderedComparison: {
-            fieldUuid: components["schemas"]["SurveyFieldUuid"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            operator: "greater_than" | "less_than";
-            value: components["schemas"]["OrderedConditionValue"];
-        };
-        OrderedConditionValue: components["schemas"]["ConditionNumber"] | components["schemas"]["CalendarDate"];
-        OutcomeId: string;
-        /**
-         * ParagraphBlock
-         * @description Paragraph content block.
-         */
-        ParagraphBlock: {
-            id: components["schemas"]["ReadableId"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "paragraph";
-            content: components["schemas"]["TextContent"];
-        };
-        /**
-         * Format: uuid
-         * @description Project participant identity
-         */
-        ParticipantId: string;
-        /**
-         * RatingInteraction
-         * @description Rating input presentation.
-         */
-        RatingInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "rating";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("slider" | "stars" | "scale") | null;
-            /** @default null */
-            prefix: components["schemas"]["InputAffix"] | null;
-            /** @default null */
-            suffix: components["schemas"]["InputAffix"] | null;
-        };
-        ReadableId: string;
-        /**
-         * RespondentSurveyVersionNestedModel
-         * @description The version identity and content needed to display a survey.
-         */
-        RespondentSurveyVersionNestedModel: {
-            version_id: components["schemas"]["SurveyVersionId"];
+        /** AIImportResponse */
+        AIImportResponse: {
             content: components["schemas"]["SurveyContent"];
         };
-        /** @description Response store identity */
-        ResponseStoreId: number;
-        SectionTitle: string;
-        /**
-         * SelectionAnswerBounds
-         * @description Bounds on the number of selected options.
-         */
-        SelectionAnswerBounds: {
-            /** @default null */
-            minSelections: components["schemas"]["AnswerLength"] | null;
-            /** @default null */
-            maxSelections: components["schemas"]["AnswerLength"] | null;
+        /** AllCondition */
+        AllCondition: {
+            all: ((components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"])[];
         };
-        /**
-         * SingleChoiceInteraction
-         * @description Presentation and options for a single selection.
-         */
-        SingleChoiceInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "single_choice";
-            /**
-             * Presentation
-             * @default null
-             */
-            presentation: ("radio" | "dropdown" | "buttons" | "cards") | null;
-            options: components["schemas"]["LimitedList_ChoiceOption_"];
+        /** AlwaysVisible */
+        AlwaysVisible: {
+            /** @constant */
+            mode: "always";
         };
-        /**
-         * StringAnswerSpec
-         * @description Text value specification.
-         */
-        StringAnswerSpec: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "string";
-            /** Required */
+        /** AnsweredCondition */
+        AnsweredCondition: {
+            fieldKey: number;
+            /** @constant */
+            operator: "is_answered";
+        };
+        /** AnyCondition */
+        AnyCondition: {
+            any: ((components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"])[];
+        };
+        /** BooleanAnswer */
+        BooleanAnswer: {
+            answer_value: boolean;
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "boolean";
+        };
+        /** BooleanAnswerSpec */
+        BooleanAnswerSpec: {
             required: boolean;
-            /** @default null */
-            constraints: components["schemas"]["TextAnswerBounds"] | null;
+            /** @constant */
+            type: "boolean";
         };
-        SurveyAccessLinkName: string;
-        /**
-         * SurveyAccessLinkResponse
-         * @description API response shape for a survey access link.
-         */
-        SurveyAccessLinkResponse: {
-            id: components["schemas"]["SurveyLinkId"];
-            survey_id: components["schemas"]["SurveyId"];
-            name: components["schemas"]["SurveyAccessLinkName"];
-            token: components["schemas"]["SurveyAccessToken"];
-            /** Is Active */
-            is_active: boolean;
-            /**
-             * Link Type
-             * @enum {string}
-             */
-            link_type: "general" | "private" | "authenticated";
-            /**
-             * Assignment Source
-             * @enum {string}
-             */
-            assignment_source: "manual" | "automated";
-            assigned_participant_id: components["schemas"]["ParticipantId"] | null;
-            /** @default null */
-            assigned_participant_email: components["schemas"]["EmailAddress"] | null;
-            expires_at: components["schemas"]["Timestamp"] | null;
-            used_at: components["schemas"]["Timestamp"] | null;
-            emailed_at: components["schemas"]["Timestamp"] | null;
-            created_at: components["schemas"]["Timestamp"];
+        /** BooleanInteraction */
+        BooleanInteraction: {
+            /** @constant */
+            kind: "boolean";
+            presentation?: ("yes_no" | "toggle") | null;
         };
-        SurveyBlocks_Annotated_Union_HeadingBlock__ParagraphBlock__NoticeBlock__DividerBlock__InputBlock___FieldInfo_annotation_NoneType__required_True__title__SurveyBlock___discriminator__type____: (components["schemas"]["HeadingBlock"] | components["schemas"]["ParagraphBlock"] | components["schemas"]["NoticeBlock"] | components["schemas"]["DividerBlock"] | components["schemas"]["InputBlock"])[];
-        /**
-         * SurveyContent
-         * @description Portable authored survey content.
-         */
-        SurveyContent: {
-            title: components["schemas"]["SurveyTitle"];
-            /** @default null */
-            description: components["schemas"]["LongString"] | null;
-            sections: components["schemas"]["LimitedList_SurveySection_"];
-            /** @default null */
-            workflow: components["schemas"]["SurveyWorkflow"] | null;
+        /** ChangeEmailRequest */
+        ChangeEmailRequest: {
+            /** Format: email */
+            email: string;
         };
-        /**
-         * SurveyField
-         * @description An answerable field with separate presentation and accepted value data.
-         */
-        SurveyField: {
-            id: components["schemas"]["ReadableId"];
-            uuid: components["schemas"]["SurveyFieldUuid"];
-            prompt: components["schemas"]["FieldPrompt"];
-            /** @default null */
-            description: components["schemas"]["LongString"] | null;
-            /** FieldInteraction */
-            interaction: components["schemas"]["TextInteraction"] | components["schemas"]["NumberInteraction"] | components["schemas"]["RatingInteraction"] | components["schemas"]["SingleChoiceInteraction"] | components["schemas"]["MultipleChoiceInteraction"] | components["schemas"]["BooleanInteraction"] | components["schemas"]["DateInteraction"];
-            /** AnswerSpec */
-            answerSpec: components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"];
-            /** @default null */
-            behaviour: components["schemas"]["FieldBehaviour"] | null;
+        /** ChangeUsernameRequest */
+        ChangeUsernameRequest: {
+            username: string;
         };
-        /**
-         * Format: uuid
-         * @description Stable answerable field identity in a survey document
-         */
-        SurveyFieldUuid: string;
-        /** @description Survey identity */
-        SurveyId: number;
-        /**
-         * Format: uuid
-         * @description Survey access link identity
-         */
-        SurveyLinkId: string;
-        /**
-         * SurveyResponses
-         * @description API response shape for a survey.
-         */
-        SurveyResponses: {
-            id: components["schemas"]["SurveyId"];
-            project_id: components["schemas"]["ProjectId"];
-            title: components["schemas"]["SurveyTitle"];
-            /**
-             * Visibility
-             * @enum {string}
-             */
-            visibility: "private" | "link_only" | "public";
-            public_slug: components["schemas"]["Slug"] | null;
-            default_response_store_id: components["schemas"]["ResponseStoreId"] | null;
-            published_version_id: components["schemas"]["SurveyVersionId"] | null;
-            created_by_user_id: components["schemas"]["UserId"] | null;
-            created_at: components["schemas"]["Timestamp"];
-            updated_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * SurveySection
-         * @description An ordered group of survey blocks.
-         */
-        SurveySection: {
-            id: components["schemas"]["ReadableId"];
-            title: components["schemas"]["SectionTitle"];
-            /** @default null */
-            description: components["schemas"]["LongString"] | null;
-            blocks: components["schemas"]["SurveyBlocks_Annotated_Union_HeadingBlock__ParagraphBlock__NoticeBlock__DividerBlock__InputBlock___FieldInfo_annotation_NoneType__required_True__title__SurveyBlock___discriminator__type____"];
-        };
-        SurveyTitle: string;
-        /** @description Identity of a persisted survey version */
-        SurveyVersionId: number;
-        /**
-         * SurveyWorkflow
-         * @description Survey-level rule collection.
-         */
-        SurveyWorkflow: {
-            rules: components["schemas"]["LimitedList_WorkflowRule_"];
-        };
-        /**
-         * TextAnswerBounds
-         * @description String length bounds.
-         */
-        TextAnswerBounds: {
-            /** @default null */
-            minLength: components["schemas"]["AnswerLength"] | null;
-            /** @default null */
-            maxLength: components["schemas"]["AnswerLength"] | null;
-        };
-        /**
-         * TextContent
-         * @description Paragraph text.
-         */
-        TextContent: {
-            text: components["schemas"]["ContentText"];
-        };
-        /**
-         * TextInteraction
-         * @description Text input presentation.
-         */
-        TextInteraction: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "long_text" | "short_text";
-            /** @default null */
-            placeholder: components["schemas"]["InputPlaceholder"] | null;
-        };
-        /**
-         * ValueComparison
-         * @description Equality against a scalar answer value.
-         */
-        ValueComparison: {
-            fieldUuid: components["schemas"]["SurveyFieldUuid"];
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            operator: "equals" | "not_equals";
-            value: components["schemas"]["ConditionScalar"];
-        };
-        /**
-         * WorkflowRule
-         * @description Condition and outcome data, without execution semantics.
-         */
-        WorkflowRule: {
-            id: components["schemas"]["ReadableId"];
-            /** Enabled */
-            enabled: boolean;
-            /** When */
-            when: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
-            outcome: components["schemas"]["OutcomeId"];
-        };
-        /**
-         * ResolveSurveyAccessLinkResponse
-         * @description API response shape for resolving a respondent survey access link token.
-         */
-        ResolveSurveyAccessLinkResponse: {
-            link: components["schemas"]["SurveyAccessLinkResponse"];
-            /** @default null */
-            survey: components["schemas"]["SurveyResponses"] | null;
-            /** @default null */
-            published_version: components["schemas"]["RespondentSurveyVersionNestedModel"] | null;
-        };
-        PageNumber: number;
-        PageSize: number;
-        /**
-         * ListPublicSurveysRequest
-         * @description Query parameters for listing public surveys.
-         */
-        ListPublicSurveysRequest: {
-            /** @default 1 */
-            page: components["schemas"]["PageNumber"];
-            /** @default 20 */
-            page_size: components["schemas"]["PageSize"];
-        };
-        Count: number;
-        PageItems_SurveyResponses_: components["schemas"]["SurveyResponses"][];
-        /**
-         * PaginatedPublicSurveysResponses
-         * @description API response shape for a paginated list of public surveys.
-         */
-        PaginatedPublicSurveysResponses: {
-            items: components["schemas"]["PageItems_SurveyResponses_"];
-            total: components["schemas"]["Count"];
-            page: components["schemas"]["PageNumber"];
-            page_size: components["schemas"]["PageSize"];
-        };
-        /**
-         * PublicSurveyResponses
-         * @description API response shape for a publicly accessible survey with its published version.
-         */
-        PublicSurveyResponses: {
-            survey: components["schemas"]["SurveyResponses"];
-            /** @default null */
-            published_version: components["schemas"]["RespondentSurveyVersionNestedModel"] | null;
-        };
-        /**
-         * LinkTokenAccessNestedModel
-         * @description Start a respondent session using a survey access link token.
-         */
-        LinkTokenAccessNestedModel: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "link_token";
-            token: components["schemas"]["SurveyAccessToken"];
-        };
-        /**
-         * PublicSlugAccessNestedModel
-         * @description Start a respondent session using a public survey slug.
-         */
-        PublicSlugAccessNestedModel: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "public_slug";
-            public_slug: components["schemas"]["Slug"];
-        };
-        /**
-         * StartSubmissionSessionRequest
-         * @description Request body for starting or resuming a respondent submission session.
-         */
-        StartSubmissionSessionRequest: {
-            /** SessionStartAccessNestedModel */
-            access: components["schemas"]["PublicSlugAccessNestedModel"] | components["schemas"]["LinkTokenAccessNestedModel"];
-        };
-        SubjectCode: string;
-        /**
-         * StartSubmissionSessionResponse
-         * @description Session start acknowledgement.
-         *
-         *     Survey schema delivery belongs to discovery and link-resolution flows,
-         *     not to session start.
-         */
-        StartSubmissionSessionResponse: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed" | "abandoned";
-            started_at: components["schemas"]["Timestamp"];
-            expires_at: components["schemas"]["Timestamp"];
-            survey_version_id: components["schemas"]["SurveyVersionId"];
-            subject_code: components["schemas"]["SubjectCode"];
-        };
-        /**
-         * ResumeSubmissionSessionResponse
-         * @description Published survey context for the matching in-progress browser session.
-         */
-        ResumeSubmissionSessionResponse: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed" | "abandoned";
-            survey: components["schemas"]["SurveyResponses"];
-            published_version: components["schemas"]["RespondentSurveyVersionNestedModel"];
-        };
-        /**
-         * AnsweredSubmissionRequest
-         * @description Save one self-describing field answer.
-         */
-        AnsweredSubmissionRequest: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        /** ChoiceAnswer */
+        ChoiceAnswer: {
+            answer_value: number;
+            field_key: number;
+            /** @constant */
             state: "answered";
-            /** AnswerSpec */
-            answer_spec: components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"];
-            /** AnswerValue */
-            answer_value: components["schemas"]["LongString"] | components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | boolean | components["schemas"]["CalendarDate"] | components["schemas"]["LimitedList_ChoiceOptionUuid_"] | components["schemas"]["MatchingValue"];
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
-            client_mutation_id: components["schemas"]["ClientMutationId"];
+            /** @constant */
+            type: "choice";
         };
-        /**
-         * ClearedSubmissionRequest
-         * @description Explicitly clear one field answer.
-         */
-        ClearedSubmissionRequest: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            state: "cleared";
-            /**
-             * Answer Spec
-             * @default null
-             */
-            answer_spec: (components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"]) | null;
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
-            client_mutation_id: components["schemas"]["ClientMutationId"];
+        /** ChoiceAnswerSpec */
+        ChoiceAnswerSpec: {
+            required: boolean;
+            /** @constant */
+            type: "choice";
         };
-        /**
-         * Format: uuid
-         * @description Identity of a client answer mutation
-         */
-        ClientMutationId: string;
-        LimitedList_ChoiceOptionUuid_: components["schemas"]["ChoiceOptionUuid"][];
-        LimitedList_MatchingPair_: components["schemas"]["MatchingPair"][];
-        /**
-         * Format: uuid
-         * @description Stable matching target identity
-         */
-        MatchingMatchUuid: string;
-        /**
-         * MatchingPair
-         * @description One prompt-to-match association.
-         */
-        MatchingPair: {
-            prompt_uuid: components["schemas"]["MatchingPromptUuid"];
-            match_uuid: components["schemas"]["MatchingMatchUuid"];
+        /** ChoiceOption */
+        ChoiceOption: {
+            id: string;
+            key: number;
+            label: string;
         };
-        /**
-         * Format: uuid
-         * @description Stable matching prompt identity
-         */
-        MatchingPromptUuid: string;
-        /**
-         * MatchingValue
-         * @description Documented matching answer structure.
-         */
-        MatchingValue: {
-            pairs: components["schemas"]["LimitedList_MatchingPair_"];
-        };
-        /** SaveSubmissionSessionAnswerRequest */
-        SaveSubmissionSessionAnswerRequest: components["schemas"]["AnsweredSubmissionRequest"] | components["schemas"]["ClearedSubmissionRequest"];
-        /**
-         * SavedAnsweredResponse
-         * @description Acknowledged answered state.
-         */
-        SavedAnsweredResponse: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        /** ChoiceSetAnswer */
+        ChoiceSetAnswer: {
+            answer_value: (number | unknown)[];
+            field_key: number;
+            /** @constant */
             state: "answered";
-            /** AnswerSpec */
-            answer_spec: components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"];
-            /** AnswerValue */
-            answer_value: components["schemas"]["LongString"] | components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | boolean | components["schemas"]["CalendarDate"] | components["schemas"]["LimitedList_ChoiceOptionUuid_"] | components["schemas"]["MatchingValue"];
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
-            client_mutation_id: components["schemas"]["ClientMutationId"];
-            saved_at: components["schemas"]["Timestamp"];
+            /** @constant */
+            type: "choice_set";
         };
-        /**
-         * SavedClearedResponse
-         * @description Acknowledged cleared state.
-         */
-        SavedClearedResponse: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
+        /** ChoiceSetAnswerSpec */
+        ChoiceSetAnswerSpec: {
+            max?: number | null;
+            min?: number | null;
+            required: boolean;
+            /** @constant */
+            type: "choice_set";
+        };
+        /** ClearedAnswer */
+        ClearedAnswer: {
+            field_key: number;
+            /** @constant */
             state: "cleared";
-            /**
-             * Answer Spec
-             * @default null
-             */
-            answer_spec: (components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"]) | null;
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
-            client_mutation_id: components["schemas"]["ClientMutationId"];
-            saved_at: components["schemas"]["Timestamp"];
+            /** @constant */
+            type: "cleared";
         };
-        /** SubmissionSessionAnswerResponse */
-        SubmissionSessionAnswerResponse: components["schemas"]["SavedAnsweredResponse"] | components["schemas"]["SavedClearedResponse"];
-        /**
-         * SubmissionSessionEventRequest
-         * @description Request body for recording a respondent session event.
-         */
-        SubmissionSessionEventRequest: {
-            /**
-             * Event Type
-             * @constant
-             */
-            event_type: "field_viewed";
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
+        /** CompleteSessionRequest */
+        CompleteSessionRequest: {
+            completion_token: string;
+            revision: string;
         };
-        /**
-         * CompleteSubmissionSessionResponse
-         * @description Response body for an idempotent respondent session completion.
-         */
-        CompleteSubmissionSessionResponse: {
+        /** CompleteSessionResponse */
+        CompleteSessionResponse: {
             /**
-             * Status
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            completed_at: string;
+            revision: string;
+            /**
              * @default completed
              * @constant
              */
             status: "completed";
-            completed_at: components["schemas"]["Timestamp"];
         };
-        /**
-         * SendInvitationRequest
-         * @description Request body for inviting a user to a project by email.
-         */
-        SendInvitationRequest: {
-            email: components["schemas"]["EmailAddress"];
-            /** @default null */
-            role_id: components["schemas"]["ProjectRoleId"] | null;
-            /** @default null */
-            invite_message: components["schemas"]["InvitationMessage"] | null;
+        /** ConditionalVisibility */
+        ConditionalVisibility: {
+            condition: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
+            /** @constant */
+            mode: "conditional";
         };
-        /**
-         * UpdateMemberRequest
-         * @description Request body for updating a project membership role and/or status.
-         *
-         *     Omit a field to leave it unchanged. Pass role_id: null to clear the role.
-         */
-        UpdateMemberRequest: {
-            /** @default null */
-            role_id: components["schemas"]["ProjectRoleId"] | null;
+        /** ContainsComparison */
+        ContainsComparison: {
+            fieldKey: number;
+            /** @constant */
+            operator: "contains";
+            value: string | number;
+        };
+        /** CreateLinkRequest */
+        CreateLinkRequest: {
+            assigned_subject_id?: string | null;
             /**
-             * Status
-             * @default null
-             */
-            status: ("active" | "suspended") | null;
-        };
-        SearchText: string;
-        /**
-         * ListProjectParticipantsRequest
-         * @description Query params for listing a project's participants.
-         */
-        ListProjectParticipantsRequest: {
-            /** @default null */
-            search: components["schemas"]["SearchText"] | null;
-            /** @default 1 */
-            page: components["schemas"]["PageNumber"];
-            /** @default 20 */
-            page_size: components["schemas"]["PageSize"];
-        };
-        PageItems_ParticipantResponses_: components["schemas"]["ParticipantResponses"][];
-        /**
-         * ParticipantResponses
-         * @description API response shape for a project participant.
-         */
-        ParticipantResponses: {
-            id: components["schemas"]["ParticipantId"];
-            subject_id: components["schemas"]["SubjectId"];
-            subject_code: components["schemas"]["SubjectCode"];
-            email: components["schemas"]["EmailAddress"] | null;
-            created_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * Format: uuid
-         * @description Project subject identity
-         */
-        SubjectId: string;
-        /**
-         * ListParticipantsResponses
-         * @description API response shape for listing a project's participants.
-         */
-        ListParticipantsResponses: {
-            participants: components["schemas"]["PageItems_ParticipantResponses_"];
-            total: components["schemas"]["Count"];
-            page: components["schemas"]["PageNumber"];
-            page_size: components["schemas"]["PageSize"];
-        };
-        /**
-         * CreateParticipantRequest
-         * @description Request body for creating a participant (subject + email identity + participant).
-         */
-        CreateParticipantRequest: {
-            email: components["schemas"]["EmailAddress"];
-            /** @default null */
-            subject_code: components["schemas"]["SubjectCode"] | null;
-        };
-        /**
-         * UpdateParticipantRequest
-         * @description Request body for updating a participant's assigned email and/or subject code.
-         */
-        UpdateParticipantRequest: {
-            /** @default null */
-            email: components["schemas"]["EmailAddress"] | null;
-            /** @default null */
-            subject_code: components["schemas"]["SubjectCode"] | null;
-        };
-        /** @description Unique project permissions */
-        ProjectPermissionSet: ("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
-        /**
-         * ProjectRoleResponses
-         * @description API response shape for a project role.
-         */
-        ProjectRoleResponses: {
-            id: components["schemas"]["ProjectRoleId"];
-            project_id: components["schemas"]["ProjectId"];
-            name: components["schemas"]["RoleName"];
-            description: components["schemas"]["RoleDescription"] | null;
-            /** Is System Role */
-            is_system_role: boolean;
-            permissions: components["schemas"]["ProjectPermissionSet"];
-            created_at: components["schemas"]["Timestamp"];
-        };
-        RoleDescription: string;
-        RoleName: string;
-        /**
-         * CreateProjectRoleRequest
-         * @description Request body for creating a new project role.
-         */
-        CreateProjectRoleRequest: {
-            name: components["schemas"]["RoleName"];
-            /** @default null */
-            description: components["schemas"]["RoleDescription"] | null;
-            permissions?: components["schemas"]["ProjectPermissionSet"];
-        };
-        /**
-         * UpdateProjectRoleRequest
-         * @description Request body for updating a project role.
-         */
-        UpdateProjectRoleRequest: {
-            /** @default null */
-            name: components["schemas"]["RoleName"] | null;
-            /** @default null */
-            description: components["schemas"]["RoleDescription"] | null;
-            /** @default null */
-            permissions: components["schemas"]["ProjectPermissionSet"] | null;
-        };
-        /**
-         * CreateProjectRequest
-         * @description Request body for creating a new project.
-         */
-        CreateProjectRequest: {
-            name: components["schemas"]["ProjectName"];
-            slug: components["schemas"]["Slug"];
-        };
-        /**
-         * MyProjectPermissionsResponses
-         * @description API response shape for the current user's effective permissions in a project.
-         */
-        MyProjectPermissionsResponses: {
-            permissions: components["schemas"]["ProjectPermissionSet"];
-        };
-        /**
-         * UpdateProjectRequest
-         * @description Request body for partially updating a project.
-         */
-        UpdateProjectRequest: {
-            /** @default null */
-            name: components["schemas"]["ProjectName"] | null;
-            /** @default null */
-            slug: components["schemas"]["Slug"] | null;
-        };
-        /**
-         * ListProjectSubjectsRequest
-         * @description Query params for listing a project's subjects.
-         */
-        ListProjectSubjectsRequest: {
-            /**
-             * Canonical Status
-             * @default canonical
-             * @enum {string}
-             */
-            canonical_status: "canonical" | "alias" | "all";
-            /**
-             * Is Participant
-             * @default null
-             */
-            is_participant: boolean | null;
-            /** @default null */
-            search: components["schemas"]["SearchText"] | null;
-            /** @default 1 */
-            page: components["schemas"]["PageNumber"];
-            /** @default 20 */
-            page_size: components["schemas"]["PageSize"];
-        };
-        PageItems_SubjectResponse_: components["schemas"]["SubjectResponse"][];
-        /**
-         * SubjectResponse
-         * @description List-item shape for a project subject.
-         */
-        SubjectResponse: {
-            id: components["schemas"]["SubjectId"];
-            subject_code: components["schemas"]["SubjectCode"];
-            canonical_subject_id: components["schemas"]["SubjectId"] | null;
-            /** Is Participant */
-            is_participant: boolean;
-            participant_id: components["schemas"]["ParticipantId"] | null;
-            active_identity_count: components["schemas"]["Count"];
-            created_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * ListSubjectsResponse
-         * @description Paginated project subject listing.
-         */
-        ListSubjectsResponse: {
-            subjects: components["schemas"]["PageItems_SubjectResponse_"];
-            total: components["schemas"]["Count"];
-            page: components["schemas"]["PageNumber"];
-            page_size: components["schemas"]["PageSize"];
-        };
-        /**
-         * Format: uuid
-         * @description Identity attached to a project subject
-         */
-        SubjectIdentityId: string;
-        /**
-         * SubjectIdentityResponse
-         * @description Read-only identity attached to a subject.
-         */
-        SubjectIdentityResponse: {
-            id: components["schemas"]["SubjectIdentityId"];
-            /**
-             * Identity Type
-             * @enum {string}
-             */
-            identity_type: "email" | "authenticated_user";
-            normalized_email: components["schemas"]["EmailAddress"] | null;
-            /**
-             * Verification Status
-             * @enum {string}
-             */
-            verification_status: "unverified" | "verified";
-            attached_at: components["schemas"]["Timestamp"];
-            revoked_at: components["schemas"]["Timestamp"] | null;
-        };
-        /**
-         * SubjectDetailResponse
-         * @description Detail shape for a single project subject.
-         */
-        SubjectDetailResponse: {
-            id: components["schemas"]["SubjectId"];
-            subject_code: components["schemas"]["SubjectCode"];
-            canonical_subject_id: components["schemas"]["SubjectId"] | null;
-            /** Is Participant */
-            is_participant: boolean;
-            participant_id: components["schemas"]["ParticipantId"] | null;
-            /** Identities */
-            identities: components["schemas"]["SubjectIdentityResponse"][];
-            created_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * UpdateSubjectRequest
-         * @description Request body for updating a subject's code.
-         */
-        UpdateSubjectRequest: {
-            subject_code: components["schemas"]["SubjectCode"];
-        };
-        /**
-         * ListSurveyAccessLinksResponse
-         * @description API response shape for listing survey access links for a survey.
-         */
-        ListSurveyAccessLinksResponse: {
-            /** Links */
-            links: components["schemas"]["SurveyAccessLinkResponse"][];
-        };
-        /** Format: date-time */
-        FutureExpiry: string;
-        /**
-         * CreateSurveyAccessLinkRequest
-         * @description Request body for creating a new survey access link.
-         */
-        CreateSurveyAccessLinkRequest: {
-            name: components["schemas"]["SurveyAccessLinkName"];
-            /**
-             * Link Type
-             * @default general
-             * @enum {string}
-             */
-            link_type: "general" | "private" | "authenticated";
-            /**
-             * Assignment Source
              * @default manual
              * @enum {string}
              */
             assignment_source: "manual" | "automated";
-            /** @default null */
-            assigned_participant_id: components["schemas"]["ParticipantId"] | null;
-            /** @default null */
-            expires_at: components["schemas"]["FutureExpiry"] | null;
+            expires_at?: string | null;
+            name: string;
+            /** @default false */
+            require_authentication: boolean;
         };
-        /**
-         * CreateSurveyAccessLinkResponse
-         * @description API response shape for creating a survey access link.
-         */
-        CreateSurveyAccessLinkResponse: {
-            link: components["schemas"]["SurveyAccessLinkResponse"];
-            url: components["schemas"]["Url"];
+        /** CreateParticipantRequest */
+        CreateParticipantRequest: {
+            /** Format: email */
+            email: string;
+            name?: string | null;
+            subject_code?: string | null;
         };
-        /**
-         * UpdateSurveyAccessLinkRequest
-         * @description Request body for updating a survey access link.
-         */
-        UpdateSurveyAccessLinkRequest: {
-            /**
-             * Is Active
-             * @default null
-             */
-            is_active: boolean | null;
-            /** @default null */
-            name: components["schemas"]["SurveyAccessLinkName"] | null;
-            /**
-             * Link Type
-             * @default null
-             */
-            link_type: ("general" | "private" | "authenticated") | null;
-            /**
-             * Assignment Source
-             * @default null
-             */
-            assignment_source: ("manual" | "automated") | null;
-            /** @default null */
-            assigned_participant_id: components["schemas"]["ParticipantId"] | null;
-            /** @default null */
-            expires_at: components["schemas"]["FutureExpiry"] | null;
+        /** CreateProjectRequest */
+        CreateProjectRequest: {
+            name: string;
+            slug: string;
         };
-        /**
-         * SendSurveyLinkEmailResponse
-         * @description API response shape for sending a survey link email.
-         */
-        SendSurveyLinkEmailResponse: {
-            /** @default null */
-            message_id: components["schemas"]["Text"] | null;
+        /** CreateRoleRequest */
+        CreateRoleRequest: {
+            description?: string | null;
+            name: string;
+            /** @default [] */
+            permissions: ("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
         };
-        /**
-         * SurveyMemberResponses
-         * @description Embedded user details on a survey member row.
-         */
-        SurveyMemberResponses: {
-            id: components["schemas"]["ProjectMembershipId"];
-            user_id: components["schemas"]["UserId"];
-            project_id: components["schemas"]["ProjectId"];
-            role_id: components["schemas"]["ProjectRoleId"] | null;
+        /** CreateSurveyRequest */
+        CreateSurveyRequest: {
+            public_slug?: string | null;
+            title: string;
             /**
-             * Status
+             * @default link_only
              * @enum {string}
              */
-            status: "active" | "suspended";
+            visibility: "general" | "link_only";
         };
-        /**
-         * SurveyMemberRoleResponses
-         * @description API response shape for a survey membership role assignment.
-         */
-        SurveyMemberRoleResponses: {
-            project_id: components["schemas"]["ProjectId"];
-            survey_id: components["schemas"]["SurveyId"];
-            membership_id: components["schemas"]["ProjectMembershipId"];
-            role_id: components["schemas"]["SurveyRoleId"];
-            created_at: components["schemas"]["Timestamp"];
-            /** @default null */
-            member: components["schemas"]["SurveyMemberResponses"] | null;
-            /** @default null */
-            role: components["schemas"]["SurveyRoleResponses"] | null;
+        /** CreateSurveyRoleRequest */
+        CreateSurveyRoleRequest: {
+            description?: string | null;
+            name: string;
+            /** @default [] */
+            permissions: ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
         };
-        /** @description Unique survey permissions */
-        SurveyPermissionSet: ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
-        /** @description Survey role identity */
-        SurveyRoleId: number;
-        /**
-         * SurveyRoleResponses
-         * @description API response shape for a survey role.
-         */
-        SurveyRoleResponses: {
-            id: components["schemas"]["SurveyRoleId"];
-            project_id: components["schemas"]["ProjectId"];
-            name: components["schemas"]["RoleName"];
-            description: components["schemas"]["RoleDescription"] | null;
-            permissions: components["schemas"]["SurveyPermissionSet"];
-            created_at: components["schemas"]["Timestamp"];
+        /** CreateVersionRequest */
+        CreateVersionRequest: {
+            copy_from?: number | null;
         };
-        /**
-         * AssignSurveyMemberRoleRequest
-         * @description Request body for assigning a survey role to a project member for a survey.
-         */
-        AssignSurveyMemberRoleRequest: {
-            membership_id: components["schemas"]["ProjectMembershipId"];
-            role_id: components["schemas"]["SurveyRoleId"];
+        /** DateAnswer */
+        DateAnswer: {
+            /** Format: date */
+            answer_value: string;
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "date";
         };
-        /**
-         * UpdateSurveyMemberRoleRequest
-         * @description Request body for updating a survey member role assignment.
-         */
-        UpdateSurveyMemberRoleRequest: {
-            role_id: components["schemas"]["SurveyRoleId"];
+        /** DateAnswerSpec */
+        DateAnswerSpec: {
+            max?: string | null;
+            min?: string | null;
+            required: boolean;
+            /** @constant */
+            type: "date";
         };
-        /**
-         * ListSubjectsRequest
-         * @description Query params for listing a survey's subjects with their session trees.
-         */
-        ListSubjectsRequest: {
-            /** @default 1 */
-            page: components["schemas"]["PageNumber"];
-            /** @default 20 */
-            page_size: components["schemas"]["PageSize"];
+        /** DateInteraction */
+        DateInteraction: {
+            /** @constant */
+            kind: "date";
+            presentation?: ("calendar" | "input") | null;
+        };
+        /** DividerBlock */
+        DividerBlock: {
+            id: string;
+            /** @constant */
+            type: "divider";
+        };
+        /** EmailVerificationResponse */
+        EmailVerificationResponse: {
+            email_verified: boolean;
+        };
+        /** ExportResultsRequest */
+        ExportResultsRequest: {
             /**
-             * Include Decrypted Answer Values
-             * @default false
-             */
-            include_decrypted_answer_values: boolean;
-            /**
-             * Include Events
-             * @default false
-             */
-            include_events: boolean;
-        };
-        /** @description Saved answers belonging to the session */
-        AnswerList_SurveyAnswerSlotResponses_: components["schemas"]["SurveyAnswerSlotResponses"][];
-        PageItems_SurveySubjectTreeResponses_: components["schemas"]["SurveySubjectTreeResponses"][];
-        /**
-         * Format: uuid
-         * @description Respondent submission session identity
-         */
-        SubmissionSessionId: string;
-        /**
-         * SurveyAnswerSlotResponses
-         * @description HTTP representation of the shared AnswerSlotResult projection.
-         */
-        SurveyAnswerSlotResponses: {
-            field_uuid: components["schemas"]["SurveyFieldUuid"];
-            /** @default null */
-            field_id: components["schemas"]["ReadableId"] | null;
-            /** Has Encrypted Answer */
-            has_encrypted_answer: boolean;
-            /** Decrypted */
-            decrypted: boolean;
-            /**
-             * State
-             * @default null
-             */
-            state: ("answered" | "cleared") | null;
-            /**
-             * Answer Spec
-             * @default null
-             */
-            answer_spec: (components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"]) | null;
-            /**
-             * Answer Value
-             * @default null
-             */
-            answer_value: (components["schemas"]["LongString"] | components["schemas"]["AnswerInteger"] | components["schemas"]["AnswerNumber"] | boolean | components["schemas"]["CalendarDate"] | components["schemas"]["LimitedList_ChoiceOptionUuid_"] | components["schemas"]["MatchingValue"]) | null;
-            /** @default null */
-            field: components["schemas"]["SurveyField"] | null;
-        };
-        /**
-         * SurveySessionEventResponses
-         * @description HTTP representation of the shared SessionEventResult projection.
-         */
-        SurveySessionEventResponses: {
-            /**
-             * Event Type
-             * @enum {string}
-             */
-            event_type: "session_started" | "field_viewed" | "answer_saved" | "session_completed";
-            /** @default null */
-            field_uuid: components["schemas"]["SurveyFieldUuid"] | null;
-            received_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * SurveySessionResponses
-         * @description Admin-facing summary of one respondent submission session.
-         *
-         *     Sourced from core session metadata only; carries no decrypted answer
-         *     payloads and no response-database locators or crypto material.
-         */
-        SurveySessionResponses: {
-            session_id: components["schemas"]["SubmissionSessionId"];
-            survey_id: components["schemas"]["SurveyId"];
-            survey_version_id: components["schemas"]["SurveyVersionId"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "in_progress" | "completed" | "abandoned";
-            started_at: components["schemas"]["Timestamp"];
-            /** @default null */
-            completed_at: components["schemas"]["Timestamp"] | null;
-            last_activity_at: components["schemas"]["Timestamp"];
-        };
-        /**
-         * SurveySessionTreeResponses
-         * @description One session with its answer slots and optional event timeline.
-         */
-        SurveySessionTreeResponses: {
-            session: components["schemas"]["SurveySessionResponses"];
-            answers: components["schemas"]["AnswerList_SurveyAnswerSlotResponses_"];
-            /**
-             * Events
-             * @default null
-             */
-            events: components["schemas"]["SurveySessionEventResponses"][] | null;
-        };
-        /**
-         * SurveySubjectResponses
-         * @description Admin-facing summary of one project subject.
-         */
-        SurveySubjectResponses: {
-            subject_id: components["schemas"]["SubjectId"];
-            subject_code: components["schemas"]["SubjectCode"];
-        };
-        /**
-         * SurveySubjectTreeResponses
-         * @description One subject with all of its sessions for a survey.
-         */
-        SurveySubjectTreeResponses: {
-            subject: components["schemas"]["SurveySubjectResponses"];
-            /** Sessions */
-            sessions: components["schemas"]["SurveySessionTreeResponses"][];
-        };
-        /**
-         * PaginatedSurveySubjectTreesResponses
-         * @description Paginated list of subject result trees.
-         */
-        PaginatedSurveySubjectTreesResponses: {
-            items: components["schemas"]["PageItems_SurveySubjectTreeResponses_"];
-            total: components["schemas"]["Count"];
-            page: components["schemas"]["PageNumber"];
-            page_size: components["schemas"]["PageSize"];
-            /** Include Decrypted Answer Values */
-            include_decrypted_answer_values: boolean;
-        };
-        /**
-         * GetSubjectTreeRequest
-         * @description Query params for fetching one subject's full session tree.
-         */
-        GetSubjectTreeRequest: {
-            /**
-             * Include Decrypted Answer Values
-             * @default false
-             */
-            include_decrypted_answer_values: boolean;
-            /**
-             * Include Events
-             * @default false
-             */
-            include_events: boolean;
-        };
-        SessionIdList: components["schemas"]["SubmissionSessionId"][];
-        /**
-         * ExportSurveyResultsRequest
-         * @description Request body for exporting a survey's results.
-         */
-        ExportSurveyResultsRequest: {
-            /**
-             * Format
              * @default csv
              * @enum {string}
              */
             format: "csv" | "json";
-            /**
-             * Include Decrypted Answer Values
-             * @default false
-             */
+            /** @default false */
             include_decrypted_answer_values: boolean;
-            /** @default null */
-            session_ids: components["schemas"]["SessionIdList"] | null;
+            session_ids?: string[] | null;
         };
-        /**
-         * CreateSurveyRoleRequest
-         * @description Request body for creating a survey role.
-         */
-        CreateSurveyRoleRequest: {
-            name: components["schemas"]["RoleName"];
-            /** @default null */
-            description: components["schemas"]["RoleDescription"] | null;
-            permissions?: components["schemas"]["SurveyPermissionSet"];
+        /** FieldBehaviour */
+        FieldBehaviour: {
+            /** FieldVisibility */
+            visibility: components["schemas"]["AlwaysVisible"] | components["schemas"]["ConditionalVisibility"];
         };
-        /**
-         * UpdateSurveyRoleRequest
-         * @description Request body for partially updating a survey role.
-         */
-        UpdateSurveyRoleRequest: {
-            /** @default null */
-            name: components["schemas"]["RoleName"] | null;
-            /** @default null */
-            description: components["schemas"]["RoleDescription"] | null;
-            /** @default null */
-            permissions: components["schemas"]["SurveyPermissionSet"] | null;
+        /** HeadingBlock */
+        HeadingBlock: {
+            content: components["schemas"]["HeadingContent"];
+            id: string;
+            /** @constant */
+            type: "heading";
         };
-        /**
-         * NonPublicSurveyCreateRequest
-         * @description Create a private or link-only survey without a public slug.
-         */
-        NonPublicSurveyCreateRequest: {
+        /** HeadingContent */
+        HeadingContent: {
+            level: number;
+            text: string;
+        };
+        /** HealthStatusResponse */
+        HealthStatusResponse: {
+            /** @enum {string} */
+            status: "ok" | "ready";
+        };
+        /** InputBlock */
+        InputBlock: {
+            field: components["schemas"]["SurveyField"];
+            id: string;
+            /** @constant */
+            type: "input";
+        };
+        /** IntegerAnswer */
+        IntegerAnswer: {
+            answer_value: number;
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "integer";
+        };
+        /** InvalidField */
+        InvalidField: {
+            key?: string | null;
+            message: string;
+            /** @enum {null|string} */
+            source?: "body" | "path" | "query" | "header" | "cookie" | null;
+        };
+        /** InvitationPreviewResponse */
+        InvitationPreviewResponse: {
+            /** Format: email */
+            email: string;
+            expires_at: string | null;
+            invited_by_name: string | null;
+            project_name: string;
+            /** @enum {string} */
+            status: "pending" | "accepted" | "declined" | "revoked";
+        };
+        /** InvitationResponse */
+        InvitationResponse: {
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
              */
-            visibility: "link_only" | "private";
-            /**
-             * Public Slug
-             * @default null
-             */
-            public_slug: null;
-            title: components["schemas"]["SurveyTitle"];
+            created_at: string;
+            /** Format: email */
+            email: string;
+            id: number;
+            invited_by_name: string | null;
+            invited_by_user_id: string | null;
+            message: string | null;
+            role_id: number | null;
         };
-        /**
-         * PublicSurveyCreateRequest
-         * @description Create a public survey with a required public slug.
-         */
-        PublicSurveyCreateRequest: {
+        /** LinkResponse */
+        LinkResponse: {
+            assigned_subject_email: string | null;
+            assigned_subject_id: string | null;
+            /** @enum {string} */
+            assignment_source: "manual" | "automated";
+            completion_count: number;
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
              */
-            visibility: "public";
-            public_slug: components["schemas"]["Slug"];
-            title: components["schemas"]["SurveyTitle"];
+            created_at: string;
+            emailed_at: string | null;
+            expires_at: string | null;
+            /** Format: uuid */
+            id: string;
+            is_active: boolean;
+            /** @enum {string} */
+            link_type: "general" | "assigned";
+            name: string;
+            require_authentication: boolean;
         };
-        /** CreateSurveyRequest */
-        CreateSurveyRequest: components["schemas"]["PublicSurveyCreateRequest"] | components["schemas"]["NonPublicSurveyCreateRequest"];
-        /**
-         * UpdateSurveyRequest
-         * @description Request body for partially updating a survey.
-         */
+        /** LinkUrlResponse */
+        LinkUrlResponse: {
+            url: string;
+        };
+        /** MatchingAnswer */
+        MatchingAnswer: {
+            answer_value: components["schemas"]["MatchingValue"];
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "matching";
+        };
+        /** MatchingAnswerSpec */
+        MatchingAnswerSpec: {
+            distinctMatches?: boolean | null;
+            max?: number | null;
+            min?: number | null;
+            required: boolean;
+            /** @constant */
+            type: "matching";
+        };
+        /** MatchingInteraction */
+        MatchingInteraction: {
+            /** @constant */
+            kind: "matching";
+            matches: components["schemas"]["MatchingMatch"][];
+            presentation?: ("dropdown" | "drag_and_drop") | null;
+            prompts: components["schemas"]["MatchingPrompt"][];
+        };
+        /** MatchingMatch */
+        MatchingMatch: {
+            id: string;
+            key: number;
+            label: string;
+        };
+        /** MatchingPair */
+        MatchingPair: {
+            match_key: number;
+            prompt_key: number;
+        };
+        /** MatchingPrompt */
+        MatchingPrompt: {
+            id: string;
+            key: number;
+            label: string;
+        };
+        /** MatchingValue */
+        MatchingValue: {
+            pairs: (components["schemas"]["MatchingPair"] | unknown)[];
+        };
+        /** MemberResponse */
+        MemberResponse: {
+            display_name: string | null;
+            /** Format: email */
+            email: string;
+            id: number;
+            is_owner: boolean;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            joined_at: string;
+            role_id: number | null;
+            /** @enum {string} */
+            status: "active" | "suspended";
+            /** Format: uuid */
+            user_id: string;
+        };
+        /** MembershipResponse */
+        MembershipResponse: {
+            id: number;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            joined_at: string;
+            project_id: number;
+            role_id: number | null;
+            /** @enum {string} */
+            status: "active" | "suspended";
+        };
+        /** MultipleChoiceInteraction */
+        MultipleChoiceInteraction: {
+            /** @constant */
+            kind: "multiple_choice";
+            options: components["schemas"]["ChoiceOption"][];
+            presentation?: ("checkboxes" | "buttons" | "cards") | null;
+        };
+        /** MyInvitationResponse */
+        MyInvitationResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            expires_at: string | null;
+            id: number;
+            invited_by_name: string | null;
+            invited_by_user_id: string | null;
+            message: string | null;
+            project_id: number;
+            project_name: string;
+            role_id: number | null;
+        };
+        /** NotCondition */
+        NotCondition: {
+            condition: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
+        };
+        /** NoticeBlock */
+        NoticeBlock: {
+            content: components["schemas"]["NoticeContent"];
+            id: string;
+            /** @constant */
+            type: "notice";
+        };
+        /** NoticeContent */
+        NoticeContent: {
+            text: string;
+            title: string;
+            /** @enum {string} */
+            tone: "info" | "success" | "warning" | "error";
+        };
+        /** NumberAnswer */
+        NumberAnswer: {
+            answer_value: number;
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "number";
+        };
+        /** NumberInteraction */
+        NumberInteraction: {
+            /** @constant */
+            kind: "number";
+            prefix?: string | null;
+            presentation?: ("input" | "stepper") | null;
+            suffix?: string | null;
+        };
+        /** NumericAnswerSpec */
+        NumericAnswerSpec: {
+            max?: number | null;
+            min?: number | null;
+            required: boolean;
+            /** @enum {string} */
+            type: "integer" | "number";
+        };
+        /** OrderedComparison */
+        OrderedComparison: {
+            fieldKey: number;
+            /** @enum {string} */
+            operator: "greater_than" | "less_than";
+            value: number | string;
+        };
+        /** ParagraphBlock */
+        ParagraphBlock: {
+            content: components["schemas"]["TextContent"];
+            id: string;
+            /** @constant */
+            type: "paragraph";
+        };
+        /** ParticipantPageResponse */
+        ParticipantPageResponse: {
+            items: components["schemas"]["ParticipantResponse"][];
+            page: number;
+            page_size: number;
+            total: number;
+        };
+        /** ParticipantResponse */
+        ParticipantResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            email: string | null;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            enrolled_at: string;
+            /** Format: uuid */
+            id: string;
+            name: string | null;
+            subject_code: string;
+        };
+        /** PasswordChangeTicketResponse */
+        PasswordChangeTicketResponse: {
+            ticket_url: string;
+        };
+        /** ProblemDetails */
+        ProblemDetails: {
+            detail: string;
+            status: number;
+            title: string;
+        };
+        /** ProfileResponse */
+        ProfileResponse: {
+            display_name: string | null;
+            /** Format: email */
+            email: string;
+            email_verified: boolean;
+            /** Format: uuid */
+            id: string;
+        };
+        /** ProjectPermissionsResponse */
+        ProjectPermissionsResponse: {
+            permissions: (("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view") | ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view"))[];
+        };
+        /** ProjectResponse */
+        ProjectResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            created_by_user_id: string | null;
+            id: number;
+            name: string;
+            slug: string;
+        };
+        /** PublicSurvey */
+        PublicSurvey: {
+            id: number;
+            public_slug: string;
+            title: string;
+        };
+        /** PublicSurveyPageResponse */
+        PublicSurveyPageResponse: {
+            items: components["schemas"]["PublicSurvey"][];
+            page: number;
+            page_size: number;
+            total: number;
+        };
+        /** PublishedVersion */
+        PublishedVersion: {
+            content: components["schemas"]["SurveyContent"];
+            version_id: number;
+        };
+        /** RatingInteraction */
+        RatingInteraction: {
+            /** @constant */
+            kind: "rating";
+            prefix?: string | null;
+            presentation?: ("slider" | "stars" | "scale") | null;
+            suffix?: string | null;
+        };
+        /** ResolveLinkRequest */
+        ResolveLinkRequest: {
+            invitation: string;
+        };
+        /** ResolvePublicSurveyRequest */
+        ResolvePublicSurveyRequest: {
+            public_slug: string;
+        };
+        /** ResolvedSurveyResponse */
+        ResolvedSurveyResponse: {
+            access: components["schemas"]["SurveyAccessToken"];
+            published_version: components["schemas"]["PublishedVersion"];
+            survey: components["schemas"]["RespondentSurvey"];
+        };
+        /** RespondentSurvey */
+        RespondentSurvey: {
+            id: number;
+            title: string;
+        };
+        /** RoleResponse */
+        RoleResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            description: string | null;
+            id: number;
+            is_system_role: boolean;
+            name: string;
+            permissions: ("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
+            project_id: number;
+        };
+        /** SaveContentRequest */
+        SaveContentRequest: {
+            content: components["schemas"]["SurveyContent"];
+            expected_revision: number;
+        };
+        /** SaveSnapshotRequest */
+        SaveSnapshotRequest: {
+            answers: ((components["schemas"]["StringAnswer"] | components["schemas"]["IntegerAnswer"] | components["schemas"]["NumberAnswer"] | components["schemas"]["BooleanAnswer"] | components["schemas"]["DateAnswer"] | components["schemas"]["ChoiceAnswer"] | components["schemas"]["ChoiceSetAnswer"] | components["schemas"]["MatchingAnswer"] | components["schemas"]["ClearedAnswer"]) | unknown)[];
+            revision: string;
+            submission_token: string;
+        };
+        /** SavedSnapshotResponse */
+        SavedSnapshotResponse: {
+            revision: string;
+        };
+        /** SendInvitationRequest */
+        SendInvitationRequest: {
+            /** Format: email */
+            email: string;
+            message?: string | null;
+            role_id?: number | null;
+        };
+        /** SetSurveyRoleRequest */
+        SetSurveyRoleRequest: {
+            role_id: number;
+        };
+        /** SingleChoiceInteraction */
+        SingleChoiceInteraction: {
+            /** @constant */
+            kind: "single_choice";
+            options: components["schemas"]["ChoiceOption"][];
+            presentation?: ("radio" | "dropdown" | "buttons" | "cards") | null;
+        };
+        /** StartSessionRequest */
+        StartSessionRequest: {
+            access_token: string;
+        };
+        /** StartSessionResponse */
+        StartSessionResponse: {
+            completion_token: string;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            started_at: string;
+            /**
+             * @default in_progress
+             * @constant
+             */
+            status: "in_progress";
+            subject_code: string;
+            submission_token: string;
+        };
+        /** StringAnswer */
+        StringAnswer: {
+            answer_value: string;
+            field_key: number;
+            /** @constant */
+            state: "answered";
+            /** @constant */
+            type: "string";
+        };
+        /** StringAnswerSpec */
+        StringAnswerSpec: {
+            max?: number | null;
+            min?: number | null;
+            required: boolean;
+            /** @constant */
+            type: "string";
+        };
+        /** SubjectPageResponse */
+        SubjectPageResponse: {
+            items: components["schemas"]["SubjectResponse"][];
+            page: number;
+            page_size: number;
+            total: number;
+        };
+        /** SubjectResponse */
+        SubjectResponse: {
+            canonical_subject_id: string | null;
+            contact_email: string | null;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            enrolled_at: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string | null;
+            subject_code: string;
+            user_id: string | null;
+        };
+        /** SubmissionResponse */
+        SubmissionResponse: {
+            revision: string | null;
+            session: components["schemas"]["SubmissionSessionSummary"];
+            snapshot: components["schemas"]["SubmissionSnapshot"] | null;
+        };
+        /** SubmissionSessionPageResponse */
+        SubmissionSessionPageResponse: {
+            items: components["schemas"]["SubmissionSessionSummary"][];
+            page: number;
+            page_size: number;
+            total: number;
+        };
+        /** SubmissionSessionSummary */
+        SubmissionSessionSummary: {
+            completed_at: string | null;
+            completion_revision: string | null;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            link_id: string | null;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            started_at: string;
+            /** @enum {string} */
+            status: "in_progress" | "completed" | "abandoned";
+            subject_id: string | null;
+            version_number: number;
+        };
+        /** SubmissionSnapshot */
+        SubmissionSnapshot: {
+            answers: ((components["schemas"]["StringAnswer"] | components["schemas"]["IntegerAnswer"] | components["schemas"]["NumberAnswer"] | components["schemas"]["BooleanAnswer"] | components["schemas"]["DateAnswer"] | components["schemas"]["ChoiceAnswer"] | components["schemas"]["ChoiceSetAnswer"] | components["schemas"]["MatchingAnswer"] | components["schemas"]["ClearedAnswer"]) | unknown)[];
+        };
+        /** SurveyAccessToken */
+        SurveyAccessToken: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            expires_at: string;
+            token: string;
+        };
+        /** SurveyContent */
+        SurveyContent: {
+            description?: string | null;
+            sections: components["schemas"]["SurveySection"][];
+            title: string;
+            workflow?: components["schemas"]["SurveyWorkflow"] | null;
+        };
+        /** SurveyField */
+        SurveyField: {
+            /** AnswerSpec */
+            answerSpec: components["schemas"]["StringAnswerSpec"] | components["schemas"]["NumericAnswerSpec"] | components["schemas"]["BooleanAnswerSpec"] | components["schemas"]["DateAnswerSpec"] | components["schemas"]["ChoiceAnswerSpec"] | components["schemas"]["ChoiceSetAnswerSpec"] | components["schemas"]["MatchingAnswerSpec"];
+            behaviour?: components["schemas"]["FieldBehaviour"] | null;
+            description?: string | null;
+            id: string;
+            /** FieldInteraction */
+            interaction: components["schemas"]["TextInteraction"] | components["schemas"]["NumberInteraction"] | components["schemas"]["RatingInteraction"] | components["schemas"]["SingleChoiceInteraction"] | components["schemas"]["MultipleChoiceInteraction"] | components["schemas"]["MatchingInteraction"] | components["schemas"]["BooleanInteraction"] | components["schemas"]["DateInteraction"];
+            key: number;
+            prompt: string;
+        };
+        /** SurveyMemberResponse */
+        SurveyMemberResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            assigned_at: string;
+            display_name: string | null;
+            /** Format: email */
+            email: string;
+            membership_id: number;
+            role_id: number;
+            /** Format: uuid */
+            user_id: string;
+        };
+        /** SurveyPermissionsResponse */
+        SurveyPermissionsResponse: {
+            permissions: (("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view") | ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view"))[];
+        };
+        /** SurveyResponse */
+        SurveyResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            created_by_user_id: string | null;
+            default_response_store_id: number | null;
+            id: number;
+            project_id: number;
+            public_slug: string | null;
+            published_version_number: number | null;
+            title: string;
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            updated_at: string;
+            /** @enum {string} */
+            visibility: "general" | "link_only";
+        };
+        /** SurveyRoleResponse */
+        SurveyRoleResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            description: string | null;
+            id: number;
+            name: string;
+            permissions: ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[];
+            project_id: number;
+        };
+        /** SurveySection */
+        SurveySection: {
+            blocks: (components["schemas"]["HeadingBlock"] | components["schemas"]["ParagraphBlock"] | components["schemas"]["NoticeBlock"] | components["schemas"]["DividerBlock"] | components["schemas"]["InputBlock"])[];
+            description?: string | null;
+            id: string;
+            title: string;
+        };
+        /** SurveyWorkflow */
+        SurveyWorkflow: {
+            rules: components["schemas"]["WorkflowRule"][];
+        };
+        /** TextContent */
+        TextContent: {
+            text: string;
+        };
+        /** TextInteraction */
+        TextInteraction: {
+            /** @enum {string} */
+            kind: "short_text" | "long_text";
+            placeholder?: string | null;
+        };
+        /** UpdateLinkRequest */
+        UpdateLinkRequest: {
+            assigned_subject_id?: string | null;
+            assignment_source?: ("manual" | "automated") | null;
+            expires_at?: string | null;
+            is_active?: boolean | null;
+            name?: string | null;
+            require_authentication?: boolean | null;
+        };
+        /** UpdateMemberRequest */
+        UpdateMemberRequest: {
+            role_id?: number | null;
+            status?: ("active" | "suspended") | null;
+        };
+        /** UpdateParticipantRequest */
+        UpdateParticipantRequest: {
+            email?: string | null;
+            name?: string | null;
+            subject_code?: string | null;
+        };
+        /** UpdateProfileRequest */
+        UpdateProfileRequest: {
+            display_name?: string | null;
+            nickname?: string | null;
+            picture?: string | null;
+        };
+        /** UpdateProjectRequest */
+        UpdateProjectRequest: {
+            name?: string | null;
+            slug?: string | null;
+        };
+        /** UpdateRoleRequest */
+        UpdateRoleRequest: {
+            description?: string | null;
+            name?: string | null;
+            permissions?: ("project:edit" | "project:delete" | "project:manage_members" | "project:manage_roles" | "survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[] | null;
+        };
+        /** UpdateSubjectRequest */
+        UpdateSubjectRequest: {
+            contact_email?: string | null;
+            name?: string | null;
+            subject_code?: string | null;
+        };
+        /** UpdateSurveyRequest */
         UpdateSurveyRequest: {
-            /** @default null */
-            title: components["schemas"]["SurveyTitle"] | null;
-            /**
-             * Visibility
-             * @default null
-             */
-            visibility: ("private" | "link_only" | "public") | null;
-            /** @default null */
-            public_slug: components["schemas"]["Slug"] | null;
+            public_slug?: string | null;
+            title?: string | null;
+            visibility?: ("general" | "link_only") | null;
         };
-        /**
-         * MySurveyPermissionsResponses
-         * @description API response shape for the current user's effective permissions on a survey.
-         */
-        MySurveyPermissionsResponses: {
-            permissions: components["schemas"]["ProjectPermissionSet"];
+        /** UpdateSurveyRoleRequest */
+        UpdateSurveyRoleRequest: {
+            description?: string | null;
+            name?: string | null;
+            permissions?: ("survey:view" | "survey:create" | "survey:edit" | "survey:delete" | "survey:publish" | "survey:archive" | "submission:view")[] | null;
         };
-        DocumentRevision: number;
-        /**
-         * SurveyVersionListItemResponse
-         * @description Version metadata used to select a version in Studio.
-         */
-        SurveyVersionListItemResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
-            version_number: components["schemas"]["SurveyVersionNumber"];
-            revision: components["schemas"]["DocumentRevision"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "published" | "archived";
-            published_at: components["schemas"]["Timestamp"] | null;
-            created_at: components["schemas"]["Timestamp"];
-            updated_at: components["schemas"]["Timestamp"];
+        /** ValidationProblem */
+        ValidationProblem: {
+            detail: string;
+            extra: components["schemas"]["InvalidField"][];
+            status: number;
+            title: string;
         };
-        /** @description Sequential version number within a survey */
-        SurveyVersionNumber: number;
-        /**
-         * CreateSurveyVersionResponse
-         * @description Identify the newly created empty draft.
-         */
-        CreateSurveyVersionResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
-            version_number: components["schemas"]["SurveyVersionNumber"];
-            revision: components["schemas"]["DocumentRevision"];
+        /** ValueComparison */
+        ValueComparison: {
+            fieldKey: number;
+            /** @enum {string} */
+            operator: "equals" | "not_equals";
+            value: string | number | boolean;
         };
-        /**
-         * CopySurveyVersionResponse
-         * @description Identify the new draft that holds the copied content.
-         */
-        CopySurveyVersionResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
-            version_number: components["schemas"]["SurveyVersionNumber"];
-            revision: components["schemas"]["DocumentRevision"];
-        };
-        /**
-         * GetSurveyVersionResponse
-         * @description One version's current metadata and its saved content.
-         */
-        GetSurveyVersionResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
-            revision: components["schemas"]["DocumentRevision"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "published" | "archived";
+        /** VersionDetailResponse */
+        VersionDetailResponse: {
             content: components["schemas"]["SurveyContent"] | null;
-        };
-        /**
-         * PublishSurveyResponse
-         * @description Identify the version that was published.
-         */
-        PublishSurveyResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
             /**
-             * Status
-             * @enum {string}
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
              */
+            created_at: string;
+            id: number;
+            published_at: string | null;
+            revision: number;
+            /** @enum {string} */
             status: "draft" | "published" | "archived";
-        };
-        /**
-         * ArchiveSurveyResponse
-         * @description Identify the version that was archived.
-         */
-        ArchiveSurveyResponse: {
-            version_id: components["schemas"]["SurveyVersionId"];
             /**
-             * Status
-             * @enum {string}
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
              */
+            updated_at: string;
+            version_number: number;
+        };
+        /** VersionResponse */
+        VersionResponse: {
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            created_at: string;
+            id: number;
+            published_at: string | null;
+            revision: number;
+            /** @enum {string} */
             status: "draft" | "published" | "archived";
+            /**
+             * Format: date-time
+             * @description datetime with the constraint that the value must have timezone info
+             */
+            updated_at: string;
+            version_number: number;
         };
-        /**
-         * SaveSurveyRequest
-         * @description Replace the content of the draft at the revision the editor read.
-         */
-        SaveSurveyRequest: {
-            expected_revision: components["schemas"]["DocumentRevision"];
-            content: components["schemas"]["SurveyContent"];
-        };
-        /**
-         * SaveSurveyResponse
-         * @description Acknowledge the newly saved revision.
-         */
-        SaveSurveyResponse: {
-            revision: components["schemas"]["DocumentRevision"];
-        };
-        AIImportPrompt: string;
-        /**
-         * AIImportRequest
-         * @description Instructions for survey generation.
-         */
-        AIImportRequest: {
-            prompt: components["schemas"]["AIImportPrompt"];
-        };
-        /**
-         * AIImportResponse
-         * @description Generated survey content before it is assigned to a persisted version.
-         */
-        AIImportResponse: {
-            content: components["schemas"]["SurveyContent"];
+        /** WorkflowRule */
+        WorkflowRule: {
+            enabled: boolean;
+            id: string;
+            outcome: string;
+            when: (components["schemas"]["ValueComparison"] | components["schemas"]["OrderedComparison"] | components["schemas"]["ContainsComparison"] | components["schemas"]["AnsweredCondition"]) | components["schemas"]["AllCondition"] | components["schemas"]["AnyCondition"] | components["schemas"]["NotCondition"];
         };
     };
-    responses: {
-        /** @description Bad request. */
-        BadRequestError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Authentication required or token invalid. */
-        UnauthorizedError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Authenticated but not authorized for this resource. */
-        ForbiddenError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Resource not found. */
-        NotFoundError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        MethodNotAllowedError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Conflict with the current resource state. */
-        ConflictError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        RequestEntityTooLargeError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        UnsupportedMediaTypeError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Request was syntactically valid but semantically invalid. */
-        ValidationError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Rate limit exceeded. */
-        RateLimitError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Internal server error. */
-        InternalServerError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Upstream service failed to provide a usable response. */
-        BadGatewayError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-        /** @description Service unavailable. */
-        ServiceUnavailableError: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorResponse"];
-            };
-        };
-    };
+    responses: never;
     parameters: never;
     requestBodies: never;
     headers: never;
     pathItems: never;
 }
-export type ErrorCode = components['schemas']['ErrorCode'];
-export type ErrorDetails = components['schemas']['ErrorDetails'];
-export type ErrorMessage = components['schemas']['ErrorMessage'];
-export type ErrorPayload = components['schemas']['ErrorPayload'];
-export type ErrorResponse = components['schemas']['ErrorResponse'];
-export type IdentityToken = components['schemas']['IdentityToken'];
-export type BootstrapUserRequest = components['schemas']['BootstrapUserRequest'];
-export type Auth0UserId = components['schemas']['Auth0UserId'];
-export type CurrentUserResponses = components['schemas']['CurrentUserResponses'];
-export type EmailAddress = components['schemas']['EmailAddress'];
-export type ProfileName = components['schemas']['ProfileName'];
-export type ProjectId = components['schemas']['ProjectId'];
-export type ProjectName = components['schemas']['ProjectName'];
-export type ProjectResponses = components['schemas']['ProjectResponses'];
-export type Slug = components['schemas']['Slug'];
-export type Timestamp = components['schemas']['Timestamp'];
-export type UserId = components['schemas']['UserId'];
-export type BootstrapUserResponses = components['schemas']['BootstrapUserResponses'];
-export type InvitationMessage = components['schemas']['InvitationMessage'];
-export type ProjectInvitationId = components['schemas']['ProjectInvitationId'];
-export type ProjectInvitationResponses = components['schemas']['ProjectInvitationResponses'];
-export type ProjectRoleId = components['schemas']['ProjectRoleId'];
-export type Text = components['schemas']['Text'];
-export type MemberUserResponses = components['schemas']['MemberUserResponses'];
-export type ProjectMembershipId = components['schemas']['ProjectMembershipId'];
-export type ProjectMemberResponses = components['schemas']['ProjectMemberResponses'];
-export type PublicInvitationResolveResponse = components['schemas']['PublicInvitationResolveResponse'];
-export type CurrentUserProfileResponses = components['schemas']['CurrentUserProfileResponses'];
-export type ProfilePictureUrl = components['schemas']['ProfilePictureUrl'];
-export type UpdateProfileRequest = components['schemas']['UpdateProfileRequest'];
-export type ChangeEmailRequest = components['schemas']['ChangeEmailRequest'];
-export type Username = components['schemas']['Username'];
-export type ChangeUsernameRequest = components['schemas']['ChangeUsernameRequest'];
-export type Url = components['schemas']['Url'];
-export type PasswordChangeTicketResponses = components['schemas']['PasswordChangeTicketResponses'];
-export type EmailVerificationCheckResponses = components['schemas']['EmailVerificationCheckResponses'];
-export type SurveyAccessToken = components['schemas']['SurveyAccessToken'];
-export type ResolveSurveyAccessLinkTokenRequest = components['schemas']['ResolveSurveyAccessLinkTokenRequest'];
+export type AiImportRequest = components['schemas']['AIImportRequest'];
+export type AiImportResponse = components['schemas']['AIImportResponse'];
 export type AllCondition = components['schemas']['AllCondition'];
 export type AlwaysVisible = components['schemas']['AlwaysVisible'];
-export type AnswerInteger = components['schemas']['AnswerInteger'];
-export type AnswerLength = components['schemas']['AnswerLength'];
-export type AnswerNumber = components['schemas']['AnswerNumber'];
 export type AnsweredCondition = components['schemas']['AnsweredCondition'];
 export type AnyCondition = components['schemas']['AnyCondition'];
+export type BooleanAnswer = components['schemas']['BooleanAnswer'];
 export type BooleanAnswerSpec = components['schemas']['BooleanAnswerSpec'];
 export type BooleanInteraction = components['schemas']['BooleanInteraction'];
-export type CalendarDate = components['schemas']['CalendarDate'];
+export type ChangeEmailRequest = components['schemas']['ChangeEmailRequest'];
+export type ChangeUsernameRequest = components['schemas']['ChangeUsernameRequest'];
+export type ChoiceAnswer = components['schemas']['ChoiceAnswer'];
 export type ChoiceAnswerSpec = components['schemas']['ChoiceAnswerSpec'];
 export type ChoiceOption = components['schemas']['ChoiceOption'];
-export type ChoiceOptionLabel = components['schemas']['ChoiceOptionLabel'];
-export type ChoiceOptionUuid = components['schemas']['ChoiceOptionUuid'];
+export type ChoiceSetAnswer = components['schemas']['ChoiceSetAnswer'];
 export type ChoiceSetAnswerSpec = components['schemas']['ChoiceSetAnswerSpec'];
-export type ConditionListUnionAnnotatedUnionValueComparisonOrderedComparisonContainsComparisonAnsweredConditionFieldInfoAnnotationNoneTypeRequiredTrueTitleComparisonConditionDiscriminatorOperatorAllConditionAnyConditionNotCondition = components['schemas']['ConditionList_Union_Annotated_Union_ValueComparison__OrderedComparison__ContainsComparison__AnsweredCondition___FieldInfo_annotation_NoneType__required_True__title__ComparisonCondition___discriminator__operator_____AllCondition__AnyCondition__NotCondition__'];
-export type ConditionNumber = components['schemas']['ConditionNumber'];
-export type ConditionScalar = components['schemas']['ConditionScalar'];
-export type ConditionText = components['schemas']['ConditionText'];
+export type ClearedAnswer = components['schemas']['ClearedAnswer'];
+export type CompleteSessionRequest = components['schemas']['CompleteSessionRequest'];
+export type CompleteSessionResponse = components['schemas']['CompleteSessionResponse'];
 export type ConditionalVisibility = components['schemas']['ConditionalVisibility'];
 export type ContainsComparison = components['schemas']['ContainsComparison'];
-export type ContentText = components['schemas']['ContentText'];
-export type DateAnswerBounds = components['schemas']['DateAnswerBounds'];
+export type CreateLinkRequest = components['schemas']['CreateLinkRequest'];
+export type CreateParticipantRequest = components['schemas']['CreateParticipantRequest'];
+export type CreateProjectRequest = components['schemas']['CreateProjectRequest'];
+export type CreateRoleRequest = components['schemas']['CreateRoleRequest'];
+export type CreateSurveyRequest = components['schemas']['CreateSurveyRequest'];
+export type CreateSurveyRoleRequest = components['schemas']['CreateSurveyRoleRequest'];
+export type CreateVersionRequest = components['schemas']['CreateVersionRequest'];
+export type DateAnswer = components['schemas']['DateAnswer'];
 export type DateAnswerSpec = components['schemas']['DateAnswerSpec'];
 export type DateInteraction = components['schemas']['DateInteraction'];
 export type DividerBlock = components['schemas']['DividerBlock'];
+export type EmailVerificationResponse = components['schemas']['EmailVerificationResponse'];
+export type ExportResultsRequest = components['schemas']['ExportResultsRequest'];
 export type FieldBehaviour = components['schemas']['FieldBehaviour'];
-export type FieldPrompt = components['schemas']['FieldPrompt'];
 export type HeadingBlock = components['schemas']['HeadingBlock'];
 export type HeadingContent = components['schemas']['HeadingContent'];
-export type HeadingLevel = components['schemas']['HeadingLevel'];
-export type InputAffix = components['schemas']['InputAffix'];
+export type HealthStatusResponse = components['schemas']['HealthStatusResponse'];
 export type InputBlock = components['schemas']['InputBlock'];
-export type InputPlaceholder = components['schemas']['InputPlaceholder'];
-export type LimitedListChoiceOption = components['schemas']['LimitedList_ChoiceOption_'];
-export type LimitedListSurveySection = components['schemas']['LimitedList_SurveySection_'];
-export type LimitedListWorkflowRule = components['schemas']['LimitedList_WorkflowRule_'];
-export type LongString = components['schemas']['LongString'];
+export type IntegerAnswer = components['schemas']['IntegerAnswer'];
+export type InvalidField = components['schemas']['InvalidField'];
+export type InvitationPreviewResponse = components['schemas']['InvitationPreviewResponse'];
+export type InvitationResponse = components['schemas']['InvitationResponse'];
+export type LinkResponse = components['schemas']['LinkResponse'];
+export type LinkUrlResponse = components['schemas']['LinkUrlResponse'];
+export type MatchingAnswer = components['schemas']['MatchingAnswer'];
 export type MatchingAnswerSpec = components['schemas']['MatchingAnswerSpec'];
+export type MatchingInteraction = components['schemas']['MatchingInteraction'];
+export type MatchingMatch = components['schemas']['MatchingMatch'];
+export type MatchingPair = components['schemas']['MatchingPair'];
+export type MatchingPrompt = components['schemas']['MatchingPrompt'];
+export type MatchingValue = components['schemas']['MatchingValue'];
+export type MemberResponse = components['schemas']['MemberResponse'];
+export type MembershipResponse = components['schemas']['MembershipResponse'];
 export type MultipleChoiceInteraction = components['schemas']['MultipleChoiceInteraction'];
+export type MyInvitationResponse = components['schemas']['MyInvitationResponse'];
 export type NotCondition = components['schemas']['NotCondition'];
 export type NoticeBlock = components['schemas']['NoticeBlock'];
 export type NoticeContent = components['schemas']['NoticeContent'];
-export type NoticeTitle = components['schemas']['NoticeTitle'];
+export type NumberAnswer = components['schemas']['NumberAnswer'];
 export type NumberInteraction = components['schemas']['NumberInteraction'];
-export type NumericAnswerBounds = components['schemas']['NumericAnswerBounds'];
 export type NumericAnswerSpec = components['schemas']['NumericAnswerSpec'];
 export type OrderedComparison = components['schemas']['OrderedComparison'];
-export type OrderedConditionValue = components['schemas']['OrderedConditionValue'];
-export type OutcomeId = components['schemas']['OutcomeId'];
 export type ParagraphBlock = components['schemas']['ParagraphBlock'];
-export type ParticipantId = components['schemas']['ParticipantId'];
+export type ParticipantPageResponse = components['schemas']['ParticipantPageResponse'];
+export type ParticipantResponse = components['schemas']['ParticipantResponse'];
+export type PasswordChangeTicketResponse = components['schemas']['PasswordChangeTicketResponse'];
+export type ProblemDetails = components['schemas']['ProblemDetails'];
+export type ProfileResponse = components['schemas']['ProfileResponse'];
+export type ProjectPermissionsResponse = components['schemas']['ProjectPermissionsResponse'];
+export type ProjectResponse = components['schemas']['ProjectResponse'];
+export type PublicSurvey = components['schemas']['PublicSurvey'];
+export type PublicSurveyPageResponse = components['schemas']['PublicSurveyPageResponse'];
+export type PublishedVersion = components['schemas']['PublishedVersion'];
 export type RatingInteraction = components['schemas']['RatingInteraction'];
-export type ReadableId = components['schemas']['ReadableId'];
-export type RespondentSurveyVersionNestedModel = components['schemas']['RespondentSurveyVersionNestedModel'];
-export type ResponseStoreId = components['schemas']['ResponseStoreId'];
-export type SectionTitle = components['schemas']['SectionTitle'];
-export type SelectionAnswerBounds = components['schemas']['SelectionAnswerBounds'];
+export type ResolveLinkRequest = components['schemas']['ResolveLinkRequest'];
+export type ResolvePublicSurveyRequest = components['schemas']['ResolvePublicSurveyRequest'];
+export type ResolvedSurveyResponse = components['schemas']['ResolvedSurveyResponse'];
+export type RespondentSurvey = components['schemas']['RespondentSurvey'];
+export type RoleResponse = components['schemas']['RoleResponse'];
+export type SaveContentRequest = components['schemas']['SaveContentRequest'];
+export type SaveSnapshotRequest = components['schemas']['SaveSnapshotRequest'];
+export type SavedSnapshotResponse = components['schemas']['SavedSnapshotResponse'];
+export type SendInvitationRequest = components['schemas']['SendInvitationRequest'];
+export type SetSurveyRoleRequest = components['schemas']['SetSurveyRoleRequest'];
 export type SingleChoiceInteraction = components['schemas']['SingleChoiceInteraction'];
+export type StartSessionRequest = components['schemas']['StartSessionRequest'];
+export type StartSessionResponse = components['schemas']['StartSessionResponse'];
+export type StringAnswer = components['schemas']['StringAnswer'];
 export type StringAnswerSpec = components['schemas']['StringAnswerSpec'];
-export type SurveyAccessLinkName = components['schemas']['SurveyAccessLinkName'];
-export type SurveyAccessLinkResponse = components['schemas']['SurveyAccessLinkResponse'];
-export type SurveyBlocksAnnotatedUnionHeadingBlockParagraphBlockNoticeBlockDividerBlockInputBlockFieldInfoAnnotationNoneTypeRequiredTrueTitleSurveyBlockDiscriminatorType = components['schemas']['SurveyBlocks_Annotated_Union_HeadingBlock__ParagraphBlock__NoticeBlock__DividerBlock__InputBlock___FieldInfo_annotation_NoneType__required_True__title__SurveyBlock___discriminator__type____'];
+export type SubjectPageResponse = components['schemas']['SubjectPageResponse'];
+export type SubjectResponse = components['schemas']['SubjectResponse'];
+export type SubmissionResponse = components['schemas']['SubmissionResponse'];
+export type SubmissionSessionPageResponse = components['schemas']['SubmissionSessionPageResponse'];
+export type SubmissionSessionSummary = components['schemas']['SubmissionSessionSummary'];
+export type SubmissionSnapshot = components['schemas']['SubmissionSnapshot'];
+export type SurveyAccessToken = components['schemas']['SurveyAccessToken'];
 export type SurveyContent = components['schemas']['SurveyContent'];
 export type SurveyField = components['schemas']['SurveyField'];
-export type SurveyFieldUuid = components['schemas']['SurveyFieldUuid'];
-export type SurveyId = components['schemas']['SurveyId'];
-export type SurveyLinkId = components['schemas']['SurveyLinkId'];
-export type SurveyResponses = components['schemas']['SurveyResponses'];
+export type SurveyMemberResponse = components['schemas']['SurveyMemberResponse'];
+export type SurveyPermissionsResponse = components['schemas']['SurveyPermissionsResponse'];
+export type SurveyResponse = components['schemas']['SurveyResponse'];
+export type SurveyRoleResponse = components['schemas']['SurveyRoleResponse'];
 export type SurveySection = components['schemas']['SurveySection'];
-export type SurveyTitle = components['schemas']['SurveyTitle'];
-export type SurveyVersionId = components['schemas']['SurveyVersionId'];
 export type SurveyWorkflow = components['schemas']['SurveyWorkflow'];
-export type TextAnswerBounds = components['schemas']['TextAnswerBounds'];
 export type TextContent = components['schemas']['TextContent'];
 export type TextInteraction = components['schemas']['TextInteraction'];
-export type ValueComparison = components['schemas']['ValueComparison'];
-export type WorkflowRule = components['schemas']['WorkflowRule'];
-export type ResolveSurveyAccessLinkResponse = components['schemas']['ResolveSurveyAccessLinkResponse'];
-export type PageNumber = components['schemas']['PageNumber'];
-export type PageSize = components['schemas']['PageSize'];
-export type ListPublicSurveysRequest = components['schemas']['ListPublicSurveysRequest'];
-export type Count = components['schemas']['Count'];
-export type PageItemsSurveyResponses = components['schemas']['PageItems_SurveyResponses_'];
-export type PaginatedPublicSurveysResponses = components['schemas']['PaginatedPublicSurveysResponses'];
-export type PublicSurveyResponses = components['schemas']['PublicSurveyResponses'];
-export type LinkTokenAccessNestedModel = components['schemas']['LinkTokenAccessNestedModel'];
-export type PublicSlugAccessNestedModel = components['schemas']['PublicSlugAccessNestedModel'];
-export type StartSubmissionSessionRequest = components['schemas']['StartSubmissionSessionRequest'];
-export type SubjectCode = components['schemas']['SubjectCode'];
-export type StartSubmissionSessionResponse = components['schemas']['StartSubmissionSessionResponse'];
-export type ResumeSubmissionSessionResponse = components['schemas']['ResumeSubmissionSessionResponse'];
-export type AnsweredSubmissionRequest = components['schemas']['AnsweredSubmissionRequest'];
-export type ClearedSubmissionRequest = components['schemas']['ClearedSubmissionRequest'];
-export type ClientMutationId = components['schemas']['ClientMutationId'];
-export type LimitedListChoiceOptionUuid = components['schemas']['LimitedList_ChoiceOptionUuid_'];
-export type LimitedListMatchingPair = components['schemas']['LimitedList_MatchingPair_'];
-export type MatchingMatchUuid = components['schemas']['MatchingMatchUuid'];
-export type MatchingPair = components['schemas']['MatchingPair'];
-export type MatchingPromptUuid = components['schemas']['MatchingPromptUuid'];
-export type MatchingValue = components['schemas']['MatchingValue'];
-export type SaveSubmissionSessionAnswerRequest = components['schemas']['SaveSubmissionSessionAnswerRequest'];
-export type SavedAnsweredResponse = components['schemas']['SavedAnsweredResponse'];
-export type SavedClearedResponse = components['schemas']['SavedClearedResponse'];
-export type SubmissionSessionAnswerResponse = components['schemas']['SubmissionSessionAnswerResponse'];
-export type SubmissionSessionEventRequest = components['schemas']['SubmissionSessionEventRequest'];
-export type CompleteSubmissionSessionResponse = components['schemas']['CompleteSubmissionSessionResponse'];
-export type SendInvitationRequest = components['schemas']['SendInvitationRequest'];
+export type UpdateLinkRequest = components['schemas']['UpdateLinkRequest'];
 export type UpdateMemberRequest = components['schemas']['UpdateMemberRequest'];
-export type SearchText = components['schemas']['SearchText'];
-export type ListProjectParticipantsRequest = components['schemas']['ListProjectParticipantsRequest'];
-export type PageItemsParticipantResponses = components['schemas']['PageItems_ParticipantResponses_'];
-export type ParticipantResponses = components['schemas']['ParticipantResponses'];
-export type SubjectId = components['schemas']['SubjectId'];
-export type ListParticipantsResponses = components['schemas']['ListParticipantsResponses'];
-export type CreateParticipantRequest = components['schemas']['CreateParticipantRequest'];
 export type UpdateParticipantRequest = components['schemas']['UpdateParticipantRequest'];
-export type ProjectPermissionSet = components['schemas']['ProjectPermissionSet'];
-export type ProjectRoleResponses = components['schemas']['ProjectRoleResponses'];
-export type RoleDescription = components['schemas']['RoleDescription'];
-export type RoleName = components['schemas']['RoleName'];
-export type CreateProjectRoleRequest = components['schemas']['CreateProjectRoleRequest'];
-export type UpdateProjectRoleRequest = components['schemas']['UpdateProjectRoleRequest'];
-export type CreateProjectRequest = components['schemas']['CreateProjectRequest'];
-export type MyProjectPermissionsResponses = components['schemas']['MyProjectPermissionsResponses'];
+export type UpdateProfileRequest = components['schemas']['UpdateProfileRequest'];
 export type UpdateProjectRequest = components['schemas']['UpdateProjectRequest'];
-export type ListProjectSubjectsRequest = components['schemas']['ListProjectSubjectsRequest'];
-export type PageItemsSubjectResponse = components['schemas']['PageItems_SubjectResponse_'];
-export type SubjectResponse = components['schemas']['SubjectResponse'];
-export type ListSubjectsResponse = components['schemas']['ListSubjectsResponse'];
-export type SubjectIdentityId = components['schemas']['SubjectIdentityId'];
-export type SubjectIdentityResponse = components['schemas']['SubjectIdentityResponse'];
-export type SubjectDetailResponse = components['schemas']['SubjectDetailResponse'];
+export type UpdateRoleRequest = components['schemas']['UpdateRoleRequest'];
 export type UpdateSubjectRequest = components['schemas']['UpdateSubjectRequest'];
-export type ListSurveyAccessLinksResponse = components['schemas']['ListSurveyAccessLinksResponse'];
-export type FutureExpiry = components['schemas']['FutureExpiry'];
-export type CreateSurveyAccessLinkRequest = components['schemas']['CreateSurveyAccessLinkRequest'];
-export type CreateSurveyAccessLinkResponse = components['schemas']['CreateSurveyAccessLinkResponse'];
-export type UpdateSurveyAccessLinkRequest = components['schemas']['UpdateSurveyAccessLinkRequest'];
-export type SendSurveyLinkEmailResponse = components['schemas']['SendSurveyLinkEmailResponse'];
-export type SurveyMemberResponses = components['schemas']['SurveyMemberResponses'];
-export type SurveyMemberRoleResponses = components['schemas']['SurveyMemberRoleResponses'];
-export type SurveyPermissionSet = components['schemas']['SurveyPermissionSet'];
-export type SurveyRoleId = components['schemas']['SurveyRoleId'];
-export type SurveyRoleResponses = components['schemas']['SurveyRoleResponses'];
-export type AssignSurveyMemberRoleRequest = components['schemas']['AssignSurveyMemberRoleRequest'];
-export type UpdateSurveyMemberRoleRequest = components['schemas']['UpdateSurveyMemberRoleRequest'];
-export type ListSubjectsRequest = components['schemas']['ListSubjectsRequest'];
-export type AnswerListSurveyAnswerSlotResponses = components['schemas']['AnswerList_SurveyAnswerSlotResponses_'];
-export type PageItemsSurveySubjectTreeResponses = components['schemas']['PageItems_SurveySubjectTreeResponses_'];
-export type SubmissionSessionId = components['schemas']['SubmissionSessionId'];
-export type SurveyAnswerSlotResponses = components['schemas']['SurveyAnswerSlotResponses'];
-export type SurveySessionEventResponses = components['schemas']['SurveySessionEventResponses'];
-export type SurveySessionResponses = components['schemas']['SurveySessionResponses'];
-export type SurveySessionTreeResponses = components['schemas']['SurveySessionTreeResponses'];
-export type SurveySubjectResponses = components['schemas']['SurveySubjectResponses'];
-export type SurveySubjectTreeResponses = components['schemas']['SurveySubjectTreeResponses'];
-export type PaginatedSurveySubjectTreesResponses = components['schemas']['PaginatedSurveySubjectTreesResponses'];
-export type GetSubjectTreeRequest = components['schemas']['GetSubjectTreeRequest'];
-export type SessionIdList = components['schemas']['SessionIdList'];
-export type ExportSurveyResultsRequest = components['schemas']['ExportSurveyResultsRequest'];
-export type CreateSurveyRoleRequest = components['schemas']['CreateSurveyRoleRequest'];
-export type UpdateSurveyRoleRequest = components['schemas']['UpdateSurveyRoleRequest'];
-export type NonPublicSurveyCreateRequest = components['schemas']['NonPublicSurveyCreateRequest'];
-export type PublicSurveyCreateRequest = components['schemas']['PublicSurveyCreateRequest'];
-export type CreateSurveyRequest = components['schemas']['CreateSurveyRequest'];
 export type UpdateSurveyRequest = components['schemas']['UpdateSurveyRequest'];
-export type MySurveyPermissionsResponses = components['schemas']['MySurveyPermissionsResponses'];
-export type DocumentRevision = components['schemas']['DocumentRevision'];
-export type SurveyVersionListItemResponse = components['schemas']['SurveyVersionListItemResponse'];
-export type SurveyVersionNumber = components['schemas']['SurveyVersionNumber'];
-export type CreateSurveyVersionResponse = components['schemas']['CreateSurveyVersionResponse'];
-export type CopySurveyVersionResponse = components['schemas']['CopySurveyVersionResponse'];
-export type GetSurveyVersionResponse = components['schemas']['GetSurveyVersionResponse'];
-export type PublishSurveyResponse = components['schemas']['PublishSurveyResponse'];
-export type ArchiveSurveyResponse = components['schemas']['ArchiveSurveyResponse'];
-export type SaveSurveyRequest = components['schemas']['SaveSurveyRequest'];
-export type SaveSurveyResponse = components['schemas']['SaveSurveyResponse'];
-export type AiImportPrompt = components['schemas']['AIImportPrompt'];
-export type AiImportRequest = components['schemas']['AIImportRequest'];
-export type AiImportResponse = components['schemas']['AIImportResponse'];
-export type ResponseBadRequestError = components['responses']['BadRequestError'];
-export type ResponseUnauthorizedError = components['responses']['UnauthorizedError'];
-export type ResponseForbiddenError = components['responses']['ForbiddenError'];
-export type ResponseNotFoundError = components['responses']['NotFoundError'];
-export type ResponseMethodNotAllowedError = components['responses']['MethodNotAllowedError'];
-export type ResponseConflictError = components['responses']['ConflictError'];
-export type ResponseRequestEntityTooLargeError = components['responses']['RequestEntityTooLargeError'];
-export type ResponseUnsupportedMediaTypeError = components['responses']['UnsupportedMediaTypeError'];
-export type ResponseValidationError = components['responses']['ValidationError'];
-export type ResponseRateLimitError = components['responses']['RateLimitError'];
-export type ResponseInternalServerError = components['responses']['InternalServerError'];
-export type ResponseBadGatewayError = components['responses']['BadGatewayError'];
-export type ResponseServiceUnavailableError = components['responses']['ServiceUnavailableError'];
+export type UpdateSurveyRoleRequest = components['schemas']['UpdateSurveyRoleRequest'];
+export type ValidationProblem = components['schemas']['ValidationProblem'];
+export type ValueComparison = components['schemas']['ValueComparison'];
+export type VersionDetailResponse = components['schemas']['VersionDetailResponse'];
+export type VersionResponse = components['schemas']['VersionResponse'];
+export type WorkflowRule = components['schemas']['WorkflowRule'];
 export type $defs = Record<string, never>;
 export interface operations {
-    bootstrapUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BootstrapUserRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BootstrapUserResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getMyInvitations: {
+    AccountDeleteAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -3506,225 +2080,43 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectInvitationResponses"][];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    acceptInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                invitation_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectMemberResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    declineInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                invitation_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    resolveInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description A missing or invalid bearer token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicInvitationResolveResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    acceptInvitationByToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description The caller may not perform this operation. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectMemberResponses"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getMyProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CurrentUserProfileResponses"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
         };
     };
-    updateMyProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateProfileRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CurrentUserResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    changeEmail: {
+    AccountChangeEmailChangeEmail: {
         parameters: {
             query?: never;
             header?: never;
@@ -3737,27 +2129,108 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    changeUsername: {
+    AccountChangePasswordChangePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChangeTicketResponse"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountChangeUsernameChangeUsername: {
         parameters: {
             query?: never;
             header?: never;
@@ -3770,453 +2243,61 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    changePassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasswordChangeTicketResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    clearMfa: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    resendVerification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    checkVerification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EmailVerificationCheckResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    deleteMyAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    resolveLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResolveSurveyAccessLinkTokenRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResolveSurveyAccessLinkResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    verifyAuthenticatedLinkParticipant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResolveSurveyAccessLinkTokenRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurveyAccessLinkResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listPublicSurveys: {
-        parameters: {
-            query?: {
-                page?: components["schemas"]["PageNumber"];
-                page_size?: components["schemas"]["PageSize"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedPublicSurveysResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getPublicSurvey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                public_slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicSurveyResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    startSubmissionSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StartSubmissionSessionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StartSubmissionSessionResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    resumeSubmissionSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StartSubmissionSessionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResumeSubmissionSessionResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    saveSubmissionSessionAnswer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                field_uuid: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaveSubmissionSessionAnswerRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubmissionSessionAnswerResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    recordSubmissionSessionEvent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmissionSessionEventRequest"];
-            };
-        };
-        responses: {
-            /** @description No content. */
+            /** @description Request fulfilled, nothing follows */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    completeSubmissionSession: {
+    AccountCheckVerificationCheckVerification: {
         parameters: {
             query?: never;
             header?: never;
@@ -4225,29 +2306,684 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompleteSubmissionSessionResponse"];
+                    "application/json": components["schemas"]["EmailVerificationResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listInvitations: {
+    AccountClearMfaClearMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountInvitationsListInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyInvitationResponse"][];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountInvitationsResolveTokenPreviewInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreviewResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountInvitationsResolveTokenAcceptAcceptInvitationByToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountInvitationsInvitationIdAcceptAcceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountInvitationsInvitationIdDeclineDeclineInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountProfileGetProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountProfileUpdateProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AccountResendVerificationResendVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    HealthLiveLiveness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthStatusResponse"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    HealthReadyReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthStatusResponse"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsListProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"][];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsCreateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdGetProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -4258,29 +2994,239 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectInvitationResponses"][];
+                    "application/json": components["schemas"]["ProjectResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    sendInvitation: {
+    ProjectsProjectIdDeleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdUpdateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdInvitationsListInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationResponse"][];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdInvitationsSendInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -4295,29 +3241,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectInvitationResponses"];
+                    "application/json": components["schemas"]["InvitationResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    revokeInvitation: {
+    ProjectsProjectIdInvitationsInvitationIdRevokeInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -4329,27 +3309,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listMembers: {
+    ProjectsProjectIdMembersListMembers: {
         parameters: {
             query?: never;
             header?: never;
@@ -4360,29 +3365,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectMemberResponses"][];
+                    "application/json": components["schemas"]["MemberResponse"][];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    removeMember: {
+    ProjectsProjectIdMembersMembershipIdRemoveMember: {
         parameters: {
             query?: never;
             header?: never;
@@ -4394,27 +3424,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateMember: {
+    ProjectsProjectIdMembersMembershipIdUpdateMember: {
         parameters: {
             query?: never;
             header?: never;
@@ -4430,34 +3485,126 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectMemberResponses"];
+                    "application/json": components["schemas"]["MemberResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listParticipants: {
+    ProjectsProjectIdMyPermissionsGetMyPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPermissionsResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdParticipantsListParticipants: {
         parameters: {
             query?: {
-                search?: components["schemas"]["SearchText"] | null;
-                page?: components["schemas"]["PageNumber"];
-                page_size?: components["schemas"]["PageSize"];
+                search?: string | null;
+                page?: number;
+                page_size?: number;
             };
             header?: never;
             path: {
@@ -4467,29 +3614,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListParticipantsResponses"];
+                    "application/json": components["schemas"]["ParticipantPageResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    createParticipant: {
+    ProjectsProjectIdParticipantsCreateParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -4504,29 +3676,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ParticipantResponses"];
+                    "application/json": components["schemas"]["ParticipantResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    deleteParticipant: {
+    ProjectsProjectIdParticipantsParticipantIdRemoveParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -4538,27 +3744,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No content. */
+            /** @description Request fulfilled, nothing follows */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateParticipant: {
+    ProjectsProjectIdParticipantsParticipantIdUpdateParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -4574,29 +3805,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ParticipantResponses"];
+                    "application/json": components["schemas"]["ParticipantResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listRoles: {
+    ProjectsProjectIdRolesListRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -4607,29 +3872,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRoleResponses"][];
+                    "application/json": components["schemas"]["RoleResponse"][];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    createRole: {
+    ProjectsProjectIdRolesCreateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4640,33 +3930,67 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateProjectRoleRequest"];
+                "application/json": components["schemas"]["CreateRoleRequest"];
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRoleResponses"];
+                    "application/json": components["schemas"]["RoleResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    deleteRole: {
+    ProjectsProjectIdRolesRoleIdDeleteRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4678,272 +4002,131 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    updateRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                role_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateProjectRoleRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectRoleResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listProjects: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectResponses"][];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    createProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateProjectRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    deleteProject: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No content. */
+            /** @description Request fulfilled, nothing follows */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateProject: {
+    ProjectsProjectIdRolesRoleIdUpdateRole: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 project_id: number;
+                role_id: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateProjectRequest"];
+                "application/json": components["schemas"]["UpdateRoleRequest"];
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectResponses"];
+                    "application/json": components["schemas"]["RoleResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getMyProjectPermissions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MyProjectPermissionsResponses"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listSubjects: {
+    ProjectsProjectIdSubjectsListSubjects: {
         parameters: {
             query?: {
-                canonical_status?: "canonical" | "alias" | "all";
+                search?: string | null;
+                page?: number;
+                page_size?: number;
+                canonical?: "canonical" | "alias" | "all";
                 is_participant?: boolean | null;
-                search?: components["schemas"]["SearchText"] | null;
-                page?: components["schemas"]["PageNumber"];
-                page_size?: components["schemas"]["PageSize"];
             };
             header?: never;
             path: {
@@ -4953,29 +4136,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListSubjectsResponse"];
+                    "application/json": components["schemas"]["SubjectPageResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    getSubject: {
+    ProjectsProjectIdSubjectsSubjectIdGetSubject: {
         parameters: {
             query?: never;
             header?: never;
@@ -4987,29 +4195,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SubjectDetailResponse"];
+                    "application/json": components["schemas"]["SubjectResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateSubject: {
+    ProjectsProjectIdSubjectsSubjectIdUpdateSubject: {
         parameters: {
             query?: never;
             header?: never;
@@ -5025,498 +4258,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SubjectDetailResponse"];
+                    "application/json": components["schemas"]["SubjectResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listSurveyAccessLinks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListSurveyAccessLinksResponse"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    createSurveyAccessLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateSurveyAccessLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            201: {
+            /** @description A missing or invalid bearer token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateSurveyAccessLinkResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    deleteSurveyAccessLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No content. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    updateSurveyAccessLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSurveyAccessLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description The caller may not perform this operation. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyAccessLinkResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    sendSurveyLinkEmail: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description The request body is too large. */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SendSurveyLinkEmailResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listSurveyMembers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyMemberRoleResponses"][];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
         };
     };
-    assignSurveyMemberRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignSurveyMemberRoleRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurveyMemberRoleResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    removeSurveyMemberRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                membership_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    updateSurveyMemberRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                membership_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSurveyMemberRoleRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurveyMemberRoleResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listSurveyResultSubjects: {
-        parameters: {
-            query?: {
-                page?: components["schemas"]["PageNumber"];
-                page_size?: components["schemas"]["PageSize"];
-                include_decrypted_answer_values?: boolean;
-                include_events?: boolean;
-            };
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedSurveySubjectTreesResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getSubjectTree: {
-        parameters: {
-            query?: {
-                include_decrypted_answer_values?: boolean;
-                include_events?: boolean;
-            };
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                subject_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SurveySubjectTreeResponses"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    exportResults: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExportSurveyResultsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    deleteSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No content. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listSurveyRoles: {
+    ProjectsProjectIdSurveyRolesListRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -5527,29 +4325,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyRoleResponses"][];
+                    "application/json": components["schemas"]["SurveyRoleResponse"][];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    createSurveyRole: {
+    ProjectsProjectIdSurveyRolesCreateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -5564,29 +4387,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyRoleResponses"];
+                    "application/json": components["schemas"]["SurveyRoleResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    deleteSurveyRole: {
+    ProjectsProjectIdSurveyRolesRoleIdDeleteRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -5598,27 +4455,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateSurveyRole: {
+    ProjectsProjectIdSurveyRolesRoleIdUpdateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -5634,29 +4516,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyRoleResponses"];
+                    "application/json": components["schemas"]["SurveyRoleResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    listSurveys: {
+    ProjectsProjectIdSurveysListSurveys: {
         parameters: {
             query?: never;
             header?: never;
@@ -5667,29 +4583,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyResponses"][];
+                    "application/json": components["schemas"]["SurveyResponse"][];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    createSurvey: {
+    ProjectsProjectIdSurveysCreateSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -5704,29 +4645,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyResponses"];
+                    "application/json": components["schemas"]["SurveyResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    getSurvey: {
+    ProjectsProjectIdSurveysSurveyIdGetSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -5738,29 +4713,54 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyResponses"];
+                    "application/json": components["schemas"]["SurveyResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    deleteSurvey: {
+    ProjectsProjectIdSurveysSurveyIdDeleteSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -5772,27 +4772,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No content. */
+            /** @description Request fulfilled, nothing follows */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    updateSurvey: {
+    ProjectsProjectIdSurveysSurveyIdUpdateSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -5808,29 +4833,63 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyResponses"];
+                    "application/json": components["schemas"]["SurveyResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    getMySurveyPermissions: {
+    ProjectsProjectIdSurveysSurveyIdLinksListLinks: {
         parameters: {
             query?: never;
             header?: never;
@@ -5842,276 +4901,1671 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MySurveyPermissionsResponses"];
+                    "application/json": components["schemas"]["LinkResponse"][];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    listVersions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SurveyVersionListItemResponse"][];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    createVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            201: {
+            /** @description A missing or invalid bearer token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateSurveyVersionResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    copyVersionToDraft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                version_number: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            201: {
+            /** @description The caller may not perform this operation. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CopySurveyVersionResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    getVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                version_number: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GetSurveyVersionResponse"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
         };
     };
-    publishVersion: {
+    ProjectsProjectIdSurveysSurveyIdLinksCreateLink: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 project_id: number;
                 survey_id: number;
-                version_number: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublishSurveyResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    archiveVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                version_number: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArchiveSurveyResponse"];
-                };
-            };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    saveSurveyContent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: number;
-                survey_id: number;
-                version_id: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SaveSurveyRequest"];
+                "application/json": components["schemas"]["CreateLinkRequest"];
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SaveSurveyResponse"];
+                    "application/json": components["schemas"]["LinkResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
-    generateAiImport: {
+    ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkUrlResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdMembersListMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyMemberResponse"][];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                membership_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSurveyRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyMemberResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                membership_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyPermissionsResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionSessionPageResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportResultsRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsListVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResponse"][];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVersionRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                version_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionDetailResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                version_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                version_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveContentRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                survey_id: number;
+                version_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentLinksAssociateAssociateAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, nothing follows */
+            204: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentLinksResolveResolveLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedSurveyResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentPublicSurveysResolveResolvePublicSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolvePublicSurveyRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedSurveyResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentSubmissionSessionsStartSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Document created, URL follows */
+            201: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartSessionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentSubmissionSessionsCurrentCompleteCompleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteSessionResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSnapshotRequest"];
+            };
+        };
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    "cache-control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSnapshotResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RespondentSurveysListSurveys: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicSurveyPageResponse"];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SurveysAiImportGenerate: {
         parameters: {
             query?: never;
             header?: never;
@@ -6124,7 +6578,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful response. */
+            /** @description Request fulfilled, document follows */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6133,77 +6587,51 @@ export interface operations {
                     "application/json": components["schemas"]["AIImportResponse"];
                 };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-            502: components["responses"]["BadGatewayError"];
-            503: components["responses"]["ServiceUnavailableError"];
-        };
-    };
-    healthCheck: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
-        };
-    };
-    readinessCheck: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful response. */
-            200: {
+            /** @description A missing or invalid bearer token. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
-            400: components["responses"]["BadRequestError"];
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
-            405: components["responses"]["MethodNotAllowedError"];
-            409: components["responses"]["ConflictError"];
-            413: components["responses"]["RequestEntityTooLargeError"];
-            415: components["responses"]["UnsupportedMediaTypeError"];
-            422: components["responses"]["ValidationError"];
-            429: components["responses"]["RateLimitError"];
-            500: components["responses"]["InternalServerError"];
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
 }

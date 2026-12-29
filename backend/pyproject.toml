@@ -1,155 +1,219 @@
 [project]
-name = "backend"
+name = "flowform-api"
 version = "0.1.0"
-description = "FlowForm backend API"
+description = "FlowForm's Litestar API"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
-    "apispec>=6.6.1",
-    "auth0-api-python>=1.0.0b7",
-    "authlib>=1.9.1",
-    "cryptography>=48.0.1",
-    "email-validator>=2.3.0",
-    "flask>=3.1.3",
-    # Flask depends on Click; keep the transitive runtime dependency above its
-    # vulnerable 8.3.1 release even when resolving without an existing lock.
-    "click>=8.3.3",
-    "flask-cors>=6.0.2",
-    "flask-migrate>=4.1.0",
-    "mako>=1.3.12",
-    "gunicorn>=25.1.0",
-    "opentelemetry-exporter-otlp-proto-grpc>=1.39.1",
-    "opentelemetry-instrumentation-botocore>=0.60b1",
-    "opentelemetry-instrumentation-flask>=0.60b1",
-    "opentelemetry-instrumentation-logging>=0.60b1",
-    "opentelemetry-instrumentation-requests>=0.60b1",
-    "opentelemetry-instrumentation-sqlalchemy>=0.60b1",
-    "opentelemetry-sdk>=1.39.1",
-    "psycopg[binary]>=3.3.3",
-    "pydantic>=2.12.5",
-    "pydantic-settings>=2.14.2",
-    "python-dotenv>=1.2.2",
-    "idna>=3.16",
-    "requests>=2.33.0",
-    # [crt] is needed by botocore's login credential provider — dev
-    # containers authenticate via `aws login` profiles (see the backend
-    # service in infra/containers/strategies/dev/compose/compose.yml).
-    "boto3[crt]>=1.38.0",
-    "cachetools>=5.5,<6",
-    "sqlalchemy-utils>=0.42.1",
-    "joserfc>=1.7.6",
-    "urllib3>=2.7.0",
-    "openai>=2.0.0,<4",
+    "advanced-alchemy<2",
+    "aiosqlite>=0.22.1",
+    "alembic>=1,<2",
+    "asyncpg>=0.32.0",
+    "auth0-api-python>=1.0.0b11",
+    "httpx>=0.28,<1",
+    "litestar[standard]>=2.24,<3",
+    "pydantic[email]>=2,<3",
+    "pydantic-settings>=2,<3",
+    "pyjwt[crypto]>=2.10,<3",
+    "sqlalchemy[asyncio]>=2,<3",
+    "msgspec>=0.22.0",
+    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.45.2",
+    "opentelemetry-instrumentation-asgi>=0.66b2",
+    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
+    "opentelemetry-instrumentation-httpx>=0.66b2",
+    "opentelemetry-instrumentation-logging>=0.66b2",
+    "flowform-cache",
+    "annotated-types>=0.7",
+    "cryptography>=50.0.2,<51",
+    "aiobotocore>=2.25",
+    "jinja2>=3.1,<4",
+    "auth0-python>=5,<6",
+    "cbor2>=6.3.0",
+    "openai>=2,<3",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
-    "boto3-stubs[kms,rds,secretsmanager]>=1.43.36",
-    "coverage[toml]>=7.10.0",
-    "mypy-boto3-sesv2>=1.43.18",
-    "pygments>=2.20.0",
-    "pyright>=1.1.408",
-    "pytest>=9.0.3",
-    "pytest-cov>=6.2.1",
-    "pyyaml>=6.0.2",
-    "ruff>=0.12.0",
+    "pyyaml>=6,<7",
+    "opentelemetry-test-utils>=0.66b2",
+    "pyrefly>=1.5,<2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-aiobotocore[kms,sesv2]>=3.10.0",
+    "types-networkx>=3.4",
+    "vulture>=2.16,<3",
+    "types-pyyaml>=6,<7",
+    "python-dotenv>=1,<2",
+    "jsonschema>=4,<5",
+    "types-jsonschema>=4,<5",
 ]
-test = [
-    "pygments>=2.20.0",
-    "pytest>=9.0.3",
-    "pytest-cov>=6.2.1",
+flowcheck = [
+    "flowcheck",
+]
+security = [
+    "bandit>=1.8,<2",
+    "pip-audit>=2,<3",
+]
+
+# Checking process ------------------------------------------------------------
+# Each tool owns one job and runs on its own:
+#
+#   uv run ruff check .                    lint
+#   uv run ruff format --check .           formatting
+#   uv run pyrefly check                   type checking
+#   flowcheck diff                         engineering quality (R1-R9); see packages/flowcheck/bin/flowcheck
+#   uv run python -m pytest                tests
+#
+# Occasionally, by hand (not part of FlowCheck or the checks above):
+#
+#   uv run vulture                         unused code in app/
+#
+# FlowCheck reports only its own rules plus an explicit allowlist of Ruff,
+# Pyrefly and Pyright diagnostics mapped to root causes (`flowcheck rules`
+# lists them). Pyright runs only inside FlowCheck, for the redundancy checks
+# Pyrefly has no equivalent for, so it has no configuration here.
+
+[tool.ruff]
+line-length = 150
+
+[tool.ruff.lint]
+# S: security checks (Bandit's rules, run by Ruff).
+# PLC0415: imports belong at the top of a module. A genuine exception (special
+# runtime configuration) needs `# noqa: PLC0415` with the reason.
+# B018: an expression statement that does nothing (almost always a mistake).
+#
+# Mandatory modernisation for Python 3.15 (FlowCheck's contextual suggestions,
+# which need review, are `flowcheck suggest`):
+# UP: pyupgrade, every rule: builtin generics, `X | None`, PEP 695 type
+#     parameters and aliases, `super()`, UTC, StrEnum, f-strings, ...
+# DTZ003/DTZ004: no naive `utcnow()` / `utcfromtimestamp()`.
+# RUF013/RUF041/RUF063: explicit Optional, flat Literal, annotation APIs.
+# B012/B904: no control flow escaping finally; chain exceptions in handlers.
+# B905/B911/B912: zip/batched/map state `strict=` explicitly.
+# Simplifications with an established form: UP028 (yield from), SIM113
+# (enumerate), RUF007 (pairwise), SIM911 (dict.items), FURB188
+# (removeprefix/suffix), C408 (literals), SIM103/SIM210 (direct booleans),
+# SIM401 (get with default), RET505-508 (no else after return/raise/...),
+# SIM117 (one with), PLW0108 (no needless lambda).
+select = [
+    "E4", "E7", "E9", "F", "I", "S", "PLC0415", "B018",
+    "UP", "DTZ003", "DTZ004", "RUF013", "RUF041", "RUF063", "B012", "B904", "B905", "B911", "B912",
+    "SIM113", "RUF007", "SIM911", "FURB188", "C408", "SIM103", "SIM210", "SIM401",
+    "RET505", "RET506", "RET507", "RET508", "SIM117", "PLW0108",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and use fixed fake secrets.
+"tests/**" = ["S101", "S105", "S106"]
+"packages/*/tests/**" = ["S101", "S105", "S106", "S603"]
+".claude/hooks/test_*.py" = ["S101", "S603"]
+# FlowCheck is a developer tool that runs fixed commands (git, Ruff, Pyrefly, Pyright).
+"packages/flowcheck/src/**" = ["S603", "S607"]
+
+[tool.pyrefly]
+project-includes = ["app", "tests", "packages/flowcheck"]
+# FlowCheck's tests import their shared helpers as top-level modules.
+search-path = ["packages/flowcheck/src", "packages/flowcheck/tests", "."]
+
+[tool.pyrefly.errors]
+# Shown by `pyrefly check` and the editor, and consumed by FlowCheck.
+unreachable = "warn"
+
+[tool.vulture]
+paths = ["app"]
+# app/models mirrors the SQL schema (the source of truth): its columns,
+# relationships, column types and enums are used by the database, not by code.
+# The permission catalogue matches the database's permission rows.
+exclude = ["app/models/", "app/api/guards/permissions/permission_set.py"]
+# Names that frameworks and protocols use without a visible reference.
+ignore_names = [
+    "authenticate_request",  # Litestar middleware hook
+    "model_config",          # Pydantic settings
+    "memo",                  # __deepcopy__ protocol parameter
+    "create_app",            # uvicorn factory: app.core.app:create_app
+    "permission_token",      # read back as scope["state"]["permission_token"]
+]
+
+[tool.flowcheck.hotspots]
+# A function or file at or over its limit in this many categories is a hotspot
+# (FF-C-002, FF-C-003). Limits default to hotspots.LIMITS; override any here,
+# e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
+categories = 3
+# A service that opens a transaction and guards its preconditions reaches
+# shape 13-14; reach above 10 is normal for one that calls into the encryption
+# capabilities. 14 and 12 still flag functions well past that.
+# Fan-in is reuse: the widest-used functions (require, from_row,
+# constraint_errors) are a few lines each. 40 still flags one becoming the
+# centre of everything.
+functions = { shape = 14, reach = 12, fan_in = 40 }
+# A repository or service legitimately imports the ORM models, schema types and
+# enums, the permission vocabulary and the database config: five layers before
+# anything unusual. 8 flags files reaching well beyond that.
+# A service names each error, schema and repository it uses in its own import:
+# 14 leaves room for that and still flags a file pulling in far more. Distance
+# follows the tree's depth: a feature service importing
+# app/models/schema/survey_document/* is 6 steps away by construction.
+files = { cross_domain = 8, imports = 14, distance = 8 }
+# A route that encrypts or decrypts runs the encryption capability's small
+# single-purpose functions (context, suite, key_context, open_locator, ...),
+# each one counted, and its chain is service -> capability -> KMS -> client by
+# construction. 16 and 5 still flag a route reaching well past that.
+behaviours = { function_score = 16, indirection = 5 }
+
+[tool.flowcheck.hotspots.unlimited]
+# Measurements not graded for these files (still shown by `flowcheck hotspots`).
+# The shared enums are vocabulary every layer imports: many consumers is their purpose.
+"app/models/schema/enums.py" = ["consumers"]
+# Every errors.py extends the error categories: its consumers grow with the features by design.
+"app/core/errors.py" = ["consumers"]
+# Four small, stable helpers (base64url, require, token_hash) with no other home.
+"app/helpers.py" = ["consumers"]
+# Every feature router registers the guards and annotates its database session: their consumers grow with the features.
+"app/api/guards/__init__.py" = ["consumers"]
+"app/database/sessions.py" = ["consumers"]
+# The composition root constructs and wires every layer: importing them all is its job.
+"app/core/app.py" = ["imports", "cross_domain"]
+# Session issuance and completion coordinate access, encryption, pinned schemas
+# and both stores. Those imports are the workflow's inputs, not feature sprawl.
+# Keep distance, size, decisions and all other measurements graded.
+"app/features/respondent/services/sessions.py" = ["imports", "cross_domain"]
+# Resolution coordinates invitations, access tokens, subject identity and the
+# survey public-key cache that submission start reads: the same inputs, not sprawl.
+"app/features/respondent/services/resolution.py" = ["imports"]
+# The respondent routes declare every respondent dependency, now including the
+# survey public-key cache that resolution fills and start reads.
+"app/features/respondent/routes.py" = ["imports"]
+
+# Respondent routes are public by design: the signed invitation, the survey
+# access token, the submission JWT or the completion token is the authority,
+# not a project permission. FF-R5-006 reports at the write, not the route, so
+# this lists the files those routes write through.
+[[tool.flowcheck.paths]]
+match = ["app/features/respondent/**"]
+ignore = ["FF-R5-006"]
+
+[tool.pytest.ini_options]
+# The application's tests only. FlowCheck's suite (packages/flowcheck/tests)
+# uses small source specimens and is run explicitly when the tooling changes.
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "submission_latency: opt-in real HTTP and Docker PostgreSQL latency measurements",
+    "live_source: verifies a selected slice of the current application source",
+    "inferred_types: integration with real Pyrefly inferred types and process lifecycle",
 ]
 
 [tool.uv]
-constraint-dependencies = [
-    # email-validator's transitive DNS dependency; patched for CVE-2026-114605.
-    "dnspython>=2.9.0",
-]
+# Keep FlowCheck in the project venv on a plain `uv sync`, so the `flowcheck`
+# launcher (packages/flowcheck/bin/flowcheck) can run it directly.
+default-groups = ["dev", "flowcheck"]
 
-[tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
-addopts = [
-    "-ra",
-    "-m",
-    "not live_external",
-    "--strict-markers",
-    "--strict-config",
-    "--show-capture=no",
-    "--tb=short",
-]
-filterwarnings = [
-    "error",
-    "ignore:authlib\\.jose module is deprecated, please use joserfc instead\\.:authlib.deprecate.AuthlibDeprecationWarning"
-]
-markers = [
-    "unit: Fast unit tests",
-    "integration: Tests that use external services or the database",
-    "live_external: Opt-in tests that call real external services and require local credentials",
-]
+[tool.uv.sources]
+# Prebuilt manylinux_2_28 x86_64 wheel, so installing the API needs no Rust
+# toolchain. Rebuild it with packages/flowform-cache/build-wheel.sh.
+flowform-cache = { path = "packages/flowform-cache/wheels/flowform_cache-0.1.0-cp315-cp315-manylinux_2_28_x86_64.whl" }
+flowcheck = { workspace = true }
 
-[tool.ruff]
-line-length = 120
-target-version = "py314"
-
-[tool.ruff.lint]
-select = [
-    "E",
-    "F",
-    "I",
-    "UP",
-    "B",
-    "SIM",
-    "C4",
-    "ARG",
-    "RUF",
-    "D",
-]
-ignore = [
-    "D100",
-    "D104",
-    "D105",
-    "D107",
-    "D203",
-    "D213",
-    "D102",
-    "D103",
-]
-
-[tool.ruff.lint.pydocstyle]
-convention = "google"
-
-[tool.ruff.lint.per-file-ignores]
-# Phase 2 admin response routes are contract-first stubs: handlers must declare
-# every path parameter for Flask binding and survey-access checks, but do not
-# consume all of them until the Phase 7 admin-read service lands.
-"app/api/v1/projects/survey_responses.py" = ["ARG001"]
-"tests/**/*.py" = ["D", "ARG001"]
-"migrations/**/*.py" = ["D"]
-"scripts/**/*.py" = ["D"]
-"**/__init__.py" = ["F401"]
-
-[tool.ruff.format]
-quote-style = "double"
-indent-style = "space"
-line-ending = "auto"
-docstring-code-format = true
-
-
-[tool.coverage.run]
-branch = true
-source = ["app"]
-omit = [
-    "tests/*",
-    "migrations/*",
-]
-
-[tool.coverage.report]
-show_missing = true
-skip_covered = false
-exclude_lines = [
-    "pragma: no cover",
-    "if TYPE_CHECKING:",
-    "raise NotImplementedError",
-    "if __name__ == .__main__.:",
-]
+[tool.uv.workspace]
+members = ["packages/flowcheck"]

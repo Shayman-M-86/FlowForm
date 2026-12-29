@@ -1,0 +1,104 @@
+{
+  "survey_document": {
+    "title": "Migration example",
+    "sections": [
+      {
+        "id": "main",
+        "title": "Questions",
+        "blocks": [
+          {
+            "id": "name-block",
+            "type": "input",
+            "field": {
+              "id": "name",
+              "key": 100,
+              "prompt": "Your name",
+              "interaction": {
+                "kind": "short_text"
+              },
+              "answerSpec": {
+                "type": "string",
+                "required": true
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "save_content": {
+    "expected_revision": 0,
+    "content": {
+      "title": "Migration example",
+      "sections": [
+        {
+          "id": "main",
+          "title": "Questions",
+          "blocks": [
+            {
+              "id": "name-block",
+              "type": "input",
+              "field": {
+                "id": "name",
+                "key": 100,
+                "prompt": "Your name",
+                "interaction": {
+                  "kind": "short_text"
+                },
+                "answerSpec": {
+                  "type": "string",
+                  "required": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "snapshot": {
+    "answers": [
+      {
+        "type": "string",
+        "field_key": 100,
+        "state": "answered",
+        "answer_value": "Example respondent"
+      }
+    ]
+  },
+  "cleared_snapshot": {
+    "answers": [
+      {
+        "type": "cleared",
+        "field_key": 100,
+        "state": "cleared"
+      }
+    ]
+  },
+  "unanswered_snapshot": {
+    "answers": []
+  },
+  "profile": {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "email": "example@example.com",
+    "display_name": "Example user",
+    "email_verified": true
+  },
+  "validation_problem": {
+    "status": 400,
+    "title": "Bad Request",
+    "detail": "Invalid input.",
+    "extra": [
+      {
+        "message": "Field required",
+        "key": "title",
+        "source": "body"
+      }
+    ]
+  },
+  "permission_problem": {
+    "status": 403,
+    "title": "Forbidden",
+    "detail": "Permission denied."
+  }
+}

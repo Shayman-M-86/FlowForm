@@ -1,0 +1,10 @@
+from advanced_alchemy.extensions.litestar import SQLAlchemyAsyncConfig
+from app.core.settings import Settings
+class DatabaseConfig(SQLAlchemyAsyncConfig):
+    pass
+
+def database_configs(settings: Settings):
+    return (
+        DatabaseConfig(bind_key='core', session_dependency_key='core_session', engine_dependency_key='core_engine'),
+        DatabaseConfig(bind_key='response', session_dependency_key='response_session', engine_dependency_key='response_engine'),
+    )
