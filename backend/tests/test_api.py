@@ -1,77 +1,62 @@
-import sqlite3
-from contextlib import closing
+import asyncio
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
 
-from litestar import get
 from litestar.testing import TestClient
-from sqlalchemy import text
 
 from app.core.app import create_app
-from app.database.sessions import DbSession
-from tests.settings_values import MEMORY, make_settings
+from app.database.native import NativeDatabase
+from app.features.health.service import ReadinessService
+from tests.settings_values import make_settings
 
 
-def test_liveness_and_readiness(tmp_path):
-    core_db = tmp_path / "core.db"
-    response_db = tmp_path / "response.db"
-    settings = make_settings(f"sqlite+aiosqlite:///{core_db}", f"sqlite+aiosqlite:///{response_db}")
-    with TestClient(create_app(settings)) as client:
-        assert client.get("/health/live").json() == {"status": "ok"}
-        assert not core_db.exists()
-        assert not response_db.exists()
+def test_liveness_and_readiness(monkeypatch):
+    query = AsyncMock()
+    now = 100
+    monkeypatch.setattr("app.features.health.service.monotonic", lambda: now)
 
-        assert client.get("/health/ready").json() == {"status": "ready"}
-        assert core_db.is_file()
-        assert response_db.is_file()
+    @asynccontextmanager
+    async def acquire(self, *, stateless):
+        assert stateless
+        yield query
 
+    monkeypatch.setattr(NativeDatabase, "acquire", acquire)
+    with TestClient(create_app(make_settings())) as client:
+        assert client.get("/api/v1/health/live").json() == {"status": "ok"}
+        query.fetchval.assert_not_awaited()
+        assert client.get("/api/v1/health/ready").json() == {"status": "ready"}
+        assert client.get("/api/v1/health/ready").status_code == 200
+        assert query.fetchval.await_count == 2
+        now += 5
+        query.fetchval.side_effect = OSError
+        assert client.get("/api/v1/health/ready").status_code == 503
+        assert client.get("/api/v1/health/ready").json()["detail"] == "A required database is unavailable."
+        assert query.fetchval.await_count == 3
+        assert client.get("/api/v1/health/live").status_code == 200
+        now += 5
+        query.fetchval.side_effect = None
+        assert client.get("/api/v1/health/ready").status_code == 200
+        assert query.fetchval.await_count == 5
         paths = client.get("/schema/openapi.json").json()["paths"]
-        assert "/health/live" in paths
-        assert "/health/ready" in paths
-        assert "parameters" not in paths["/health/ready"]["get"]
-        assert paths["/health/live"]["get"]["tags"] == ["Health"]
-        assert paths["/health/ready"]["get"]["tags"] == ["Health"]
-        survey = paths["/projects/{project_id}/surveys/{survey_id}"]["get"]
-        assert survey["tags"] == ["Surveys"]
+        assert all(path.startswith("/api/v1/") for path in paths)
+        assert "parameters" not in paths["/api/v1/health/ready"]["get"]
+        assert paths["/api/v1/projects/{project_id}/surveys/{survey_id}"]["get"]["tags"] == ["Surveys"]
 
 
-def test_readiness_failure_preserves_liveness(tmp_path):
-    missing_db = tmp_path / "missing" / "response.db"
-    settings = make_settings(MEMORY, f"sqlite+aiosqlite:///{missing_db}")
-    with TestClient(create_app(settings)) as client:
-        response = client.get("/health/ready")
+def test_concurrent_probes_share_one_check(monkeypatch):
+    query = AsyncMock()
 
-        assert response.status_code == 503
-        assert response.headers["content-type"] == "application/problem+json"
-        assert response.json() == {
-            "status": 503,
-            "title": "Service Unavailable",
-            "detail": "A required database is unavailable.",
-        }
-        assert client.get("/health/live").status_code == 200
+    @asynccontextmanager
+    async def acquire(self, *, stateless):
+        await asyncio.sleep(0)
+        yield query
 
+    monkeypatch.setattr(NativeDatabase, "acquire", acquire)
+    db = make_settings().database
+    service = ReadinessService(NativeDatabase(db.core), NativeDatabase(db.response))
 
-def test_request_sessions_are_distinct_and_require_explicit_commit(tmp_path):
-    core_db = tmp_path / "core.db"
-    response_db = tmp_path / "response.db"
-    for database in (core_db, response_db):
-        with closing(sqlite3.connect(database, autocommit=True)) as connection:
-            connection.execute("CREATE TABLE probe (value TEXT NOT NULL)")
+    async def run():
+        await asyncio.gather(*(service.check() for _ in range(12)))
 
-    @get("/transaction-probe", opt={"exclude_from_auth": True})
-    async def transaction_probe(
-        core_session: DbSession,
-        response_session: DbSession,
-    ) -> None:
-        assert core_session is not response_session
-        async with core_session.begin():
-            await core_session.execute(text("INSERT INTO probe VALUES ('core')"))
-        await response_session.execute(text("INSERT INTO probe VALUES ('response')"))
-
-    app = create_app(make_settings(f"sqlite+aiosqlite:///{core_db}", f"sqlite+aiosqlite:///{response_db}"))
-    app.register(transaction_probe)
-    with TestClient(app) as client:
-        assert client.get("/transaction-probe").status_code == 200
-
-    with closing(sqlite3.connect(core_db, autocommit=True)) as connection:
-        assert connection.execute("SELECT value FROM probe").fetchall() == [("core",)]
-    with closing(sqlite3.connect(response_db, autocommit=True)) as connection:
-        assert connection.execute("SELECT value FROM probe").fetchall() == []
+    asyncio.run(run())
+    assert query.fetchval.await_count == 2

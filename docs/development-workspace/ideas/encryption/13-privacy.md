@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 13. Privacy and information leakage
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: performance](12-performance.md) · [Decisions](design-decisions.md)
 
 **Status: revised disclosure model. All answers are intentionally grouped into

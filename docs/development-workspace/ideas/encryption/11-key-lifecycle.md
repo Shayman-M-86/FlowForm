@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 11. Key lifecycle and recovery
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: execution](10-execution-lifecycle.md) · [Next: performance](12-performance.md)
 
 **Status: revised lifecycle requirements; retention periods and usage budgets

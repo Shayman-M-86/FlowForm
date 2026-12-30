@@ -36,7 +36,7 @@ OTHER = UserId(UUID(int=12))
 SUBJECT = SubjectId(UUID(int=21))
 PREVIOUS = SubjectId(UUID(int=30))
 NOW = datetime.now(UTC)
-PATH = "/respondent/links/resolve"
+PATH = "/api/v1/respondent/links/resolve"
 HEADERS = {"Authorization": f"Bearer {USER}"}
 TOKEN = "a.b.c"
 SECRET = SecretStr("s" * 32)

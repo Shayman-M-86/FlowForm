@@ -46,11 +46,9 @@ cardinality because `fetchrow` returns the first match. Use column aliases
 to match DTO fields. Preserve the difference between an omitted field and
 an explicit null. Map known constraint names through `constraint_errors`.
 
-Each worker opens separate asyncpg pools for core and response data on
-demand, up to 15 connections per pool in addition to SQLAlchemy capacity.
-All feature repositories and the submission cleanup worker use native
-connections. SQLAlchemy still supports schema definitions, migrations and
-health checks. Keep each transaction on one driver. For cross-database
+Each worker owns a core pool and a response pool. Readiness, permission
+seeding and cleanup also use native PostgreSQL connections. SQLAlchemy supplies
+schema metadata. For cross-database
 deletion, recover the locator first. Delete the core row inside a transaction
 and erase the response only if the delete won. Commit the response transaction
 first. An erasure failure rolls back the core deletion so recovery can retry.
@@ -79,21 +77,7 @@ concurrent parameter isolation. With `FLOWFORM_TEST_POSTGRES_URL` set to a
 disposable database, it prepares repository statements against PostgreSQL
 and exercises concurrent response writes. The fixtures recreate tables.
 
-## Historical SQLAlchemy preconstruction benchmark
+## Historical measurements
 
-`just profile-api run --profiler none --allocations`, 48 clients for
-15 s per scenario, two baseline runs alternated with two runs of this change
-on the same machine (2026-12-21). Each figure is the mean of four unprofiled
-samples (before and after the allocation pass, in both runs). The tracked
-migrations had been removed, so for this comparison only, both trees loaded
-`schema/core.sql` and `schema/response.sql` in place of `alembic upgrade head`.
-
-| Scenario | Before (req/s) | After (req/s) | Change | p95 before → after |
-| --- | ---: | ---: | ---: | --- |
-| resolve | 977 | 1,161 | +19% | 58 → 51 ms |
-| start | 629 | 905 | +44% | 95 → 67 ms |
-| save | 868 | 990 | +14% | 79 → 69 ms |
-| journey | 706 | 889 | +26% | 101 → 82 ms |
-
-In every scenario, the lowest of the four samples with the change was higher
-than the highest of the four without it. No request failed in any run.
+The [benchmark record](../../../development-workspace/research/api-benchmarks.md)
+covers earlier driver comparisons. Use [API latency](api-latency.md) for current runs.

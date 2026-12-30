@@ -2,7 +2,7 @@
 # Launch the FlowForm dev MCP server from anywhere.
 #
 # Optional: place a `.env` file next to this script with KEY=VALUE lines
-# (e.g. FLOWFORM_DEV_TOKEN=...) and it will be sourced automatically.
+# (e.g. FLOWFORM_SPEC_URL=http://localhost:5000/schema/openapi.json) and it will be sourced automatically.
 
 set -euo pipefail
 
@@ -16,12 +16,6 @@ if [[ -f "$SCRIPT_DIR/.env" ]]; then
 fi
 
 cd "$SCRIPT_DIR"
-
-# `run.sh login` triggers a fresh device-flow login and exits. Useful if the
-# cached refresh token is revoked or you want to switch accounts.
-if [[ "${1:-}" == "login" ]]; then
-    exec uv run --project "$SCRIPT_DIR" python auth.py login
-fi
 
 # `run.sh tools` lists the MCP tools exposed by this server. It starts a child
 # server through this same wrapper so .env loading stays identical to normal use.

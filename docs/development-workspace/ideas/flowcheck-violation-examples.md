@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # FlowCheck violation examples
 
+> Historical design notes. Use the [FlowCheck guide](../../../tools/flowcheck/README.md) for supported rules, providers and commands.
+
 I would create small, controlled code fixtures containing both incorrect and correct implementations. The analyser should detect the incorrect implementation without raising the same diagnostic on the correct one.
 
 These are illustrative FlowForm scenarios, rather than actual code extracted from the repository.

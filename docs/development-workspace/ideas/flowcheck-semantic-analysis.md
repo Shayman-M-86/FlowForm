@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # Semantic data flow and dependency lifetime analysis
 
+> Historical design notes. Use the [FlowCheck guide](../../../tools/flowcheck/README.md) for supported rules, providers and commands.
+
 Status: a shared FlowForm-specific execution layer is implemented in Flowcheck.
 It uses existing Astroid trees and symbols, without an external data-flow
 dependency or application type changes. The contracts below describe the

@@ -37,15 +37,15 @@ PROFILE = ProfileResponse(id=ACTOR, email="ann@x.io", display_name="Ann", email_
 
 # (method, path, body, service method, response status)
 OPERATIONS = [
-    ("GET", "/account/profile", None, "get_profile", 200),
-    ("PATCH", "/account/profile", {"nickname": "annie"}, "update_profile", 200),
-    ("POST", "/account/change-email", {"email": "new@x.io"}, "change_email", 204),
-    ("POST", "/account/change-username", {"username": "ann_1"}, "change_username", 204),
-    ("POST", "/account/change-password", None, "change_password", 200),
-    ("POST", "/account/clear-mfa", None, "clear_mfa", 204),
-    ("POST", "/account/resend-verification", None, "resend_verification", 204),
-    ("POST", "/account/check-verification", None, "check_verification", 200),
-    ("DELETE", "/account", None, "delete_account", 204),
+    ("GET", "/api/v1/account/profile", None, "get_profile", 200),
+    ("PATCH", "/api/v1/account/profile", {"nickname": "annie"}, "update_profile", 200),
+    ("POST", "/api/v1/account/change-email", {"email": "new@x.io"}, "change_email", 204),
+    ("POST", "/api/v1/account/change-username", {"username": "ann_1"}, "change_username", 204),
+    ("POST", "/api/v1/account/change-password", None, "change_password", 200),
+    ("POST", "/api/v1/account/clear-mfa", None, "clear_mfa", 204),
+    ("POST", "/api/v1/account/resend-verification", None, "resend_verification", 204),
+    ("POST", "/api/v1/account/check-verification", None, "check_verification", 200),
+    ("DELETE", "/api/v1/account", None, "delete_account", 204),
 ]
 RESULTS: dict[str, Any] = {
     "get_profile": PROFILE,
@@ -82,13 +82,13 @@ def test_each_route_reaches_its_service_method_only_as_a_user(feature_client, ca
 
 def test_inputs_are_validated_at_the_boundary(feature_client, calls):
     for method, path, body in [
-        ("PATCH", "/account/profile", {}),
-        ("PATCH", "/account/profile", {"display_name": None}),
-        ("PATCH", "/account/profile", {"picture": "http://insecure.example/a.png"}),
-        ("PATCH", "/account/profile", {"email": "new@x.io"}),
-        ("POST", "/account/change-email", {"email": "not-an-email"}),
-        ("POST", "/account/change-username", {"username": "has space"}),
-        ("POST", "/account/change-username", {"username": "x" * 129}),
+        ("PATCH", "/api/v1/account/profile", {}),
+        ("PATCH", "/api/v1/account/profile", {"display_name": None}),
+        ("PATCH", "/api/v1/account/profile", {"picture": "http://insecure.example/a.png"}),
+        ("PATCH", "/api/v1/account/profile", {"email": "new@x.io"}),
+        ("POST", "/api/v1/account/change-email", {"email": "not-an-email"}),
+        ("POST", "/api/v1/account/change-username", {"username": "has space"}),
+        ("POST", "/api/v1/account/change-username", {"username": "x" * 129}),
     ]:
         assert feature_client.request(method, path, headers=HEADERS, json=body).status_code == 400, body
     assert calls == []
@@ -109,7 +109,7 @@ def test_failures_map_to_problem_responses(feature_client, monkeypatch):
             raise error
 
         monkeypatch.setattr(AccountService, "change_email", fail)
-        response = feature_client.post("/account/change-email", headers=HEADERS, json={"email": "new@x.io"})
+        response = feature_client.post("/api/v1/account/change-email", headers=HEADERS, json={"email": "new@x.io"})
         assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 

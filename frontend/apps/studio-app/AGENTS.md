@@ -122,9 +122,9 @@ Use `$api` for normal queries and mutations:
 ```ts
 import { $api } from '@/api/client'
 
-const profile = $api.useQuery('get', '/api/v1/me/profile')
+const profile = $api.useQuery('get', '/api/v1/account/profile')
 
-const updateProfile = $api.useMutation('patch', '/api/v1/me/profile')
+const updateProfile = $api.useMutation('patch', '/api/v1/account/profile')
 updateProfile.mutate({
   body: { display_name: 'Alice' },
 })
@@ -160,7 +160,7 @@ src/api/generated/rbac.gen.ts
 src/routeTree.gen.ts
 ```
 
-Regenerate them from their source definitions.
+Run `just generate` from the checkout and verify with `just contracts`.
 
 ---
 
@@ -172,6 +172,7 @@ Regenerate them from their source definitions.
 | `VITE_AUTH0_DOMAIN`    | Auth0 tenant domain | required                |
 | `VITE_AUTH0_CLIENT_ID` | Auth0 client ID     | required                |
 | `VITE_AUTH0_AUDIENCE`  | Auth0 API audience  | required                |
+| `VITE_PUBLIC_SITE_URL` | Public site origin for "Back to FlowForm" links | derived: `studio.<host>` → `<host>` |
 
 ---
 

@@ -1,5 +1,7 @@
 """Compose the routers owned by each API feature."""  # flowcheck: ignore[FF-C-005] the composition point: it imports one router per feature, so its imports grow with the features by design
 
+from litestar import Router
+
 from app.features.account.routes.account import router as account_router
 from app.features.account.routes.account import user_router
 from app.features.account.routes.invitations import invitation_router as account_invitation_router
@@ -23,26 +25,31 @@ from app.features.surveys.routes.surveys import router as survey_router
 from app.features.surveys.routes.versions import router as survey_version_router
 
 routers = [
-    health_router,
-    ai_import_router,
-    public_survey_router,
-    project_router,
-    project_role_router,
-    project_member_router,
-    project_invitation_router,
-    account_router,
-    account_invitation_router,
-    account_invitation_public_router,
-    participant_router,
-    subject_router,
-    survey_router,
-    survey_version_router,
-    survey_role_router,
-    survey_member_router,
-    survey_link_router,
-    respondent_link_router,
-    submission_session_router,
-    submission_snapshot_router,
-    submission_result_router,
-    user_router,
+    Router(
+        path="/api/v1",
+        route_handlers=[
+            health_router,
+            ai_import_router,
+            public_survey_router,
+            project_router,
+            project_role_router,
+            project_member_router,
+            project_invitation_router,
+            account_router,
+            account_invitation_router,
+            account_invitation_public_router,
+            participant_router,
+            subject_router,
+            survey_router,
+            survey_version_router,
+            survey_role_router,
+            survey_member_router,
+            survey_link_router,
+            respondent_link_router,
+            submission_session_router,
+            submission_snapshot_router,
+            submission_result_router,
+            user_router,
+        ],
+    )
 ]

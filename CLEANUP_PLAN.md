@@ -6,16 +6,16 @@ Work through one section at a time. Check off an item when the change and its re
 
 Merge by subject into existing Docsys pages. Keep current behaviour in `docs/project-knowledge/` and proposals, experiments and historical records in `docs/development-workspace/`. Start with `docs/docs-index.md`. The paths below are relative to `backend/docs/` unless stated otherwise.
 
-- [x] Move all 33 files from `backend/docs/` and the complexity baseline into Docsys. Link the draft pages from their subject indexes and retain the SQL as historical reference. The remaining editorial checks below are separate from the move.
-- [ ] Reconcile `architecture/codebase-map.md` and `architecture/repository-statements.md` with the existing backend implementation pages, including `code-organization.md` and `feature-slices.md`.
-- [ ] Merge `architecture/authentication.md` and `architecture/survey-access-and-identity.md` into the relevant authentication and respondent access pages.
-- [ ] Reconcile `architecture/submission-endpoints.md` and `architecture/submission-profile-v1.md` with current submission contracts. Review `architecture/submission-session-schema.sql` for archival or deletion.
-- [ ] Review `architecture/encryption-architecture-idea/` (README, design decisions and chapters 01–13). Separate implemented behaviour from proposals.
-- [ ] Review `deployment/migration-adapters.md` for remaining operational guidance and retire obsolete transition notes.
-- [ ] Merge `AI code quality tooling/{context,Semantic-analysis,Violation-examples}.md` into FlowCheck documentation.
-- [ ] Capture repeatable testing guidance from `testing/api-benchmarks.md` and `testing/api-performance.md`.
-- [ ] Classify research and measurements in `testing/{api-latency,postgres-driver-pooling-research,snapshot-speedup-experiments,snapshot-sql-template-benchmark,submission-timing-analysis}.md` and `backend/COMPLEXITY_BASELINE.md`.
-- [ ] Review overlap in `backend/README.md`, `backend/CLAUDE.md`, `backend/AGENTS.md`, root `ENGINEERING_TOUR.md` and `infra/database/init/init_readme.md`. Keep useful local entry points.
+- [x] Move all 33 files from `backend/docs/` and the complexity baseline into Docsys. Link the draft pages from their subject indexes and retain the SQL as historical reference. The editorial review below is complete.
+- [x] Reconcile `architecture/codebase-map.md` and `architecture/repository-statements.md` with the existing backend implementation pages, including `code-organization.md` and `feature-slices.md`.
+- [x] Merge `architecture/authentication.md` and `architecture/survey-access-and-identity.md` into the relevant authentication and respondent access pages.
+- [x] Reconcile `architecture/submission-endpoints.md` and `architecture/submission-profile-v1.md` with current submission contracts. Mark the experimental submission SQL as archival only.
+- [x] Review `architecture/encryption-architecture-idea/` (README, design decisions and chapters 01–13). Separate implemented behaviour from proposals.
+- [x] Review `deployment/migration-adapters.md` for remaining operational guidance and retire obsolete transition notes.
+- [x] Consolidate current rule guidance in the FlowCheck README and retain the three original design records as historical context.
+- [x] Capture repeatable testing guidance from `testing/api-benchmarks.md` and `testing/api-performance.md`.
+- [x] Classify research and measurements in `testing/{api-latency,postgres-driver-pooling-research,snapshot-speedup-experiments,snapshot-sql-template-benchmark,submission-timing-analysis}.md` and `backend/COMPLEXITY_BASELINE.md`.
+- [x] Review overlap in `backend/README.md`, `backend/CLAUDE.md`, `backend/AGENTS.md`, root `ENGINEERING_TOUR.md` and `infra/database/init/init_readme.md`. Keep useful local entry points.
 - [x] Update links, related code references and generated indexes. Verify Docsys coverage before retiring superseded copies under `backend/docs/`.
 
 ## 2. Shared commands and FlowCheck
@@ -44,7 +44,7 @@ Merge by subject into existing Docsys pages. Keep current behaviour in `docs/pro
 ## 5. Database schema, migrations and initialization
 
 - [x] Keep generated `backend/schema/{core,response}.sql` as the shared fresh-install inputs. Preserve generation and drift checks in `backend/scripts/export_schema.py`, `run-checks.sh` and `backend/tests/test_migration_adapters.py`.
-- [x] Remove the unusable Alembic configuration and launcher. No revision history exists. Seed fresh core databases from the generated catalogue and keep `seed-permissions.sh` for adding missing permissions.
+- [x] Remove the unusable Alembic configuration and launcher. No revision history exists. Seed fresh core databases from the generated catalogue and use `python -m app.database.seed_permissions` for adding missing permissions.
 - [x] Review `infra/database/init/00-render-and-run.sh`, `templates/{core,response,shared}/` and `aws/` for role creation, schema loading, grants and verification.
 - [x] Align `infra/deployment/bootstrap/bootstrap-db.sh` and `infra/deployment/aws/scripts/bootstrap-database.sh` with the same inputs.
 - [x] Switch `infra/containers/runtime/proxmox/{hybrid,rehearsal}/compose/db.yml` from v4 SQL to the snapshots already used by local development.
@@ -63,7 +63,7 @@ Merge by subject into existing Docsys pages. Keep current behaviour in `docs/pro
 
 - [x] Keep standalone API settings in `backend/.env.example`, local Compose templates in `infra/env/dev/` and interpolation defaults beside Compose. Move sample generation to `scripts/dev/sample.py`.
 - [x] Use `scripts/secrets/fetch-dev-secrets.sh` for local passwords and secret staging. Delegate signing material to the backend generator. Remove obsolete CI generators.
-- [x] Retain `runtime_config.py` for legacy settings and `validate_config.py` for backend validation. The deployed contract still contains legacy tracing and linkage settings.
+- [x] Retired the legacy environment translator and standalone configuration validator in review §5.6.
 - [ ] Migrate deployed AWS and Proxmox settings and secret provisioning together. Supply a distinct linkage KMS key and API signing material before retiring the translator. Never reuse the legacy linkage secret as a KMS key.
 
 ## 8. Auth0 and scheduled cleanup
@@ -76,8 +76,8 @@ Merge by subject into existing Docsys pages. Keep current behaviour in `docs/pro
 
 - [x] Keep startup safeguards in `scripts/dev/start-dev-stack.sh`. Use `just stop`, `just bootstrap` and `just sample` for simple commands.
 - [x] Put sample loading and local user provisioning in `scripts/dev/sample-data/`. Keep Compose in `just provision-user`.
-- [x] Use `just install-hooks` and move repository utilities to `tools/scripts/`.
-- [x] Remove exporter wrappers. Keep the importable `backend/scripts` package for both exporters. Use `just openapi` and `just schema`.
+- [x] Use `just install-hooks`. The two standalone utilities formerly under `tools/scripts/` were retired in review §5.6.
+- [x] Remove exporter wrappers. Keep the importable `backend/scripts` package for both exporters. Use `just generate` and `just schema`.
 - [x] Move the benchmark suite and its tests to `tools/api-performance/` with `just profile-api` and a separate CI test step.
 
 ## 10. Examples and obsolete data

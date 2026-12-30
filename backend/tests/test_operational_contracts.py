@@ -15,7 +15,7 @@ from litestar.testing import TestClient
 from app.api.problems import ProblemDetails, ValidationProblem
 from app.core.app import create_app
 from app.core.settings import Database, DatabaseCommandSettings
-from app.database.config import database_config
+from app.database.config import connection_tls
 from app.features.surveys.schemas import SaveContentRequest
 from app.integrations.structured_logging import ContextFilter, JsonFormatter, request_context
 from app.models.schema.shared_models import SubmissionSnapshot
@@ -26,15 +26,44 @@ from tests.settings_values import make_settings
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_deployment_probes_and_invitation_redaction_follow_api_routes():
+    paths = build_schema()["paths"]
+    health = "/api/v1/health/"
+    ready = health + "ready"
+    profile = "/api/v1/account/profile"
+    resolve = "/api/v1/account/invitations/resolve/"
+    assert "get" in paths[health + "live"]
+    assert "get" in paths[ready]
+    assert "get" in paths[profile]
+    assert resolve + "{token}" in paths
+    assert resolve + "{token}/accept" in paths
+
+    infra = ROOT.parent / "infra"
+    assert f'default="http://127.0.0.1:5000{ready}"' in (ROOT / "scripts/healthcheck.py").read_text()
+    bootstrap = (infra / "machine-images/definitions/app/host-assets/bin/bootstrap-app.sh").read_text()
+    assert 'wait_for_http "http://${APP_PRIVATE_IP}:5000' + ready + '"' in bootstrap
+    verify = (infra / "deployment/proxmox/scripts/lib/cmd_verify.sh").read_text()
+    assert "for probe in live ready; do" in verify
+    assert '"https://${API_DOMAIN}' + health + '${probe}"' in verify
+    assert '"https://${API_DOMAIN}' + profile + '"' in verify
+
+    for config in (
+        "images/caddy/Caddyfile",
+        "runtime/proxmox/hybrid/services/caddy/Caddyfile",
+        "runtime/proxmox/rehearsal/services/caddy/Caddyfile.proxy",
+    ):
+        lines = {line.strip() for line in (infra / "containers" / config).read_text().splitlines()}
+        assert f"health_uri {ready}" in lines, config
+        assert "request>headers>Referer replace REDACTED" in lines, config
+        assert f'request>uri regexp "^({resolve})[^/?]+" "${{1}}[REDACTED]"' in lines, config
+
+
 def test_postgres_connections_keep_password_auth_and_generic_verified_tls():
     database = Database(url="postgresql+asyncpg://app:password@db.invalid/core", ssl_mode="verify-full")
-    config = database_config(database, "core")
-    args = config.engine_config.connect_args
-    assert isinstance(args, dict)
-    assert args["ssl"].check_hostname
-    assert args["ssl"].verify_mode == ssl.CERT_REQUIRED
-    assert "password" not in args  # no cloud token callback overrides the URL
-    assert config.connection_string == "postgresql+asyncpg://app:password@db.invalid/core"
+    tls = connection_tls(database)
+    assert isinstance(tls, ssl.SSLContext)
+    assert tls.check_hostname
+    assert tls.verify_mode == ssl.CERT_REQUIRED
 
 
 def test_database_tools_need_only_the_selected_database():
@@ -45,7 +74,7 @@ def test_database_tools_need_only_the_selected_database():
 
 
 def test_structured_context_is_captured_before_queueing():
-    token = request_context.set({"request_id": "request-1", "method": "GET", "path": "/projects/{project_id}"})
+    token = request_context.set({"request_id": "request-1", "method": "GET", "path": "/api/v1/projects/{project_id}"})
     record = logging.LogRecord("example", logging.INFO, __file__, 1, "Result %s", ("ok",), None)
     try:
         ContextFilter().filter(record)
@@ -60,10 +89,10 @@ def test_structured_context_is_captured_before_queueing():
 def test_request_ids_are_preserved_or_replaced_without_leaking_tokens(mock_user_auth):
     with TestClient(create_app(make_settings())) as client:
         identifier = "00000000-0000-0000-0000-000000000123"
-        assert client.get("/health/live", headers={"X-Request-ID": identifier}).headers["x-request-id"] == identifier
-        replacement = client.get("/health/live", headers={"X-Request-ID": "untrusted-value"}).headers["x-request-id"]
+        assert client.get("/api/v1/health/live", headers={"X-Request-ID": identifier}).headers["x-request-id"] == identifier
+        replacement = client.get("/api/v1/health/live", headers={"X-Request-ID": "untrusted-value"}).headers["x-request-id"]
         assert UUID(replacement)
-        denied = client.get("/projects")
+        denied = client.get("/api/v1/projects")
         assert denied.status_code == 401
         assert UUID(denied.headers["x-request-id"])
 

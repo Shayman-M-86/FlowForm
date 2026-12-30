@@ -53,6 +53,36 @@ def cleanup_run(output: Path, configured: str | None = None) -> None:
     print(f"Cleaned resources for run {identity}", flush=True)
 
 
+def initialize_databases(executable, db):
+    deadline = time.monotonic() + 60
+    while docker(executable, "exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False).returncode:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Disposable PostgreSQL did not become ready")
+        time.sleep(0.25)
+    for database, bind in (("new_core", "core"), ("new_response", "response")):
+        docker(executable, "exec", db, "createdb", "-U", "postgres", database)
+        docker(executable, "exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-d", database, "-f", f"/schema/{bind}.sql")
+
+
+def build_image(executable, output, image):
+    with (output / "logs/build.log").open("w") as log:
+        root = REPOSITORY.parent
+        build = [executable, "build", "-f", str(root / "infra/containers/images/backend/Dockerfile"), "-t", image, str(root)]
+        result = subprocess.run(build, stdout=log, stderr=subprocess.STDOUT)  # noqa: S603 - fixed build/load commands, no shell
+    if result.returncode:
+        raise RuntimeError(f"Image build failed; see {output / 'logs/build.log'}")
+
+
+def measurement_phases(args):
+    phases = ["baseline-before"]
+    if args.profiler != "none":
+        phases.extend("sampling-" + mode for mode in args.sampling_modes)
+    if args.allocations:
+        phases.append("allocations")
+    phases.append("baseline-after")
+    return phases
+
+
 def run_benchmark(args) -> None:
     identity = secrets.token_hex(6)
     executable = docker_executable(args.docker)
@@ -85,7 +115,7 @@ def run_benchmark(args) -> None:
             "load": "closed-loop; no think time; independent load processes",
             "warmup_seconds": 2,
             "headline": "baseline-before and baseline-after only; CPU/allocation profiles never used as capacity figures",
-            "profiling": "Tachyon frozen GIL-held and running-task samples by default; modes remain separately labelled and calibrated",
+            "profiling": "Optional Tachyon sampling; modes remain separately labelled and calibrated",
             "providers": "local authenticated AES-GCM KMS; anonymous requests; no Auth0, WAN/TLS or real AWS latency",
         },
     }
@@ -98,6 +128,8 @@ def run_benchmark(args) -> None:
         "PYTHONPATH=/bench:/app",
         "-e",
         f"FLOWFORM_PERF_FIELDS={args.fields}",
+        "-e",
+        f"FLOWFORM_PERF_SURVEY={args.survey}",
         "-e",
         "AWS_EC2_METADATA_DISABLED=true",
         "-e",
@@ -116,12 +148,7 @@ def run_benchmark(args) -> None:
     background_processes = []
     try:
         print(f"Output: {output}\nBuilding the current runtime image…", flush=True)
-        with (output / "logs/build.log").open("w") as log:
-            root = REPOSITORY.parent
-            build = [executable, "build", "-f", str(root / "infra/containers/images/backend/Dockerfile"), "-t", image, str(root)]
-            result = subprocess.run(build, stdout=log, stderr=subprocess.STDOUT)  # noqa: S603 - fixed build/load commands, no shell
-        if result.returncode:
-            raise RuntimeError(f"Image build failed; see {output / 'logs/build.log'}")
+        build_image(executable, output, image)
         manifest["image_id"] = docker(executable, "image", "inspect", image, "--format", "{{.Id}}").stdout.strip()
         manifest["docker_host"] = json.loads(docker(executable, "info", "--format", "{{json .}}").stdout)
         (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -175,14 +202,7 @@ def run_benchmark(args) -> None:
             "-c",
             "max_connections=200",
         )
-        deadline = time.monotonic() + 60
-        while docker(executable, "exec", db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", check=False).returncode:
-            if time.monotonic() > deadline:
-                raise TimeoutError("Disposable PostgreSQL did not become ready")
-            time.sleep(0.25)
-        for database, bind in (("new_core", "core"), ("new_response", "response")):
-            docker(executable, "exec", db, "createdb", "-U", "postgres", database)
-            docker(executable, "exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-d", database, "-f", f"/schema/{bind}.sql")
+        initialize_databases(executable, db)
         docker(executable, "run", "--rm", *app_args, "python", "-m", "api_performance.app")
         docker(
             executable,
@@ -210,7 +230,7 @@ def run_benchmark(args) -> None:
             "--log-level",
             "warning",
         )
-        probe = "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:5000/health/ready').status==200"
+        probe = "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:5000/api/v1/health/ready').status==200"
         deadline = time.monotonic() + 60
         while True:
             ready = docker(executable, "exec", api, "python", "-c", probe, check=False).returncode == 0
@@ -226,13 +246,7 @@ def run_benchmark(args) -> None:
             executable, "exec", db, "psql", "-U", "postgres", "-Atc", "SHOW server_version; SHOW fsync; SHOW synchronous_commit"
         ).stdout.splitlines()
         (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        phases = ["baseline-before"]
-        if args.profiler != "none":
-            phases.extend("sampling-" + mode for mode in args.sampling_modes)
-        if args.allocations:
-            phases.append("allocations")
-        phases.append("baseline-after")
-        for phase in phases:
+        for phase in measurement_phases(args):
             for operation in args.operations:
                 stage = f"{phase}-{operation}"
                 seconds = args.seconds if phase.startswith("baseline") else args.profile_seconds
@@ -350,7 +364,10 @@ def run_benchmark(args) -> None:
                 )
                 if recorded["error_count"]:
                     raise RuntimeError(f"HTTP errors in {stage}; results are not passing capacity")
-        docker(executable, "exec", api, "python", "-m", "api_performance.app", "verify")
+        if {"journey", "save"}.intersection(args.operations):
+            docker(executable, "exec", api, "python", "-m", "api_performance.app", "verify")
+        else:
+            (output / "new-verification.json").write_text(json.dumps({"persistence": "not applicable (no snapshot writes)"}))
         if failed_profiles:
             raise RuntimeError(f"Profiles failed validation: {', '.join(failed_profiles)}. Baseline results remain available.")
     finally:

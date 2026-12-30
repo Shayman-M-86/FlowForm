@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 2. Threat model and trust boundaries
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: objectives](01-objectives.md) · [Next: key hierarchy](03-key-hierarchy.md)
 
 **Status: revised proposal.** Logical roles require actual process, IAM,

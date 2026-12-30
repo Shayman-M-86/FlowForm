@@ -5,7 +5,7 @@ document_type: domain
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend]
 related_code:
   - "../../../backend/app/models/orm/submission_session.py"
@@ -31,6 +31,8 @@ Resolution returns the published document and a short-lived access token. Starti
 Each save replaces the full snapshot at a monotonically increasing decimal string revision. An omitted answer is unanswered, a cleared answer is explicit. The editor's numeric field keys and option keys address answers. Completion uses the last acknowledged revision and the completion token. The response database holds encrypted snapshots, while the core database holds session status and completion metadata. The results API lists sessions and returns the authorised decrypted snapshot on request.
 
 ## Related documents
+
+- [Implementation details](../backend/implementation/submission-endpoints.md)
 
 - [[backend-index|Backend knowledge]]
 - [[data-flows|Data flows]]

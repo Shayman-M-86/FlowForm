@@ -67,17 +67,17 @@ HEADERS = {"Authorization": f"Bearer {ACTOR}"}
 
 def test_project_routes_receive_typed_identity_and_inputs(project_client):
     client, calls, _ = project_client
-    created = client.post("/projects", headers=HEADERS, json={"name": " Research ", "slug": "research"})
+    created = client.post("/api/v1/projects", headers=HEADERS, json={"name": " Research ", "slug": "research"})
     assert created.status_code == 201
     assert created.json()["created_by_user_id"] == str(ACTOR)
-    assert client.get("/projects", headers=HEADERS).json() == [created.json()]
-    assert client.get("/projects/1", headers=HEADERS).json() == created.json()
-    permissions = client.get("/projects/1/my-permissions", headers=HEADERS)
+    assert client.get("/api/v1/projects", headers=HEADERS).json() == [created.json()]
+    assert client.get("/api/v1/projects/1", headers=HEADERS).json() == created.json()
+    permissions = client.get("/api/v1/projects/1/my-permissions", headers=HEADERS)
     assert permissions.json() == {"permissions": ["project:delete", "project:edit"]}
-    updated = client.patch("/projects/1", headers=HEADERS, json={"slug": "renamed"})
+    updated = client.patch("/api/v1/projects/1", headers=HEADERS, json={"slug": "renamed"})
     assert updated.status_code == 200 and updated.json()["slug"] == "renamed"
     assert updated.headers["flowform-permission-token"]
-    assert client.delete("/projects/1", headers=HEADERS).status_code == 204
+    assert client.delete("/api/v1/projects/1", headers=HEADERS).status_code == 204
     assert calls == [
         ("create", "Research", "research", ACTOR),
         ("list", ACTOR),
@@ -91,12 +91,12 @@ def test_project_routes_receive_typed_identity_and_inputs(project_client):
 def test_projects_require_a_user_valid_input_and_permission_before_any_work(project_client):
     client, calls, granted = project_client
     for method, path in [
-        ("POST", "/projects"),
-        ("GET", "/projects"),
-        ("GET", "/projects/1"),
-        ("GET", "/projects/1/my-permissions"),
-        ("PATCH", "/projects/1"),
-        ("DELETE", "/projects/1"),
+        ("POST", "/api/v1/projects"),
+        ("GET", "/api/v1/projects"),
+        ("GET", "/api/v1/projects/1"),
+        ("GET", "/api/v1/projects/1/my-permissions"),
+        ("PATCH", "/api/v1/projects/1"),
+        ("DELETE", "/api/v1/projects/1"),
     ]:
         body = {"name": "Test", "slug": "test"} if method in {"POST", "PATCH"} else None
         for authorization, status in [(None, 401), ("Bearer invalid", 401), ("Bearer machine", 403)]:
@@ -104,12 +104,15 @@ def test_projects_require_a_user_valid_input_and_permission_before_any_work(proj
             assert response.status_code == status, (method, path, authorization)
             assert response.headers["content-type"] == "application/problem+json"
     invalid = [
-        ("POST", "/projects", {"name": "", "slug": "test"}),
-        ("POST", "/projects", {"name": "Test", "slug": "Invalid Slug"}),
-        ("POST", "/projects", {"name": "Test", "slug": "test", "owner": "someone"}),
-        *[("GET", path, None) for path in ["/projects/0", "/projects/-1", "/projects/0/my-permissions", "/projects/-1/my-permissions"]],
+        ("POST", "/api/v1/projects", {"name": "", "slug": "test"}),
+        ("POST", "/api/v1/projects", {"name": "Test", "slug": "Invalid Slug"}),
+        ("POST", "/api/v1/projects", {"name": "Test", "slug": "test", "owner": "someone"}),
         *[
-            ("PATCH", "/projects/1", body)
+            ("GET", path, None)
+            for path in ["/api/v1/projects/0", "/api/v1/projects/-1", "/api/v1/projects/0/my-permissions", "/api/v1/projects/-1/my-permissions"]
+        ],
+        *[
+            ("PATCH", "/api/v1/projects/1", body)
             for body in [
                 {},
                 {"name": None},
@@ -125,7 +128,7 @@ def test_projects_require_a_user_valid_input_and_permission_before_any_work(proj
         assert client.request(method, path, headers=HEADERS, json=body).status_code == 400, (method, path, body)
     for method, missing in [("PATCH", "project:edit"), ("DELETE", "project:delete")]:
         granted.discard(missing)
-        response = client.request(method, "/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
+        response = client.request(method, "/api/v1/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
         assert response.status_code == 403
         assert "flowform-permission-token" not in response.headers
     assert calls == []
@@ -144,7 +147,7 @@ def test_project_mutation_failures_map_to_problem_responses(project_client, monk
             raise error
 
         monkeypatch.setattr(f"app.features.projects.services.projects.{'update' if method == 'PATCH' else 'delete'}_project", fail)
-        response = client.request(method, "/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
+        response = client.request(method, "/api/v1/projects/1", headers=HEADERS, json={"name": "Renamed"} if method == "PATCH" else None)
         assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 

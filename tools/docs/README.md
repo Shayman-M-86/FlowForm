@@ -12,13 +12,13 @@ related_docs: ["../../docs/project-knowledge/engineering-practices/documentation
 
 # Documentation tools
 
-Provides lightweight, dependency-free tools for generating and validating the
+Provides lightweight tools for generating and validating the
 `docs/` knowledge network and its agent integrations.
 
 ## Available tools
 
 `generate-reference-docs.py` regenerates the compact reference output under
-`docs/project-knowledge/reference/generated/`.
+`docs/project-knowledge/reference/generated/`. It uses uv and the backend’s locked PyYAML dependency to read `backend/openapi.yaml`.
 `validate-doc-links.py` checks that `[[wiki links]]` resolve to Obsidian note
 filenames or shortest unique note paths and that relative Markdown links resolve
 on disk. `validate-doc-metadata.py` checks required front-matter keys, ISO

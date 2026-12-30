@@ -20,7 +20,7 @@ export function usePublicLinks(projectId: number | null, surveyId: number | null
     enabled: projectId != null && projectId > 0 && surveyId != null && surveyId > 0,
     queryFn: async () => {
       const { data, error } = await apiClient.GET(
-        '/projects/{project_id}/surveys/{survey_id}/links',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/links',
         { params: { path: { project_id: projectId!, survey_id: surveyId! } } },
       )
       if (error) throw error
@@ -36,7 +36,7 @@ export function useCreatePublicLink(projectId: number | null, surveyId: number |
     mutationFn: async (body: components['schemas']['CreateLinkRequest']) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/links',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/links',
         { params: { path: { project_id: projectId, survey_id: surveyId } }, body },
       )
       if (error) throw error
@@ -56,7 +56,7 @@ export function useUpdatePublicLink(projectId: number | null, surveyId: number |
     mutationFn: async ({ linkId, body }: { linkId: string; body: UpdateSurveyAccessLinkBody }) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
       const { data, error } = await apiClient.PATCH(
-        '/projects/{project_id}/surveys/{survey_id}/links/{link_id}',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}',
         {
           params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } },
           body: body as components['schemas']['UpdateLinkRequest'],
@@ -79,7 +79,7 @@ export function useSendLinkEmail(projectId: number | null, surveyId: number | nu
     mutationFn: async (linkId: string) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email',
         { params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } } },
       )
       if (error) throw error
@@ -104,7 +104,7 @@ export function useDeletePublicLink(projectId: number | null, surveyId: number |
     mutationFn: async (linkId: string) => {
       if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
       const { error } = await apiClient.DELETE(
-        '/projects/{project_id}/surveys/{survey_id}/links/{link_id}',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}',
         { params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } } },
       )
       if (error) throw error

@@ -5,13 +5,13 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [security]
 related_code: []
 change_triggers:
   - "../../../backend/app/middleware/auth/"
   - "../../../backend/app/crypto/"
-  - "../../../backend/app/services/access/"
+  - "../../../backend/app/api/guards/"
   - "../../../infra/containers/"
 related_docs:
   - "Security model"

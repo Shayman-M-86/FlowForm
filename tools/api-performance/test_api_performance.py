@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from api_performance.analysis import analyse_run, comparison
 from api_performance.flamegraph import render_collapsed
 from api_performance.profiles import sampler_command, sampler_diagnostics, validate_collapsed
@@ -119,3 +118,57 @@ def test_comparison_reports_different_workloads_instead_of_claiming_equivalence(
     result = comparison(current, previous)
     assert not result["comparable_configuration"]
     assert result["configuration_mismatches"] == ["fields"]
+
+
+@pytest.mark.parametrize("mode", ["latency", "load"])
+def test_profiling_is_opt_in_and_endpoint_selection_is_shared(mode, monkeypatch):
+    import sys
+
+    from api_performance import __main__ as cli
+    from api_performance.runner import measurement_phases
+
+    runs = []
+    monkeypatch.setattr(cli, "run_latency", runs.append)
+    monkeypatch.setattr(cli, "run_benchmark", runs.append)
+    for extra in ([], ["--profile"]):
+        monkeypatch.setattr(sys, "argv", ["profile-api", mode, "--operations", "resolve,save", "--survey", "mixed", *extra])
+        cli.main()
+    plain, profiled = runs
+    assert plain.operations == profiled.operations == ["resolve", "save"]
+    assert plain.survey == profiled.survey == "mixed"
+    if mode == "load":
+        assert measurement_phases(plain) == ["baseline-before", "baseline-after"]
+        assert measurement_phases(profiled) == ["baseline-before", "sampling-gil", "sampling-async", "baseline-after"]
+    else:
+        assert not plain.profile and profiled.profile
+
+
+def test_latency_setup_is_excluded_from_results():
+    from types import SimpleNamespace
+
+    import httpx
+    from api_performance.latency import Bench, run_lifecycle
+
+    requests = []
+
+    def handler(request):
+        requests.append(request.method)
+        return httpx.Response(201 if request.method == "POST" else 200, json={"id": 1})
+
+    options = SimpleNamespace(operations=["project-get"], fields=2, survey="mixed", samples=3, warmup=1, no_permission_cache=False)
+    with httpx.Client(transport=httpx.MockTransport(handler), base_url="http://benchmark.invalid") as client:
+        bench = Bench(client, "user", options)
+        run_lifecycle(bench)
+    assert requests == ["POST", "GET", "GET", "GET", "GET"]
+    assert list(bench.results) == ["project-get"]
+    assert len(bench.results["project-get"]["samples"]) == 3
+
+
+def test_mixed_and_text_surveys_are_distinct_workloads():
+    from api_performance.support import survey_data
+
+    assert [a["type"] for a in survey_data(3, "mixed")[1]] == ["string", "integer", "choice_set"]
+    assert [a["type"] for a in survey_data(3, "text")[1]] == ["string"] * 3
+    current = {"manifest": {"options": {"survey": "mixed"}}, "baselines": {}}
+    previous = {"manifest": {"options": {"survey": "text"}}, "baselines": {}}
+    assert comparison(current, previous)["configuration_mismatches"] == ["survey"]

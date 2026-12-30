@@ -5,13 +5,13 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [ci-cd]
 related_code:
   - "../../../.github/workflows/ci.yml"
   - "../../../backend/scripts/run_backend_security.sh"
   - "../../../backend/scripts/run-tests.sh"
-  - "../../../scripts/ci/check-openapi-contracts.sh"
+  - "../../../scripts/ci/sync-openapi.sh"
 change_triggers:
   - "../../../tools/docs/"
 related_docs: ["Engineering practices", "Testing workflow", "CI/CD implementation", "CI workflows"]
@@ -28,7 +28,7 @@ not evidence that a particular commit was validated or released.
 push / pull request
         |
         v
-documentation + security + changed-path classification
+documentation + changed-path classification
         |
         +--> backend checks
         +--> frontend checks
@@ -41,13 +41,16 @@ validation evidence (not deployment)
 
 ## Lifecycle
 
-Legacy material describes CI for pushes and pull requests targeting `main` and
-`staging`, with per-ref concurrency that cancels obsolete runs. It starts with
-documentation validation, backend security checks, and changed-path
-classification. Dependent jobs run backend static checks and Docker-backed
-tests, selected frontend audit/lint/test/build work, OpenAPI contract drift
-checks, and CDK checks including a template-only staging diff when credentials
-are available.
+Pushes and pull requests targeting `main` and `staging` run documentation checks
+and classify changed paths. Editing the CI workflow selects every job. Backend
+security gates selected backend quality, Python tests, contract verification
+and CDK jobs. Backend quality covers lint, types and database snapshots.
+The test job shares Python setup for cache and performance tests and starts
+PostgreSQL only for the application suite.
+
+Auth0 and container checks run independently of CDK. Relevant staging pushes
+also run a template-only CDK diff. Frontend security gates selected Studio and
+Public Site checks. FlowCheck remains local.
 
 ## Evidence and boundaries
 

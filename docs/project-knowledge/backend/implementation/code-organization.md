@@ -5,7 +5,7 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend]
 related_code:
   - "../../../../backend/app/core/app.py"
@@ -21,7 +21,7 @@ related_docs:
 
 # Backend code organization
 
-The Litestar factory in `app/core/app.py` composes the application. Routes, request contracts, services and repositories live under `app/features`. Shared guards and middleware live under `app/api`. Survey content, answer specifications and documents live under `app/models/schema/survey_document`. SQLAlchemy models and native asyncpg repositories share the database schema. Runtime providers and shared capabilities are documented in the imported backend README.
+The Litestar factory in `app/core/app.py` composes the application. Routes, request contracts, services and repositories live under `app/features`. Shared guards and middleware live under `app/api`. Survey content, answer specifications and documents live under `app/models/schema/survey_document`. SQLAlchemy metadata defines the two installation snapshots. Runtime repositories use asyncpg. See the [component map](codebase-map.md) for dependency lifetimes and [repository statements](repository-statements.md) for transaction ownership.
 
 ## Related documents
 

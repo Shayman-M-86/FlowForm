@@ -15,118 +15,26 @@ related_docs: ["Backend implementation documentation"]
 
 # Submission sessions, snapshots and results
 
-Implemented 8 December 2026. This is the concrete API contract for the design
-in `encryption-architecture-idea/`. Database changes and AWS configuration must
-be applied separately; no database or AWS resources are provisioned at API startup.
-
-## Implementation plan and outcome
-
-The session migration and the subsequent answers/results work form one vertical
-slice. The implementation follows these steps:
-
-1. Define shared snapshot values and authenticated answer definitions. Reuse the
-   authored survey specifications, but never accept a participant's specification
-   as authority. Compile field definitions from the retained published document.
-2. Implement profile 1 key/locator protection, snapshot encryption and recovery.
-   Use the existing hybrid key representation and the library's single-shot HPKE.
-3. Resolve access with one database read and sign its identity plan. Start
-   applies that plan, recognition rotation, assigned-link consumption and session
-   creation in one atomic SQL statement. Publishing provisions the survey keys.
-4. Implement complete-snapshot saves with one conditional PostgreSQL upsert.
-   Keep Auth0, permissions, core access and KMS off this execution path.
-5. Implement completion as an idempotent lifecycle acknowledgement of an observed
-   revision, with an independent opaque completion credential.
-6. Add paginated staff session listings and separately permissioned plaintext
-   retrieval. Recover one locator and one snapshot; never expose recovery material.
-7. Add a retention worker which settles write authority before deleting responses,
-   then removes core sessions. Preserve the session as its retry record on failure.
-
-These steps are implemented. Verification includes signed credentials, actual
-hybrid encryption/decryption, negative contexts and service/HTTP tests with fake
-persistence. PostgreSQL tests also cover statement counts, rollback and racing
-identity changes/link consumption. Live AWS KMS checks remain deployment checks.
+See [survey access](survey-access-and-identity.md) for identity decisions and
+[profile 1](submission-profile-v1.md) for the wire format.
 
 ## HTTP contract
 
-All endpoints return `Cache-Control: no-store`.
-
 | Endpoint | Authority | Result |
 | --- | --- | --- |
-| `POST /respondent/submission-sessions` | Survey access token from resolution; optional Auth0 user | 201, attempt credentials |
-| `PUT /respondent/submission-sessions/current/snapshot` | Submission JWT in JSON body | 200, accepted revision; 409 if equal/older |
-| `POST /respondent/submission-sessions/current/complete` | Opaque completion credential in JSON body | 200, observed completion revision/time |
-| `GET /projects/{project_id}/surveys/{survey_id}/submissions` | Current `submission:view`, scoped to survey | Paginated session metadata |
-| `GET /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response` | Current `submission:view`, scoped to survey | Session metadata, current revision and decrypted snapshot |
+| `POST /api/v1/respondent/submission-sessions` | Survey access token from resolution; optional Auth0 user | 201, attempt credentials |
+| `PUT /api/v1/respondent/submission-sessions/current/snapshot` | Submission JWT in JSON body | 200, accepted revision; 409 if equal/older |
+| `POST /api/v1/respondent/submission-sessions/current/complete` | Opaque completion credential in JSON body | 200, observed completion revision/time |
+| `GET /api/v1/projects/{project_id}/surveys/{survey_id}/submissions` | Current `submission:view`, scoped to survey | Paginated session metadata |
+| `GET /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response` | Current `submission:view`, scoped to survey | Session metadata, current revision and decrypted snapshot |
+| `POST /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/export` | Fresh `submission:view` for the survey | Download |
+| `DELETE /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}` | Fresh `submission:view` for the survey | Erase a session and its response |
 
-Result routes ignore cached permission grants (`fresh=true`). The write JWT and
-completion credential cannot retrieve answers. A missing response row returns
-`snapshot: null, revision: null`; it is distinct from an empty saved snapshot.
-
-Resolution (`POST /respondent/links/resolve` or `POST /respondent/public-surveys/resolve`)
-returns `survey` (`id`, `title`), `published_version` (`version_id`, `content`) and
-`access` (`token`, `expires_at`). Start accepts that token:
-
-```json
-{"access_token": "<access.token from resolution>"}
-```
-
-The response includes `status`, `started_at`, `expires_at`, `subject_code`,
-`submission_token` and `completion_token`. It does not repeat the survey
-document: render the one resolution returned. The access token pins that
-version, so the session is for it even if publishing changed after the resolve.
-It also carries what start needs from that version and the survey's active key:
-the compiled answer definitions, the key version and the SHA-256 digest of its
-two public keys. Resolution puts those public keys in the shared Rust public-key cache
-by survey ID and key version; start takes them from there, or reads them on a miss, and
-uses them only when their digest is the signed one. Start opens no secret and
-makes no KMS call. A version without compiled definitions, or a survey without
-an active key, is refused at resolution.
-Resolution writes no database state and sets no recognition cookie. Its JWT
-also carries a pregenerated subject ID when needed, the pinned response-store
-ID, subject code, expected ownership, account binding/merge instructions and
-browser-token rotation instructions. The browser credential itself is generated
-at start and never carried in the access JWT. Start checks current version, store and subject state
-inside the combined write; stale identity plans fail without partial changes.
-The identity plan names its subject and code and one tagged `operation`.
-`reuse` uses an existing subject whose owner must still be `expected_owner`.
-`create` inserts the pregenerated subject for the caller's account, if any.
-`bind` gives an unowned subject to the caller's account and may name a
-`transfer_from` subject, the account's previous history. Each operation carries
-the caller's `user_id`, and start refuses the token to any other caller.
-An optional `anonymous_source` merges an unowned browser subject. An optional
-`recognition` object rotates the browser credential and may revoke the one
-presented. Merge sources must differ from the subject and from each other.
-Authenticated invitations permit binding their assigned subject; other assigned
-links only reuse it. Public and general access use the account or an eligible
-browser subject, binding an unowned subject or creating one when needed.
-Access JWTs in the previous flat format are rejected: clients must resolve again
-after deploying this format. Submission credentials are unchanged.
-Foreign keys enforce resource ownership, one-hop aliases preserve histories,
-and statement-end uniqueness permits an atomic account transfer. Apply core
-migration `0004_subject_account_transfer.py` before enabling this workflow.
-
-| Phase | Cache hit | Cache miss |
-| --- | --- | --- |
-| Resolution | 1 read, 0 writes | 1 read, 0 writes |
-| Start | 0 standalone reads, 1 combined write | 1 key read, 1 combined write |
-
-These counts exclude transaction management. Public-key cache contention,
-eviction or substitution falls back to the pinned key version and signed hash.
-Neither phase calls KMS or an external cache service. General-access plans can
-start again using their pregenerated subject; rotation issues a fresh browser
-credential with each successful start. An
-assigned single-use link admits only one successful start.
-
-Start sets the recognition cookie only after its transaction commits.
-The recognition cookie is Secure, HttpOnly and SameSite=Lax, scoped to
-`/respondent`; its database form is a SHA-256 hash. Recognition associates a
-project subject, not an old attempt. Configured CORS origins allow credentials;
-cross-origin clients must opt into sending cookies to retain browser recognition.
-
-Every start generates new independent material. No participant resume endpoint,
-session cookie, credential refresh or answer restoration is provided. A consumed
-single-use link cannot be retried after a lost start acknowledgement: issue a new
-invitation. Nothing replaces the original recovery material.
+Resolve a link or public slug before starting. Resolution returns the published
+document and a short-lived grant. Start checks its account binding and creates
+a fresh session with separate save and completion credentials. An assigned link
+is consumed on successful completion. Concurrent attempts cannot both consume
+its last available completion. There is no browser recognition or resume cookie.
 
 Snapshot example:
 
@@ -175,7 +83,7 @@ claims are `iss`, `aud`, `exp`, `jti`, `protocol_version`,
 `session_public_key`, `response_locator`, `store_namespace`, `answer_definitions`.
 `jti` is independent random credential identity, not a core session ID.
 `answer_definitions` is the version's compiled definitions string, stored when
-the version was published and copied unchanged through the survey access token;
+the version was published and bound to the submission credential at start;
 see profile 1 for its encoding.
 Binary claims use canonical unpadded base64url. PyJWT verifies the signature,
 configured algorithm, issuer, audience and expiry. Dedicated keys and audiences
@@ -226,12 +134,8 @@ save-only deployment needs public keys and response write credentials, not the
 issuer private key or KMS. The current app also hosts other roles; actual process
 separation requires a dedicated deployment composition and IAM/database roles.
 
-Apply the additive core schema change in [the historical submission schema](../../../development-workspace/research/submission-session-schema.sql) only
-after reviewing the destination schema. It refuses pre-existing sessions because
-new completion credentials cannot be fabricated or backfilled from old hashes.
-For new databases, generate the independent core/response Alembic baselines from
-the current ORM using the existing repository workflow. No migration or resource
-creation runs at startup. The response table retains its current four-column shape.
+Initialize empty databases using [the generated snapshots](../../data/database-migrations.md).
+The API does not apply DDL at startup.
 
 Run retention deliberately, for example:
 

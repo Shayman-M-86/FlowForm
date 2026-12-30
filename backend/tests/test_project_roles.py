@@ -57,7 +57,7 @@ def client(feature_client, role_service):
     return feature_client
 
 
-def request(client, method, path="/projects/1/roles", body=None):
+def request(client, method, path="/api/v1/projects/1/roles", body=None):
     return client.request(method, path, headers=HEADERS, json=body)
 
 
@@ -65,10 +65,10 @@ def test_role_routes_reach_the_service_with_typed_inputs(client, role_service):
     assert request(client, "GET").json() == [msgspec.to_builtins(ROLE)]
     created = request(client, "POST", body={"name": " Analyst ", "permissions": ["survey:view", "survey:view", "submission:view"]})
     assert created.status_code == 201
-    updated = request(client, "PATCH", "/projects/1/roles/7", {"description": None, "permissions": []})
+    updated = request(client, "PATCH", "/api/v1/projects/1/roles/7", {"description": None, "permissions": []})
     assert updated.status_code == 200
     assert updated.headers["flowform-permission-token"]
-    assert request(client, "DELETE", "/projects/1/roles/7").status_code == 204
+    assert request(client, "DELETE", "/api/v1/projects/1/roles/7").status_code == 204
     assert role_service == [
         ("list", 1),
         ("create", 1, CreateRoleRequest(name="Analyst", permissions=frozenset({"survey:view", "submission:view"}))),
@@ -79,24 +79,24 @@ def test_role_routes_reach_the_service_with_typed_inputs(client, role_service):
 
 def test_role_operations_require_a_user_manage_roles_and_valid_input(client, role_service, granted):
     operations = [
-        ("GET", "/projects/1/roles", None),
-        ("POST", "/projects/1/roles", {"name": "Analyst"}),
-        ("PATCH", "/projects/1/roles/7", {"name": "Analyst"}),
-        ("DELETE", "/projects/1/roles/7", None),
+        ("GET", "/api/v1/projects/1/roles", None),
+        ("POST", "/api/v1/projects/1/roles", {"name": "Analyst"}),
+        ("PATCH", "/api/v1/projects/1/roles/7", {"name": "Analyst"}),
+        ("DELETE", "/api/v1/projects/1/roles/7", None),
     ]
     for method, path, body in operations:
         assert client.request(method, path, json=body).status_code == 401
         assert client.request(method, path, headers={"Authorization": "Bearer machine"}, json=body).status_code == 403
     for method, path, body in [
-        ("POST", "/projects/1/roles", {"name": "Analyst", "permissions": ["survey:everything"]}),
-        ("POST", "/projects/1/roles", {"name": ""}),
-        ("POST", "/projects/1/roles", {"name": "Analyst", "is_system_role": True}),
-        ("PATCH", "/projects/1/roles/7", {}),
-        ("PATCH", "/projects/1/roles/7", {"name": None}),
-        ("PATCH", "/projects/1/roles/7", {"permissions": None}),
-        ("PATCH", "/projects/1/roles/7", {"is_system_role": False}),
-        ("PATCH", "/projects/1/roles/0", {"name": "Analyst"}),
-        ("DELETE", "/projects/1/roles/-1", None),
+        ("POST", "/api/v1/projects/1/roles", {"name": "Analyst", "permissions": ["survey:everything"]}),
+        ("POST", "/api/v1/projects/1/roles", {"name": ""}),
+        ("POST", "/api/v1/projects/1/roles", {"name": "Analyst", "is_system_role": True}),
+        ("PATCH", "/api/v1/projects/1/roles/7", {}),
+        ("PATCH", "/api/v1/projects/1/roles/7", {"name": None}),
+        ("PATCH", "/api/v1/projects/1/roles/7", {"permissions": None}),
+        ("PATCH", "/api/v1/projects/1/roles/7", {"is_system_role": False}),
+        ("PATCH", "/api/v1/projects/1/roles/0", {"name": "Analyst"}),
+        ("DELETE", "/api/v1/projects/1/roles/-1", None),
     ]:
         assert request(client, method, path, body).status_code == 400, (method, path, body)
     granted.discard("project:manage_roles")
@@ -108,10 +108,10 @@ def test_role_operations_require_a_user_manage_roles_and_valid_input(client, rol
 
 def test_role_failures_map_to_problem_responses(client, monkeypatch):
     for method, path, error, status in [
-        ("POST", "/projects/1/roles", ProjectRoleNameConflictError, 409),
-        ("PATCH", "/projects/1/roles/7", SystemRoleProtectedError, 422),
-        ("PATCH", "/projects/1/roles/7", ProjectRoleNotFoundError, 404),
-        ("DELETE", "/projects/1/roles/7", SystemRoleProtectedError, 422),
+        ("POST", "/api/v1/projects/1/roles", ProjectRoleNameConflictError, 409),
+        ("PATCH", "/api/v1/projects/1/roles/7", SystemRoleProtectedError, 422),
+        ("PATCH", "/api/v1/projects/1/roles/7", ProjectRoleNotFoundError, 404),
+        ("DELETE", "/api/v1/projects/1/roles/7", SystemRoleProtectedError, 422),
     ]:
 
         async def fail(*args, error=error):

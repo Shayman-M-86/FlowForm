@@ -65,14 +65,14 @@ def client(feature_client, member_service):
     return feature_client
 
 
-def request(client, method, path="/projects/1/members", body=None):
+def request(client, method, path="/api/v1/projects/1/members", body=None):
     return client.request(method, path, headers=HEADERS, json=body)
 
 
 def test_member_routes_reach_the_service_with_the_acting_user(client, member_service):
     assert request(client, "GET").json() == [msgspec.to_builtins(MEMBER)]
-    assert request(client, "PATCH", "/projects/1/members/9", {"role_id": None}).status_code == 200
-    assert request(client, "DELETE", "/projects/1/members/9").status_code == 204
+    assert request(client, "PATCH", "/api/v1/projects/1/members/9", {"role_id": None}).status_code == 200
+    assert request(client, "DELETE", "/api/v1/projects/1/members/9").status_code == 204
     assert member_service == [
         ("list", 1),
         ("update", ACTOR, 1, 9, {"role_id": None}),
@@ -82,20 +82,20 @@ def test_member_routes_reach_the_service_with_the_acting_user(client, member_ser
 
 def test_member_operations_require_a_user_manage_members_and_valid_input(client, member_service, granted):
     operations = [
-        ("GET", "/projects/1/members", None),
-        ("PATCH", "/projects/1/members/9", {"status": "suspended"}),
-        ("DELETE", "/projects/1/members/9", None),
+        ("GET", "/api/v1/projects/1/members", None),
+        ("PATCH", "/api/v1/projects/1/members/9", {"status": "suspended"}),
+        ("DELETE", "/api/v1/projects/1/members/9", None),
     ]
     for method, path, body in operations:
         assert client.request(method, path, json=body).status_code == 401
         assert client.request(method, path, headers={"Authorization": "Bearer machine"}, json=body).status_code == 403
     for method, path, body in [
-        ("PATCH", "/projects/1/members/9", {}),
-        ("PATCH", "/projects/1/members/9", {"status": None}),
-        ("PATCH", "/projects/1/members/9", {"status": "banned"}),
-        ("PATCH", "/projects/1/members/9", {"user_id": str(OTHER)}),
-        ("PATCH", "/projects/1/members/0", {"status": "active"}),
-        ("DELETE", "/projects/1/members/-1", None),
+        ("PATCH", "/api/v1/projects/1/members/9", {}),
+        ("PATCH", "/api/v1/projects/1/members/9", {"status": None}),
+        ("PATCH", "/api/v1/projects/1/members/9", {"status": "banned"}),
+        ("PATCH", "/api/v1/projects/1/members/9", {"user_id": str(OTHER)}),
+        ("PATCH", "/api/v1/projects/1/members/0", {"status": "active"}),
+        ("DELETE", "/api/v1/projects/1/members/-1", None),
     ]:
         assert request(client, method, path, body).status_code == 400, (method, path, body)
     granted.discard("project:manage_members")
@@ -120,7 +120,7 @@ def test_member_failures_map_to_problem_responses(client, monkeypatch):
 
         operation = {"PATCH": "update_member", "DELETE": "remove_member"}[method]
         monkeypatch.setattr(f"app.features.projects.services.members.{operation}", fail)
-        response = request(client, method, "/projects/1/members/9", {"status": "active"} if method == "PATCH" else None)
+        response = request(client, method, "/api/v1/projects/1/members/9", {"status": "active"} if method == "PATCH" else None)
         assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
 

@@ -5,10 +5,10 @@ document_type: planning
 status: draft
 authority: working
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend, frontend]
 related_code:
-  - "../../../backend/app/models/orm/SCHEMA.md"
+  - "../../../backend/app/models/orm/base.py"
   - "../../../backend/app/models/orm/base.py"
   - "../../../backend/app/models/schema/types.py"
   - "../../../backend/app/api/openapi.py"
@@ -226,6 +226,5 @@ ordering are preserved.
 Do not hide these gaps with permissive constructors, compatibility aliases, omitted routes,
 or a success claim based only on isolated schema checks.
 
-See [Schema conventions](../../../backend/app/models/orm/SCHEMA.md) for the practical
-review rules and [OpenAPI pipeline](../../../backend/app/api/openapi.py) for
+See [ORM base definitions](../../../backend/app/models/orm/base.py) for shared schema metadata and [OpenAPI pipeline](../../../backend/app/api/openapi.py) for
 export responsibilities.

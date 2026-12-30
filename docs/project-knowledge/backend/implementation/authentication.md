@@ -35,7 +35,7 @@ sequenceDiagram
     Browser->>Auth0: sign in
     alt first sign-in (no app_metadata.user_id)
         Auth0->>Auth0: client-credentials token (cached)
-        Auth0->>API: POST /users/provision
+        Auth0->>API: POST /api/v1/users/provision
         API->>DB: INSERT ... ON CONFLICT (auth0_user_id) DO NOTHING
         API-->>Auth0: { user_id }
         Auth0->>Auth0: app_metadata.user_id = user_id
@@ -49,7 +49,7 @@ sequenceDiagram
    sign-in and refresh-token exchange it reads `app_metadata.user_id`. Only
    when that is missing does it call FlowForm to provision the user, then it
    saves the result in `app_metadata`.
-2. **Provisioning** (`POST /users/provision`, `app/features/account/`). It
+2. **Provisioning** (`POST /api/v1/users/provision`, `app/features/account/`). It
    creates the user, or finds the existing one by `auth0_user_id`, and returns
    its UUID. It is idempotent: a retried Action or concurrent first sign-ins
    produce one row. An existing row is not updated.
@@ -98,12 +98,12 @@ Accounts require an email in Auth0, so provisioning can rely on one.
 
 ## Optional respondent authentication
 
-`POST /respondent/links/resolve` declares `optional_auth`: with no Authorization
+`POST /api/v1/respondent/links/resolve` declares `optional_auth`: with no Authorization
 header the caller is anonymous. A supplied header still undergoes all normal
 token checks; invalid credentials return 401 and provider outages return 503.
 `require_optional_user` refuses machine tokens. Authenticated links additionally
 require the signed-in account to match the assigned subject. The separate
-`POST /respondent/links/verification/link` always requires a user.
+`POST /api/v1/respondent/links/associate` requires a user and explicitly associates an eligible assigned subject. Unauthenticated links ignore incidental login. The machine-only provisioning route is omitted from OpenAPI.
 
 ## Management API
 
@@ -131,14 +131,14 @@ account operation (500, logged as refused credentials or scopes).
 
 ## Operational notes
 
-- **Deleting a user** outside `DELETE /account` (which deletes the Auth0
+- **Deleting a user** outside `DELETE /api/v1/account` (which deletes the Auth0
   identity too) must also clear `app_metadata.user_id` in Auth0.
   Otherwise their next tokens carry a UUID with no row: permission lookups
   deny everything and foreign keys to `users` fail. The same applies after
   resetting a development database.
 - **Rollout:** access tokens issued before the Action existed have no claim
   and get 401 until the user signs in again or the token is refreshed.
-- **Email changes** made through `POST /account/change-email` change both
+- **Email changes** made through `POST /api/v1/account/change-email` change both
   sides. Changes made directly in Auth0 are not copied to FlowForm:
   provisioning only creates users. Until then, Auth0's verification of the
   other address confirms nothing for FlowForm's.

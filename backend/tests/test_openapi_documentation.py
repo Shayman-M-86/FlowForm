@@ -83,10 +83,10 @@ def test_shared_components():
 
 def test_dependencies_are_not_parameters_and_path_ids_are_positive():
     paths = SCHEMA["paths"]
-    assert "parameters" not in paths["/projects"]["get"]
-    assert "parameters" not in paths["/projects"]["post"]
-    assert paths["/projects"]["post"]["tags"] == ["Projects"]
-    parameters = paths["/projects/{project_id}/roles/{role_id}"]["patch"]["parameters"]
+    assert "parameters" not in paths["/api/v1/projects"]["get"]
+    assert "parameters" not in paths["/api/v1/projects"]["post"]
+    assert paths["/api/v1/projects"]["post"]["tags"] == ["Projects"]
+    parameters = paths["/api/v1/projects/{project_id}/roles/{role_id}"]["patch"]["parameters"]
     assert {parameter["name"]: (parameter["in"], parameter["schema"]["exclusiveMinimum"]) for parameter in parameters} == {
         "project_id": ("path", 0),
         "role_id": ("path", 0),

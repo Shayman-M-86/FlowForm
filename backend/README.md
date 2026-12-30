@@ -12,8 +12,8 @@ uv run --env-file .env uvicorn app.core.app:create_app --factory --reload --no-a
 ```
 
 - [API documentation](http://127.0.0.1:8000/schema) and [OpenAPI JSON](http://127.0.0.1:8000/schema/openapi.json)
-- [Liveness](http://127.0.0.1:8000/health/live) checks the API process.
-- [Readiness](http://127.0.0.1:8000/health/ready) queries both databases and returns HTTP 503 if either check fails.
+- [Liveness](http://127.0.0.1:8000/api/v1/health/live) checks the API process.
+- [Readiness](http://127.0.0.1:8000/api/v1/health/ready) checks both asyncpg pools within a two-second deadline and returns HTTP 503 on failure. Concurrent probes share one check. Each worker caches the result for five seconds.
 
 ## Local development
 
@@ -25,23 +25,22 @@ are in Studio's `src/survey/` directory.
 
 ## Repository commands
 
-Run scripts from any working directory.
+Run Just from the checkout and the other commands from `backend/`.
 
 ```sh
-just openapi                         # writes openapi.yaml
-just openapi --check                 # fails on missing/stale output; never writes
-just openapi --output /tmp/api.yaml  # alternate destination
+just generate                        # regenerate OpenAPI and frontend contracts
+just contracts                       # verify API and frontend artifacts
+just schema-check                    # verify both SQL snapshots
 python scripts/healthcheck.py                          # readiness on localhost:5000
 bash scripts/start.sh                                  # ASGI server on port 5000, two workers
 bash scripts/run-tests.sh --ai                         # compact application tests
-bash scripts/run-checks.sh                             # lint, format, types, architecture, contracts
+bash scripts/run-checks.sh                             # lint, format, types, architecture
 bash scripts/run_backend_security.sh                   # locked dependency audit and Bandit
 just schema                                  # writes both SQL snapshots
 ```
 
-The exporter lives in `scripts/export_openapi.py`, alongside the other migration
-and development tools; it is excluded from the runtime image. Run it through
-the shell wrapper or `uv run python -m scripts.export_openapi` from the root.
+The exporter lives in `scripts/export_openapi.py`, alongside the other development tools; it is excluded from the runtime image. Run it through
+`just generate` or `uv run python -m scripts.export_openapi` from `backend/` for YAML alone.
 It needs the development dependencies, but no `.env`, credentials,
 database, running server, or external connections. It registers the actual
 routers with schema-only dependency declarations and uses the same OpenAPI
@@ -49,7 +48,7 @@ configuration and route-documentation plugin as the running app. Tests compare
 the full exported and runtime schemas. Permission-protected operations carry
 `x-flowform-rbac: {permission: ...}`, as consumed by FlowForm's existing frontend
 generator. Authentication and Problem Details documentation are retained.
-The wrapper also accepts the leading `--` forwarded by pnpm. `.redocly.yaml`
+`.redocly.yaml`
 preserves FlowForm's existing validation configuration.
 
 The test wrapper passes pytest options through, including `-k` and explicit test
@@ -59,15 +58,14 @@ It does not create or rebuild Docker services. Legacy Docker-only flags fail
 with an explanation. PostgreSQL tests still require an explicitly configured
 disposable `FLOWFORM_TEST_POSTGRES_URL`; the latency benchmark remains opt-in.
 
-Checks can also run individually, for example `bash scripts/run-checks.sh types
-contracts`. All selected checks run before the script returns a combined failure
+Checks can also run individually, for example `bash scripts/run-checks.sh types`. All selected checks run before the script returns a combined failure
 status. Application typing covers `app`, `tests` and `scripts`; FlowCheck package
 fixtures are checked separately. Architecture checks report regressions against
 HEAD through `flowcheck diff`.
 
 The schema exporter compiles PostgreSQL DDL from the registered ORM metadata
 without a connection or application settings. Both database snapshots are
-checked by the `contracts` gate. It supports `--output` and read-only `--check`.
+checked by `just schema-check`. It supports `--output` and read-only `--check`.
 Infrastructure applies these snapshots to fresh databases and owns roles,
 search paths and grants. The core snapshot includes deferred foreign keys
 and the initial permission catalogue.
@@ -92,14 +90,12 @@ directory is required. Do not bake `.env` or secrets into the image.
 The probe accepts `--url` and `--timeout`, and returns 0 only for HTTP 200.
 The image performs no schema migrations or permission seeding on startup.
 
-Generic PostgreSQL/TLS, versioned PostgreSQL baselines, operational validation and signing
-tools, structured logging, Auth0 packaging, cleanup scheduling templates and
-frontend contract fixtures are prepared here. See the [deployment adapter guide](../docs/development-workspace/migrations/migration-adapters.md)
-for commands, configuration and the remaining destination-repository work. Browser tracing
+See [runtime configuration](../docs/project-knowledge/backend/implementation/backend-configuration-patterns.md)
+for PostgreSQL, signing material and logging. Browser tracing
 headers (`traceparent`, `tracestate`, `baggage`) are allowed by CORS alongside
 the permission-token header.
 
-Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. The example environment selects separate local SQLite files with `DATABASE_CORE_URL` and `DATABASE_RESPONSE_URL`; for PostgreSQL, set either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; use `DATABASE_*_SSL_MODE=verify-full` for verified TLS). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
+Settings use the variable names the deployment already sets: a name splits on its first two underscores into prefix, group and field, so `FLOWFORM_AUTH0_MGMT_ID` is `settings.flowform.auth0.mgmt_id` and `DATABASE_CORE_APP_USER` is `settings.database.core.app_user` (see `app/core/settings.py`). Both databases are required. For the native runtime, supply each PostgreSQL database using either a `postgresql+asyncpg://` URL or `DATABASE_*_HOST`, `_NAME`, `_APP_USER` and `_APP_PASSWORD` (`_PORT` defaults to 5432; use `DATABASE_*_SSL_MODE=verify-full` for verified TLS). Secrets may also be Docker secret files in `/run/secrets` named after their variable. Environment variables override `.env`, which overrides secret files. `FLOWFORM_LOGGING_LEVEL` controls application logging and defaults to `INFO`.
 
 ## Architecture
 
@@ -123,7 +119,7 @@ design, separate from the implemented application described below.
 
 The health feature shows the routing, dependency injection, and error mapping conventions. As new features need shared services, construct them at startup and inject the existing instances with Litestar providers scoped to their consumers. Pass request-specific state to service methods.
 
-Keep request and response schemas in each feature's `schemas.py`. Features group related areas; one with several areas splits its routes, services and repositories into packages with one module per area. Routers use `path=""`, and each route carries its full path built from the module's `ROUTE` constant. Add `app/schemas` when a transport-independent schema is shared across features or workers.
+Keep request and response schemas in each feature's `schemas.py`. Features group related areas; one with several areas splits its routes, services and repositories into packages with one module per area. Routers use `path=""`, and each route carries its feature path built from the module's `ROUTE` constant. Add `app/schemas` when a transport-independent schema is shared across features or workers.
 
 FlowCheck enforces this structure from a declared definition,
 [architecture.toml](../tools/flowcheck/src/flowcheck/architecture.toml): the
@@ -140,10 +136,10 @@ The projects feature currently exposes four user-only operations:
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /projects` | Creates a project, default response-store record, system Owner role, permission assignments, and creator membership in one core transaction; returns 201 |
-| `GET /projects` | Lists projects where the user has active membership, newest first |
-| `GET /projects/{project_id}` | Reads a project through active membership; returns 404 when it is not visible |
-| `GET /projects/{project_id}/my-permissions` | Reads current project permissions, sorted by name; returns an empty list without an active grant |
+| `POST /api/v1/projects` | Creates a project, default response-store record, system Owner role, permission assignments, and creator membership in one core transaction; returns 201 |
+| `GET /api/v1/projects` | Lists projects where the user has active membership, newest first |
+| `GET /api/v1/projects/{project_id}` | Reads a project through active membership; returns 404 when it is not visible |
+| `GET /api/v1/projects/{project_id}/my-permissions` | Reads current project permissions, sorted by name; returns an empty list without an active grant |
 
 Machine tokens are refused by `require_user`. An active membership can read its
 project even without an assigned role. Permission inspection always reads the
@@ -215,13 +211,13 @@ security from the opts the authentication middleware reads: a bearer token is
 required by default, optional with `optional_auth`, and absent with
 `exclude_from_auth`.
 
-## Database initialization
+## Performance and submissions
 
 To measure the latency of the whole survey lifecycle (editing, publishing,
 links, respondent resolution, sessions and saves, results and export) against
-disposable Docker PostgreSQL, use the [API latency benchmark](../docs/project-knowledge/backend/implementation/api-latency.md).
+disposable Docker PostgreSQL, run `just profile-api latency`. See the [API latency benchmark](../docs/project-knowledge/backend/implementation/api-latency.md).
 For repeatable concurrent load, per-worker Tachyon profiles, allocation diagnostics
-and offline reports, run `just profile-api run`; see the
+and offline reports, run `just profile-api load`. Add `--profile` for a separate diagnostic pass. See the
 [performance and profiling guide](../docs/project-knowledge/backend/implementation/api-performance.md).
 
 Submission session/snapshot endpoints, signing and KMS configuration, response
@@ -229,9 +225,11 @@ recovery and retention are documented in
 [the submission endpoint contract](../docs/project-knowledge/backend/implementation/submission-endpoints.md).
 The frozen wire format is [profile 1](../docs/project-knowledge/backend/implementation/submission-profile-v1.md).
 
+## Database initialization
+
 Register core and response ORM models in `app/models/orm/__init__.py`. From the repository root run `just schema` to regenerate both fresh-install snapshots, including the initial permission catalogue. Infrastructure supplies ownership, search paths and grants.
 
-Never replay these snapshots over an existing database. This checkout has no Alembic revision history. Existing deployments require a separately reviewed upgrade. Use `bash scripts/seed-permissions.sh` from the backend directory to add missing permissions.
+Never replay these snapshots over an existing database. This checkout has no Alembic revision history. Existing deployments require a separately reviewed upgrade. Use `uv run --locked python -m app.database.seed_permissions` from the backend directory to add missing permissions.
 
 ## Checks
 
@@ -259,19 +257,19 @@ Architecture-aware analysis follows the ownership and lifecycle principles in
 
 ```sh
 uv sync --locked --group flowcheck
-uv run --group flowcheck flowcheck check
-uv run --group flowcheck flowcheck diff --format json
-uv run --group flowcheck flowcheck diff --base main
-uv run --group flowcheck flowcheck graph --format json
-uv run --group flowcheck flowcheck visualize     # interactive diagram: flowcheck-graph.html
-uv run --group flowcheck flowcheck locality      # import distances, a measurement
-uv run --group flowcheck flowcheck files         # metrics for every file: complexity, connections, findings
-uv run --group flowcheck flowcheck flow app/api/errors.py:90  # where a line's values come from
-uv run --group flowcheck flowcheck complexity    # a score per behaviour (route, startup, failure handling)
-uv run --group flowcheck flowcheck hotspots      # every measurement side by side; flags spots high in many
-uv run --group flowcheck flowcheck architecture  # declared structural rules and what they match
-uv run --group flowcheck flowcheck rules         # every rule and where it applies
-uv run --group flowcheck flowcheck contracts
+just flowcheck check
+just flowcheck diff --format json
+just flowcheck diff --base main
+just flowcheck graph --format json
+just flowcheck visualize     # interactive diagram: flowcheck-graph.html
+just flowcheck locality      # import distances, a measurement
+just flowcheck files         # metrics for every file: complexity, connections, findings
+just flowcheck flow app/api/errors.py:90  # where a line's values come from
+just flowcheck complexity    # a score per behaviour (route, startup, failure handling)
+just flowcheck hotspots      # every measurement side by side; flags spots high in many
+just flowcheck architecture  # declared structural rules and what they match
+just flowcheck rules         # every rule and where it applies
+just flowcheck contracts
 uv run --group flowcheck pytest ../tools/flowcheck/tests  # FlowCheck's own suite (minutes; only when changing FlowCheck)
 ```
 
@@ -302,11 +300,11 @@ Litestar integration and permission logic are separate.
 
 Authentication uses the official [Auth0 API SDK](https://github.com/auth0/auth0-api-python). The lockfile currently selects its `1.0.0b11` beta release. The SDK handles OIDC discovery, JWKS caching, RS256 signature verification, and standard access-token claim validation. The SDK's `verify_request()` handles bearer-header parsing and token verification. FlowForm validates the subject and exposes it directly as a string.
 
-Application construction lives in `app/core/app.py`, the composition root. `create_app()` reads top to bottom: it loads settings, constructs the shared HTTP client, the two database configs, telemetry and the permission and machine client guards in dependency order, then declares the Litestar app from them. The factory functions in `app/core/factory_functions.py` hold the configuration worth naming (`logging_config()`, `cors_config()`, `openapi_config()`), and `http_lifespan` there closes the HTTP client on shutdown. The SQLAlchemy plugin owns the database engines. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
+Application construction lives in `app/core/app.py`, the composition root. `create_app()` reads top to bottom: it loads settings, constructs the shared HTTP client, the two asyncpg pools, telemetry and the permission and machine client guards in dependency order, then declares the Litestar app from them. The factory functions in `app/core/factory_functions.py` hold the configuration worth naming (`logging_config()`, `cors_config()`, `openapi_config()`), and `http_lifespan` there closes the HTTP client on shutdown. Each worker owns one native pool per database. Discovery and key retrieval happen on the first verification and are cached by the SDK. Provider outages return HTTP 503, and invalid access tokens return HTTP 401.
 
 All database and authentication settings are required. Authentication applies to every route by default. Explicit public routes can declare `opt={"exclude_from_auth": True}`.
 
-Each feature exports its own `Router` instance, including its URL prefix and tags. `app/api/routers.py` only collects those routers. Resource authorization uses the `require_permission` guard callable, which delegates to the startup-created `PermissionGuard` in application state. Routes declare what they need through `opt`:
+Feature routers declare resource paths and tags. `app/api/routers.py` mounts them under `/api/v1`. Resource authorization uses the `require_permission` guard callable, which delegates to the startup-created `PermissionGuard` in application state. Routes declare what they need through `opt`:
 
 ```python
 @get(
@@ -342,11 +340,11 @@ Survey and project contracts, the permission query, Auth0 Management API operati
 
 `create_app()` builds logging, plugins and lifespans in place and declares the app with them. Ordinary Python logging writes to stderr at `FLOWFORM_LOGGING_LEVEL`, independently of telemetry.
 
-`configure_observability(settings, engines)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists unless `FLOWFORM_TRACING_ENABLED` is true; it is false by default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and both SQLAlchemy engines. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
+`configure_observability(settings)` in `app/integrations/observability.py` returns Litestar's [OpenTelemetry plugin](https://docs.litestar.dev/latest/reference/plugins/opentelemetry.html) and one instrumentation/cleanup lifespan. It returns empty plugin and lifespan lists unless `FLOWFORM_TRACING_ENABLED` is true; it is false by default. Enabled workers share one SDK resource between trace and log providers, use batch OTLP/gRPC exporters, and instrument HTTPX and asyncpg. The official [LoggingInstrumentor](https://opentelemetry-python-contrib.readthedocs.io/en/latest/instrumentation/logging/logging.html) installs and removes the OTLP log handler; it captures active trace and span IDs without adding correlation fields to every Python log record.
 
 Use standard process environment variables for service resources, exporters, sampling and attribute limits; see `.env.example`. Set `OTEL_SERVICE_NAME=flowform-api` explicitly (otherwise the SDK uses its default service name). The SDK reads the process environment, so use `uv run --env-file .env ...` for values stored in `.env`.
 
-Request spans use method-only names such as `GET`, avoiding resource IDs in span names without custom middleware. Health and metrics paths and ASGI send/receive spans are excluded. Readiness database queries suppress instrumentation. SQL bind parameter values are omitted by the standard SQLAlchemy instrumentor; literal SQL remains visible.
+Request spans use method-only names such as `GET`, avoiding resource IDs in span names without custom middleware. Health and metrics paths and ASGI send/receive spans are excluded. Readiness database queries suppress instrumentation. SQL bind parameter values are omitted by the asyncpg instrumentor; literal SQL remains visible.
 
 Export has no application privacy filter: URLs (including query strings), client addresses, log messages, nested attributes and exception details can contain sensitive data. Keep it disabled for real traffic until an export privacy policy and reliable sanitization boundary are in place. Method-only span names and SQL bind parameters do not provide that boundary.
 
@@ -354,24 +352,24 @@ When enabling OTLP, configure Alloy to forward logs to Loki and traces to Tempo,
 
 Use `logging.getLogger(__name__)` for logs, `trace.get_tracer(__name__)` for spans, and the normal named `audit_log` from `app.integrations.observability` for best-effort audit events. Durable audit records belong in the database.
 
-Initialization assumes one app factory call per worker and no other owner of global OpenTelemetry providers or instrumentors. Shutdown removes instrumentors and flushes both providers; it does not reset SDK globals for another app instance. Tests explicitly reset both trace and logging globals between apps. The locked SQLAlchemy 2.1 release is covered by integration tests, with the instrumentor's outdated `<2.1` dependency check bypassed.
+Initialization assumes one app factory call per worker and no other owner of global OpenTelemetry providers or instrumentors. Shutdown removes instrumentors and flushes both providers; it does not reset SDK globals for another app instance. Tests explicitly reset both trace and logging globals between apps.
 
 ## Public surveys, AI drafts and submission management
 
-- `GET /respondent/surveys?page=1&page_size=20` lists public survey metadata
+- `GET /api/v1/respondent/surveys?page=1&page_size=20` lists public survey metadata
   anonymously (maximum page size 100), including public surveys awaiting publication.
-- `POST /surveys/ai-import` takes `{"prompt":"..."}` from a signed-in user and
+- `POST /api/v1/surveys/ai-import` takes `{"prompt":"..."}` from a signed-in user and
   returns `{"content":...}` validated against the current survey document schema.
   It creates no database records. Set `FLOWFORM_OPENAI_API_KEY` and optionally
   `FLOWFORM_OPENAI_MODEL` (default `gpt-4.1-mini`). Missing configuration or a
   failed/invalid provider response returns 503. Provider response storage is disabled.
-- `POST /projects/{project_id}/surveys/{survey_id}/submissions/export` downloads
+- `POST /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/export` downloads
   CSV (default) or JSON. Its body accepts `format`, `session_ids` (optional;
   an empty list exports nothing), and `include_decrypted_answer_values` (default
   false). Rows describe each session's survey fields; values and answer states
   appear only when requested. Exports over 10,000 sessions return 422 rather
   than a truncated file. CSV protects text cells against spreadsheet formulas.
-- `DELETE /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}`
+- `DELETE /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}`
   erases the encrypted response before deleting core session metadata and returns
   204. It preserves the subject and link consumption state. A locator-only marker
   with no answer data remains at the maximum revision to block outstanding save

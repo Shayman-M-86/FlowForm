@@ -5,7 +5,7 @@
  * Puts the FlowForm user UUID into every access token, so the API never
  * translates an Auth0 identity into a user while handling a request.
  *
- * - On the first sign-in, calls FlowForm's POST /users/provision with a
+ * - On the first sign-in, calls FlowForm's POST /api/v1/users/provision with a
  *   client-credentials token, then saves the returned UUID in app_metadata.
  * - Later sign-ins and refresh-token exchanges read the UUID from app_metadata
  *   and never call FlowForm.
@@ -41,7 +41,7 @@ exports.onExecutePostLogin = async (event, api) => {
 };
 
 async function provision(event, api) {
-  const response = await fetch(`${event.secrets.FLOWFORM_API_URL}/users/provision`, {
+  const response = await fetch(`${event.secrets.FLOWFORM_API_URL}/api/v1/users/provision`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${await provisionerToken(event, api)}`,

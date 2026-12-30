@@ -26,7 +26,7 @@ export function useSubjects(
     queryKey: [...subjectKeys.list(projectId ?? 0), params] as const,
     enabled: projectId != null && projectId > 0,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/subjects', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/subjects', {
         params: { path: { project_id: projectId! }, query: params },
       })
       if (error) throw error
@@ -41,7 +41,7 @@ export function useSubject(projectId: number | null, subjectId: string | null) {
     queryKey: subjectKeys.detail(projectId ?? 0, subjectId ?? ''),
     enabled: projectId != null && projectId > 0 && subjectId != null,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/subjects/{subject_id}', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/subjects/{subject_id}', {
         params: { path: { project_id: projectId!, subject_id: subjectId! } },
       })
       if (error) throw error
@@ -55,7 +55,7 @@ export function useUpdateSubject(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ subjectId, body }: { subjectId: string; body: { subject_code: string } }) => {
-      const { data, error } = await apiClient.PATCH('/projects/{project_id}/subjects/{subject_id}', {
+      const { data, error } = await apiClient.PATCH('/api/v1/projects/{project_id}/subjects/{subject_id}', {
         params: { path: { project_id: projectId, subject_id: subjectId } },
         body,
       })
@@ -78,7 +78,7 @@ export function useParticipants(
     queryKey: [...participantKeys.list(projectId ?? 0), params] as const,
     enabled: projectId != null && projectId > 0,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/participants', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/participants', {
         params: { path: { project_id: projectId! }, query: params },
       })
       if (error) throw error
@@ -92,7 +92,7 @@ export function useCreateParticipant(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: components['schemas']['CreateParticipantRequest']) => {
-      const { data, error } = await apiClient.POST('/projects/{project_id}/participants', {
+      const { data, error } = await apiClient.POST('/api/v1/projects/{project_id}/participants', {
         params: { path: { project_id: projectId } },
         body,
       })
@@ -110,7 +110,7 @@ export function useUpdateParticipant(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ participantId, body }: { participantId: string; body: components['schemas']['UpdateParticipantRequest'] }) => {
-      const { data, error } = await apiClient.PATCH('/projects/{project_id}/participants/{participant_id}', {
+      const { data, error } = await apiClient.PATCH('/api/v1/projects/{project_id}/participants/{participant_id}', {
         params: { path: { project_id: projectId, participant_id: participantId } },
         body,
       })
@@ -128,7 +128,7 @@ export function useDeleteParticipant(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (participantId: string) => {
-      const { error } = await apiClient.DELETE('/projects/{project_id}/participants/{participant_id}', {
+      const { error } = await apiClient.DELETE('/api/v1/projects/{project_id}/participants/{participant_id}', {
         params: { path: { project_id: projectId, participant_id: participantId } },
       })
       if (error) throw error

@@ -130,7 +130,7 @@ not enforce that separation.
 ## Repository status
 
 These documents are the revised design contract. The existing
-[ORM schema](../../../../backend/app/models/orm/SCHEMA.md), [response mapping](../../../../backend/app/models/orm/encrypted_response.py),
+[ORM schema](../../../../backend/app/models/orm/), [response mapping](../../../../backend/app/models/orm/encrypted_response.py),
 [session mapping](../../../../backend/app/models/orm/submission_session.py) and
 [protocol scaffold](../../../../backend/app/capabilities/encryption/protocol.py) still
 describe the earlier individual-answer design and must be updated separately.

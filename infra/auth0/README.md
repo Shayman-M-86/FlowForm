@@ -7,7 +7,7 @@ API calls. No tenant credentials or npm dependencies are required.
    a dedicated machine-to-machine client for that audience and only that scope.
 2. Set `FLOWFORM_AUTH0_PROVISIONING_CLIENT_ID` on the backend to that client ID.
    Bring up the backend before activating the Action: first sign-ins depend on
-   its `/users/provision` endpoint being reachable from Auth0.
+   its `/api/v1/users/provision` endpoint being reachable from Auth0.
 3. Create a Post-Login Action (trigger v3) with `actions/provision-user.js`, using a supported
    tenant runtime that provides `fetch` and `AbortSignal.timeout`. Set the five
    required Action secrets. Use `AUTH0_DOMAIN` for the tenant hostname,

@@ -1,6 +1,7 @@
+from litestar import Router
 from app.features.health.routes import router as health_router
 from app.features.surveys.routes import router as survey_router
 from app.features.projects.routes import router as project_router
 from app.features.project_members.routes import router as members_router
 from app.features.project_invitations.routes import router as invitations_router
-routers = [health_router, survey_router, project_router, members_router, invitations_router]
+routers = [Router(path="/api/v1", route_handlers=[health_router, survey_router, project_router, members_router, invitations_router])]

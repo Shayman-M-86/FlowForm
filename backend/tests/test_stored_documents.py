@@ -6,6 +6,7 @@ the answer definitions the version stores."""
 import asyncio
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
@@ -19,9 +20,8 @@ from app.models.orm.survey import SurveyDocument
 from app.models.schema.responses import stored_document
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SurveyId, SurveyVersionId
-from tests.latency_support import survey_data
 
-DOCUMENT = SurveyContent.model_validate(survey_data(5)[0])
+DOCUMENT = SurveyContent.model_validate(json.loads((Path(__file__).parent / "fixtures/frontend-contracts.json").read_text())["survey_document"])
 NOW = datetime.now(UTC)
 
 

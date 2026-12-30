@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -13,10 +14,10 @@ from litestar.plugins.opentelemetry import OpenTelemetryPlugin
 from litestar.testing import TestClient
 from opentelemetry import metrics, trace
 from opentelemetry._logs import get_logger_provider
+from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
-from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider
@@ -34,12 +35,11 @@ from opentelemetry.test.globals_test import (
 )
 from opentelemetry.trace import SpanKind, StatusCode
 from pydantic import SecretStr
-from sqlalchemy import text
 
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.core.app import create_app
-from app.database.sessions import DbSession
+from app.database.native import DbConnection
 from app.integrations.observability import audit_log
 from app.models.schema.types import UserId
 from tests.conftest import connection as fake_connection
@@ -94,24 +94,28 @@ def test_telemetry_is_disabled_by_default(monkeypatch):
     app = create_app(make_settings())
     assert not any(isinstance(p, OpenTelemetryPlugin) for p in app.plugins)
     with TestClient(app) as client:
-        assert client.get("/health/live").status_code == 200
+        assert client.get("/api/v1/health/live").status_code == 200
         assert not otel_handlers()
         assert logging.getLogger().handlers  # Ordinary local logging still works.
     assert not isinstance(trace.get_tracer_provider(), TracerProvider)
 
 
-def test_method_only_request_names_and_parameterized_query_spans(traced_app, exporters):
+@pytest.mark.skipif("FLOWFORM_TEST_POSTGRES_URL" not in os.environ, reason="requires PostgreSQL")
+def test_method_only_request_names_and_parameterized_query_spans(exporters):
+    url = os.environ["FLOWFORM_TEST_POSTGRES_URL"]
+    traced_app = create_app(make_settings(url, url, tracing={"enabled": True}))
+
     @get("/probe/{item:int}", opt={"exclude_from_auth": True})
-    async def probe(item: int, core_session: DbSession) -> None:
-        await core_session.execute(text("SELECT :secret"), {"secret": SECRET_PARAMETER})
+    async def probe(item: int, core_conn: DbConnection) -> None:
+        await core_conn.fetchval("SELECT $1::text", SECRET_PARAMETER)
 
     traced_app.register(probe)
     assert any(isinstance(p, OpenTelemetryPlugin) for p in traced_app.plugins)
     with TestClient(traced_app) as client:
         for item in (7, 8):
             assert client.get(f"/probe/{item}").status_code == 200
-        assert client.get("/health/live").status_code == 200
-        assert client.get("/health/ready").status_code == 200
+        assert client.get("/api/v1/health/live").status_code == 200
+        assert client.get("/api/v1/health/ready").status_code == 200
 
     # Shutdown flushes the batch processor.
     spans = exporters.spans.get_finished_spans()
@@ -121,10 +125,10 @@ def test_method_only_request_names_and_parameterized_query_spans(traced_app, exp
 
     # No ASGI send/receive spans, and no spans for health probes or their queries.
     assert not any(" http " in s.name for s in spans)
-    assert not any("/health" in s.name for s in spans)
+    assert not any("/api/v1/health" in s.name for s in spans)
     assert not any(s.attributes.get("db.statement") == "SELECT 1" for s in spans)
 
-    queries = [s for s in spans if s.attributes.get("db.statement") == "SELECT ?"]
+    queries = [s for s in spans if s.attributes.get("db.statement") == "SELECT $1::text"]
     assert len(queries) == 2
     assert {q.parent.span_id for q in queries} == {s.context.span_id for s in servers}
     assert SECRET_PARAMETER not in attribute_values(queries)
@@ -139,7 +143,7 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
     @get("/logged", opt={"exclude_from_auth": True})
     async def logged() -> None:
         logging.getLogger("flowform.probe").info("Probe logged", extra={"resource_type": "survey"})
-        logging.getLogger("sqlalchemy.engine").warning("Third-party warning")
+        logging.getLogger("asyncpg").warning("Third-party warning")
         logging.getLogger("flowform.probe").debug("Below the level")
         audit_log.warning("Permission denied", extra={"resource_type": "survey"})
 
@@ -155,7 +159,7 @@ def test_logs_are_exported_with_the_trace_of_their_request(traced_app, exporters
 
     for body, logger in (
         ("Probe logged", "flowform.probe"),
-        ("Third-party warning", "sqlalchemy.engine"),
+        ("Third-party warning", "asyncpg"),
         ("Permission denied", "flowform.audit"),
     ):
         record = records[body]
@@ -181,8 +185,7 @@ def test_basic_metrics_use_the_shared_resource_and_exclude_health(traced_app, ex
     traced_app.register(probe)
     with TestClient(traced_app) as client:
         assert client.get("/metric-probe").status_code == 200
-        assert client.get("/health/live").status_code == 200
-        assert client.get("/health/ready").status_code == 200
+        assert client.get("/api/v1/health/live").status_code == 200
         data = exporters.metrics.get_metrics_data()
         assert data is not None
         meter_provider = metrics.get_meter_provider()
@@ -255,11 +258,11 @@ def test_outbound_http_is_traced_and_instrumentation_is_removed_on_shutdown(trac
     with TestClient(traced_app) as client:
         assert client.get("/outbound").status_code == 200
         assert HTTPXClientInstrumentor().is_instrumented_by_opentelemetry
-        assert SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
+        assert AsyncPGInstrumentor().is_instrumented_by_opentelemetry
         assert LoggingInstrumentor().is_instrumented_by_opentelemetry
 
     assert not HTTPXClientInstrumentor().is_instrumented_by_opentelemetry
-    assert not SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
+    assert not AsyncPGInstrumentor().is_instrumented_by_opentelemetry
     assert not LoggingInstrumentor().is_instrumented_by_opentelemetry
     spans = exporters.spans.get_finished_spans()
     [server] = [s for s in spans if s.kind is SpanKind.SERVER]

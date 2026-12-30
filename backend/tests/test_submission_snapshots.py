@@ -267,7 +267,7 @@ def test_invalid_answers_never_reach_persistence(monkeypatch, credential):
     database.acquire.assert_not_called()
 
 
-SAVE = "/respondent/submission-sessions/current/snapshot"
+SAVE = "/api/v1/respondent/submission-sessions/current/snapshot"
 
 
 def test_http_snapshot_uses_its_credential_without_auth0_and_refuses_malformed_requests(feature_client, monkeypatch):

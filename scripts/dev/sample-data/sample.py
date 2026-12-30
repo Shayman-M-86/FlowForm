@@ -16,8 +16,8 @@ def request(client, method, path, body=None):
 
 def publish(client):
     slug = "sample-" + secrets.token_hex(5)
-    project = request(client, "POST", "/projects", {"name": "Local sample", "slug": slug})
-    surveys = f"/projects/{project['id']}/surveys"
+    project = request(client, "POST", "/api/v1/projects", {"name": "Local sample", "slug": slug})
+    surveys = f"/api/v1/projects/{project['id']}/surveys"
     survey = request(client, "POST", surveys, {"title": "Quick survey", "visibility": "general", "public_slug": slug})
     versions = f"{surveys}/{survey['id']}/versions"
     existing = request(client, "GET", versions)
@@ -70,7 +70,7 @@ def main():
             slug = publish(client)
         print(f"Published http://localhost:5174/s/{slug}", flush=True)
     if mode != "core":
-        with httpx.Client(base_url=base + "/respondent/", timeout=30, trust_env=False) as client:
+        with httpx.Client(base_url=base + "/api/v1/respondent/", timeout=30, trust_env=False) as client:
             submit(client, slug)
         print("Sample response completed.")
 

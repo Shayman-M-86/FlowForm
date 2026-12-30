@@ -3,80 +3,52 @@
 import asyncio
 import json
 import logging
+import os
 import sys
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from pydantic import SecretStr
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 import app.core.app as composition
+import msgspec
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.capabilities.survey_invitations.welcome import SurveyIntro
-from app.core.settings import Settings
 from app.features.surveys.services.compilation import compile_claim
 from app.features.surveys.services.links import link_url
-from app.integrations.kms import KMS
-from app.models.orm import EncryptedResponse, Project, ResponseStore, SubmissionSession, Survey, SurveyKeyVersion, SurveyLink, SurveyVersion
+from app.models.orm import (
+    EncryptedResponse,
+    Project,
+    ResponseStore,
+    SubmissionSession,
+    Survey,
+    SurveyKeyVersion,
+    SurveyLink,
+    SurveyVersion,
+)
+from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
-from app.models.schema.survey_document.answers import StringAnswer
 from app.models.schema.types import SurveyKeyVersionId
+from pydantic import SecretStr
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from .monitoring import instrument
-from .support import FIELDS, RUNTIME, Wrapping, survey_data
+from .monitoring import MeasuredDatabase, instrument
+from .support import LocalKMS, settings, survey_data
 
+FIELDS = int(os.environ["FLOWFORM_PERF_FIELDS"])
+SURVEY = os.environ["FLOWFORM_PERF_SURVEY"]
+RUNTIME = json.loads(Path("/results/runtime.json").read_text())
 CORE = "postgresql+asyncpg://postgres:benchmark@db/new_core"
 RESPONSE = "postgresql+asyncpg://postgres:benchmark@db/new_response"
 
 
-class LocalKMS(KMS):
-    def __init__(self, *args, **kwargs):
-        super().__init__("test", enabled=False)
-        self.wrapping = Wrapping()
-
-    @asynccontextmanager
-    async def connected(self):
-        yield self
-
-    async def encrypt(self, key_id, plaintext, context):
-        value = self.wrapping.encrypt(key_id, plaintext, context)
-        return value["CiphertextBlob"], value["KeyId"]
-
-    async def decrypt(self, key_arn, ciphertext, context):
-        return self.wrapping.decrypt(key_arn, ciphertext, context)["Plaintext"]
-
-
-def settings():
-    private = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(RUNTIME["signing"]))
-    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
-    return Settings(
-        _env_file=None,
-        flowform={
-            "env": "test",
-            "auth0": {"domain": "benchmark.invalid", "audience": "benchmark"},
-            "server": {"site_url": "https://benchmark.invalid"},
-            "permission": {"signing_secret": RUNTIME["secret"]},
-            "encryption": {"kms_key_arn": "benchmark-encryption", "linkage_kms_key_arn": "benchmark-linkage"},
-            "submission": {"signing_private_key": pem, "environment": "comparison"},
-            "cache": {"name": "flowform-perf", "capacity": 1000},
-            "logging": {"level": "WARNING"},
-            "tracing": {"enabled": False},
-        },
-        database={"core": {"url": CORE}, "response": {"url": RESPONSE}},
-    )
-
-
 def base_app():
-    composition.KMS = LocalKMS
+    composition.KMS = lambda *_: LocalKMS(RUNTIME["root"])
+    composition.NativeDatabase = MeasuredDatabase
     logging.getLogger("uvicorn.access").disabled = True
-    return composition.create_app(settings())
+    return composition.create_app(settings(RUNTIME, CORE, RESPONSE, "flowform-perf"))
 
 
 async def seed():
@@ -91,7 +63,7 @@ async def seed():
         survey = Survey(project_id=project.id, title="Comparison survey", visibility="link_only", default_response_store_id=store.id)
         session.add(survey)
         await session.flush()
-        raw, answers = survey_data()
+        raw, answers = survey_data(FIELDS, SURVEY)
         content = SurveyContent.model_validate(raw)
         version = SurveyVersion(
             survey_id=survey.id,
@@ -102,7 +74,10 @@ async def seed():
             answer_definitions=compile_claim(content),
         )
         session.add(version)
-        session.add(await SurveyKeys(LocalKMS(), "comparison", "benchmark-encryption", "benchmark-linkage").create(survey.id, SurveyKeyVersionId(1)))
+        key = await SurveyKeys(LocalKMS(RUNTIME["root"]), "comparison", "benchmark-encryption", "benchmark-linkage").create(
+            survey.id, SurveyKeyVersionId(1)
+        )
+        session.add(SurveyKeyVersion(**msgspec.structs.asdict(key)))
         await session.flush()
         survey.published_version_id = version.id
         link = SurveyLink(project_id=project.id, survey_id=survey.id, name="Comparison", assignment_source="manual")
@@ -118,7 +93,7 @@ async def seed():
 
 async def verify():
     core, response = create_async_engine(CORE), create_async_engine(RESPONSE)
-    recovery = ResponseRecovery(SurveyKeys(LocalKMS(), "comparison", "benchmark-encryption", "benchmark-linkage"), "response")
+    recovery = ResponseRecovery(SurveyKeys(LocalKMS(RUNTIME["root"]), "comparison", "benchmark-encryption", "benchmark-linkage"), "response")
     async with async_sessionmaker(core)() as cs, async_sessionmaker(response)() as rs:
         records = (await cs.scalars(select(SubmissionSession).order_by(SubmissionSession.started_at.desc()).limit(1000))).all()
         checked = False
@@ -133,7 +108,7 @@ async def verify():
             snapshot = await recovery.decrypt(record, key, row, locator)
             if len(snapshot.answers) != FIELDS:
                 continue
-            if not all(isinstance(answer, StringAnswer) and answer.answer_value == "A" * 64 for answer in snapshot.answers):
+            if snapshot != msgspec.convert({"answers": survey_data(FIELDS, SURVEY)[1]}, SubmissionSnapshot):
                 raise RuntimeError("Decrypted answers differ from the seeded values")
             if b"A" * 64 in row.encrypted_payload:
                 raise RuntimeError("Plaintext appears in stored ciphertext")

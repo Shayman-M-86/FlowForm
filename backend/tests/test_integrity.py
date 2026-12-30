@@ -5,8 +5,7 @@ import asyncio
 from uuid import UUID
 
 import pytest
-from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, UniqueViolationError
-from sqlalchemy.exc import IntegrityError
+from asyncpg.exceptions import CheckViolationError, ForeignKeyViolationError, IntegrityConstraintViolationError, UniqueViolationError
 
 from app.database.integrity import constraint_errors, violated_constraint
 from app.features.account import repository as account
@@ -48,14 +47,14 @@ def test_native_asyncpg_preserves_mapped_causes_and_unmapped_failures():
 
 def test_anything_else_is_re_raised_unchanged():
     for error in [
-        IntegrityError("write", {}, Exception()),
-        IntegrityError("write", {}, Exception("known")),
+        UniqueViolationError(),
+        UniqueViolationError("known"),
         integrity_error(UniqueViolationError, "unexpected"),
     ]:
-        with pytest.raises(IntegrityError) as raised, constraint_errors({"known": ValueError}):
+        with pytest.raises(IntegrityConstraintViolationError) as raised, constraint_errors({"known": ValueError}):
             raise error
         assert raised.value is error and raised.value.__cause__ is None
-    assert violated_constraint(IntegrityError("write", {}, Exception())) is None
+    assert violated_constraint(UniqueViolationError()) is None
     other = RuntimeError("connection failed")
     with pytest.raises(RuntimeError) as raised, constraint_errors({"known": ValueError}):
         raise other
@@ -81,7 +80,7 @@ def test_every_translated_constraint_is_explicitly_named_in_the_orm():
 class Refusing:
     """A session whose every statement the database refuses on one constraint."""
 
-    def __init__(self, error: IntegrityError) -> None:
+    def __init__(self, error: IntegrityConstraintViolationError) -> None:
         self.error = error
 
     async def execute(self, statement, *args):
@@ -138,11 +137,11 @@ WRITES = [
 
 def test_repository_writes_translate_their_constraints_and_propagate_others():
     for write, constraints in WRITES:
-        for driver, constraint, expected in [*constraints, (UniqueViolationError, "unexpected_constraint", IntegrityError)]:
+        for driver, constraint, expected in [*constraints, (UniqueViolationError, "unexpected_constraint", IntegrityConstraintViolationError)]:
             error = integrity_error(driver, constraint)
             with pytest.raises(expected) as raised:
                 asyncio.run(write(connection(Refusing(error))))
-            if expected is IntegrityError:
+            if expected is IntegrityConstraintViolationError:
                 assert raised.value is error and raised.value.__cause__ is not error
             else:
                 assert raised.value.__cause__ is error, constraint

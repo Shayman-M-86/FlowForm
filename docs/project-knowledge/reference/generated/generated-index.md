@@ -5,7 +5,7 @@ document_type: generated
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [meta]
 related_code: []
 related_docs: ["Reference documentation"]

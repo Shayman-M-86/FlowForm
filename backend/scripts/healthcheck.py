@@ -8,7 +8,7 @@ from urllib.request import urlopen
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="http://127.0.0.1:5000/health/ready")
+    parser.add_argument("--url", default="http://127.0.0.1:5000/api/v1/health/ready")
     parser.add_argument("--timeout", type=float, default=3)
     args = parser.parse_args()
     try:

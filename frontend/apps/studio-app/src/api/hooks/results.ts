@@ -9,7 +9,7 @@ export function useSubmissions(projectId: number, surveyId: number, { page = 1, 
     enabled: projectId > 0 && surveyId > 0,
     refetchInterval: query => liveResultsPollInterval(query.state.data?.items),
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/surveys/{survey_id}/submissions', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions', {
         params: { path: { project_id: projectId, survey_id: surveyId }, query: { page, page_size: pageSize } },
       })
       if (error) throw error
@@ -23,7 +23,7 @@ export function useDeleteSession(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (sessionId: string) => {
       const { error } = await apiClient.DELETE(
-        '/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}',
         {
           params: {
             path: { project_id: projectId, survey_id: surveyId, session_id: sessionId },
@@ -47,7 +47,7 @@ export function useExportResults(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async ({ body, filename }: ExportParams) => {
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/submissions/export',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/export',
         {
           params: { path: { project_id: projectId, survey_id: surveyId } },
           body,

@@ -1,11 +1,17 @@
 # flowcheck
 
-Deterministic, architecture-aware static analysis of FlowForm's `app/`, based on
-[CLAUDE.md](../../backend/CLAUDE.md) and the
-[analysis brief](../../docs/development-workspace/ideas/flowcheck-context.md). It is
-development tooling: the API does not import it or need its dependencies. It
-never imports or runs application code, calls an AI model, opens a database, or
-profiles runtime behaviour.
+FlowCheck analyses `backend/app/` statically. The [backend conventions](../../backend/CLAUDE.md)
+describe the service boundary. Routes delegate to feature services, including
+thin forwarding methods. Application-scoped services receive request-scoped
+asyncpg connections as method arguments. The seed command and submission
+cleanup entry point run outside HTTP. The analyser also recognises SQLAlchemy
+in isolated test fixtures. This does not imply a runtime session dependency.
+
+Use `just flowcheck query effects NAME` to trace reads, writes and transaction
+ownership. Inspect evidence before suppressing a finding. For example, a repeated
+grant lookup may be necessary after a write. Keep the check at that boundary
+and document any exception locally. Review path exemptions in
+`backend/pyproject.toml` and route guarantees in `src/flowcheck/system.toml`.
 
 ## FlowForm workspace
 
@@ -35,24 +41,24 @@ From anywhere in the repository (see the install note below):
 
 ```sh
 uv sync --locked --directory backend --group flowcheck
-flowcheck check                 # every finding in app/
-flowcheck check --full          # rebuild the persistent model and check from scratch
-flowcheck diff                  # only what this change introduces
-flowcheck diff --base main --format json
-flowcheck graph --format json   # semantic execution graph
-flowcheck visualize             # interactive diagram: flowcheck-graph.html
-flowcheck locality              # import distances by domain and chain
-flowcheck files                 # metrics for every file (--sort consumers, ...)
-flowcheck flow app/api/errors.py:90  # where a line's values come from, what decides it runs
-flowcheck complexity            # a score per behaviour and per function, by all it runs
-flowcheck hotspots              # every measurement side by side; spots high in many at once
-flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
-flowcheck query -h               # questions about the code: where, who calls, how connected
-flowcheck suggest               # improvements worth considering (never failures)
-flowcheck suggest --category modernisation --confidence high
-flowcheck architecture          # declared rules and what they match
-flowcheck contracts             # reviewed security models
-flowcheck rules                 # the rule registry as a table
+just flowcheck check                 # every finding in app/
+just flowcheck check --full          # rebuild the persistent model and check from scratch
+just flowcheck diff                  # only what this change introduces
+just flowcheck diff --base main --format json
+just flowcheck graph --format json   # semantic execution graph
+just flowcheck visualize             # interactive diagram: flowcheck-graph.html
+just flowcheck locality              # import distances by domain and chain
+just flowcheck files                 # metrics for every file (--sort consumers, ...)
+just flowcheck flow app/api/errors.py:90  # where a line's values come from, what decides it runs
+just flowcheck complexity            # a score per behaviour and per function, by all it runs
+just flowcheck hotspots              # every measurement side by side; spots high in many at once
+just flowcheck dimensions app/integrations/observability.py  # why a function is complex, by cause
+just flowcheck query -h               # questions about the code: where, who calls, how connected
+just flowcheck suggest               # improvements worth considering (never failures)
+just flowcheck suggest --category modernisation --confidence high
+just flowcheck architecture          # declared rules and what they match
+just flowcheck contracts             # reviewed security models
+just flowcheck rules                 # the rule registry as a table
 ```
 
 Run the examples with `just flowcheck` from any checkout directory.
@@ -86,7 +92,7 @@ JSON output records the provider versions used.
 
 ## Persistent repository model
 
-`flowcheck check` maintains `.flowcheck/index.sqlite`, a local derived index
+`just flowcheck check` maintains `.flowcheck/index.sqlite`, a local derived index
 ignored by Git. The editor worker uses the same indexed check. It requires no
 database server or additional background process. `diff` continues to analyse
 its two isolated Git snapshots and never publishes either into the working
@@ -157,8 +163,8 @@ SQLite revision instead of coordinating a second cache.
 Add `--timings` to inspect how long Flow Check itself takes:
 
 ```sh
-flowcheck check --timings
-flowcheck diff --timings --format json > /tmp/flowcheck-timings.json
+just flowcheck check --timings
+just flowcheck diff --timings --format json > /tmp/flowcheck-timings.json
 ```
 
 Text output appends stage and check tables, each sorted by total elapsed time,
@@ -450,7 +456,7 @@ captured name) and restricts them with a small set of primitives:
 
 Constraints apply to files that do not exist yet: a new feature or
 integration inherits them. Importers in the target's own group are not its
-consumers. `flowcheck architecture` lists each constraint with the files and
+consumers. `just flowcheck architecture` lists each constraint with the files and
 groups it currently matches, so a mistyped pattern shows up as "matches nothing
 yet". An invalid declaration names the rule and constraint and stops the run.
 Rules about what a file contains (FF-R3-009: a routes module holds only route
@@ -471,11 +477,11 @@ imports count.
 `check` and `diff` report `internal_imports`, `import_distance_total`,
 `import_distance_max`, `cross_domain_imports` (imports between different
 features or layers) and `composition_distance_max` for the files in scope, and
-`diff` shows each change against the base revision. `flowcheck locality`
+`diff` shows each change against the base revision. `just flowcheck locality`
 breaks them down by domain, lists the furthest imports, each module's chain
 from the composition root and its consumers (`--format json` for everything).
 
-`flowcheck files` reports the same kind of numbers for each file: syntax tokens,
+`just flowcheck files` reports the same kind of numbers for each file: syntax tokens,
 functions, cognitive complexity and its most complex function; app files it
 imports and that import it, external packages, and instability (imports ÷
 (imports + consumers): 0 for a file only depended on, so costly to change, 1
@@ -483,7 +489,7 @@ for one that only depends on others); its furthest import, cross-domain
 imports and composition distance; and its errors and warnings. Sort by any
 column with `--sort`; `--format json` adds each file's role and domain.
 
-`flowcheck complexity` scores whole behaviours: each route (its guard and
+`just flowcheck complexity` scores whole behaviours: each route (its guard and
 handler), startup, each lifespan, and the handling of a raised exception (every
 callback Litestar runs for it). For each it counts the app functions the
 behaviour runs, their files, summed cognitive complexity, conditions, the
@@ -555,10 +561,10 @@ translation and dynamic lookups such as `getattr`, `__mro__` or
 most concentrated region is the run of 3-20 consecutive statements, with
 everything nested in them, maximising weight / statements^0.75. Its score is
 the `concentration` hotspot measurement, its lines are shown by
-`flowcheck hotspots`, and hotspot findings name it when it is only part of the
+`just flowcheck hotspots`, and hotspot findings name it when it is only part of the
 function.
 
-`flowcheck hotspots` puts every measurement side by side, for each function
+`just flowcheck hotspots` puts every measurement side by side, for each function
 (cognitive and structural complexity, concentration, expression overhead,
 conditions, reach, fan-out, fan-in, delegation cost, the independent inputs its result depends
 on, syntax tokens) and each file (complexity,
@@ -634,7 +640,7 @@ cost, including a flat fan-out. The default delegation limit is 4.
 
 Each function's JSON row includes `contribution`: its classification, returned
 expression `return_tokens`, executable `body_tokens`, meaningful `steps`, call sites,
-references and `delegation_cost`. Character counts remain informational only. `flowcheck query metrics` exposes the same
+references and `delegation_cost`. Character counts remain informational only. `just flowcheck query metrics` exposes the same
 assessment. Besides the aggregate delegation budget, FF-R1-002 reviews an
 isolated same-module helper when its own reading cost is at least 0.75. Thus a
 one-off tiny check can warn even when its caller's total delegation is low;
@@ -775,8 +781,8 @@ where it may not be, such as a person's id in the response database
 (FF-R3-016); a required guarantee not established before the work, with the
 causal path endpoint -> handler -> effects (FF-R5-009); a secret or sensitive
 field in a response (FF-R5-010); and a requirement nothing in the system can
-establish (FF-R5-011). `flowcheck query system` shows the model;
-`flowcheck query system SurveyId`, a table or an endpoint shows one item's
+establish (FF-R5-011). `just flowcheck query system` shows the model;
+`just flowcheck query system SurveyId`, a table or an endpoint shows one item's
 lifecycle: who consumes, produces, stores and exposes it.
 
 ### Modernisation and suggestions
@@ -800,10 +806,10 @@ the fields after construction), `TaskGroup` and `asyncio.timeout` (FF-M-103),
 `itertools.batched` (FF-M-104) and `Self` (FF-M-105).
 
 A rule with severity `suggestion` is never a finding: `check` and `diff` leave
-it out and it never fails a run. `flowcheck suggest` lists suggestions,
+it out and it never fails a run. `just flowcheck suggest` lists suggestions,
 filtered by `--category` (modernisation, complexity, ...) and `--confidence`
 (high, medium, low: how sure FlowCheck is that the alternative fits, separate
-from how sure it is of the pattern). `flowcheck diff --suggestions` lists the
+from how sure it is of the pattern). `just flowcheck diff --suggestions` lists the
 suggestions a change introduces.
 
 ### Operations and control flow
@@ -820,7 +826,7 @@ external service), `validation` (`model_validate`, `if ...: raise`, `assert`),
 `dispatch` (`isinstance`, `type(x)` used to choose), `hidden_input`
 (`sys.exception()` and other interpreter state), `conversion`, `compute` (a pure
 app function) and `call`. R4-002 and the R6/R9 read rules use it instead of
-their own lists. `flowcheck query operations TARGET` lists it.
+their own lists. `just flowcheck query operations TARGET` lists it.
 
 **Control-flow graphs** ([cfg.py](src/flowcheck/cfg.py)) have one node per
 statement plus `ENTRY`, `EXIT` and `RAISE`. Edges carry every way control passes
@@ -832,9 +838,9 @@ that escapes some statements, whether one statement dominates another, and what
 lies between two statements. FF-R2-007 uses them to find a resource that some
 path (an exception or an early return) leaves without releasing; FF-R6-005 to
 find a condition tested again where every path has already decided it.
-`flowcheck query cfg FUNCTION` prints the graph (`--mermaid` for a diagram).
+`just flowcheck query cfg FUNCTION` prints the graph (`--mermaid` for a diagram).
 
-### Asking about the code: `flowcheck query`
+### Asking about the code: `just flowcheck query`
 
 [query.py](src/flowcheck/query.py) answers precise questions for people and
 agents. Every answer names things the same way: an entity (module, class,
@@ -872,7 +878,7 @@ entities is an error listing them, never a guess. Lists stop at `--limit`
 
 ### External-operation path queries
 
-`flowcheck query io-paths app.features.surveys.routes.get_survey` (or a
+`just flowcheck query io-paths app.features.surveys.routes.get_survey` (or a
 function's `FILE:LINE`, with `--json` for structured results) projects the
 existing control-flow graphs and operation classification into ordered I/O
 sequences. Application helper calls are followed; recognized repository,
@@ -979,7 +985,7 @@ directories to improve the numbers would destroy meaningful separation.
 **Security models.** Authentication and guard guarantees come from reviewed
 models pinned by source hash (see [Guarantees and limits](#guarantees-and-limits)).
 Changing that code never blocks: the guarantees are withheld and a coverage note
-appears. `flowcheck contracts` shows which models changed and prints each new
+appears. `just flowcheck contracts` shows which models changed and prints each new
 hash; after reviewing the implementation, record it in `SECURITY_CONTRACTS` in
 [semantic/contracts.py](src/flowcheck/semantic/contracts.py). The command exits
 1 until every model is reviewed, so CI can surface it.
@@ -1041,7 +1047,7 @@ empty Pyright runs never become clean results.
 
 `semantic_analysis` reports execution coverage separately from findings; `diff`
 includes baseline and current coverage. Unsupported execution has
-`complete: false` with source-located reasons. `flowcheck graph --format json`
+`complete: false` with source-located reasons. `just flowcheck graph --format json`
 exposes contexts, call/binding/injection edges, parameter and result facts,
 symbolic identities, lifecycle owners, database identity, operations and
 unresolved sites. Identities contain no runtime user data. An incomplete graph
@@ -1263,7 +1269,7 @@ straight-line scan).
    happened and in which context, never whether it is allowed.
 4. **Add a case** to [tests/rule_cases.py](tests/rule_cases.py): an incorrect
    variant plus corrected and justified variants. Then regenerate the table
-   above with `flowcheck rules` and paste it between the markers.
+   above with `just flowcheck rules` and paste it between the markers.
 
 `tests/test_registry.py` fails when a rule lacks a check or a case, or when the
 table is out of date. Configuration, suppressions, metrics, JSON output and the
@@ -1286,7 +1292,7 @@ Metrics use the same scope on both sides.
   a grant stays a warning because a freshness requirement may justify a lookup.
 - Reviewed authentication and permission models use normalized Astroid source
   fingerprints. Changed implementations withhold their guarantees until
-  reviewed (`flowcheck contracts`). Registration and route options still come
+  reviewed (`just flowcheck contracts`). Registration and route options still come
   from actual configuration.
 - Request-boundary and local Pydantic validation propagate through resolved
   arguments, aliases and returns. Mutation, raw branches, unchecked
@@ -1367,7 +1373,7 @@ findings, staged/unstaged/untracked/deleted/renamed files, ignored files,
 complexity deltas, analysis failures, suppressions and project configuration.
 
 The live scripts temporarily edit this checkout's application files, run the
-same scenarios through `flowcheck diff`, and restore the original bytes in
+same scenarios through `just flowcheck diff`, and restore the original bytes in
 `finally`. Run them only when nothing else is editing those files.
 
 Provider APIs: [Astroid](https://pylint.readthedocs.io/projects/astroid/en/stable/api/general.html),

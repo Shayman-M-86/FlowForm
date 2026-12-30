@@ -2725,10 +2725,10 @@ info:
   version: 0.1.0
 openapi: 3.1.0
 paths:
-  /account:
+  /api/v1/account:
     delete:
       deprecated: false
-      operationId: AccountDeleteAccount
+      operationId: ApiV1AccountDeleteAccount
       responses:
         '204':
           description: Request fulfilled, nothing follows
@@ -2756,10 +2756,10 @@ paths:
       summary: DeleteAccount
       tags:
       - Account
-  /account/change-email:
+  /api/v1/account/change-email:
     post:
       deprecated: false
-      operationId: AccountChangeEmailChangeEmail
+      operationId: ApiV1AccountChangeEmailChangeEmail
       requestBody:
         content:
           application/json:
@@ -2805,10 +2805,10 @@ paths:
       summary: ChangeEmail
       tags:
       - Account
-  /account/change-password:
+  /api/v1/account/change-password:
     post:
       deprecated: false
-      operationId: AccountChangePasswordChangePassword
+      operationId: ApiV1AccountChangePasswordChangePassword
       responses:
         '200':
           content:
@@ -2840,10 +2840,10 @@ paths:
       summary: ChangePassword
       tags:
       - Account
-  /account/change-username:
+  /api/v1/account/change-username:
     post:
       deprecated: false
-      operationId: AccountChangeUsernameChangeUsername
+      operationId: ApiV1AccountChangeUsernameChangeUsername
       requestBody:
         content:
           application/json:
@@ -2889,10 +2889,10 @@ paths:
       summary: ChangeUsername
       tags:
       - Account
-  /account/check-verification:
+  /api/v1/account/check-verification:
     post:
       deprecated: false
-      operationId: AccountCheckVerificationCheckVerification
+      operationId: ApiV1AccountCheckVerificationCheckVerification
       responses:
         '200':
           content:
@@ -2924,10 +2924,10 @@ paths:
       summary: CheckVerification
       tags:
       - Account
-  /account/clear-mfa:
+  /api/v1/account/clear-mfa:
     post:
       deprecated: false
-      operationId: AccountClearMfaClearMfa
+      operationId: ApiV1AccountClearMfaClearMfa
       responses:
         '204':
           description: Request fulfilled, nothing follows
@@ -2955,10 +2955,10 @@ paths:
       summary: ClearMfa
       tags:
       - Account
-  /account/invitations:
+  /api/v1/account/invitations:
     get:
       deprecated: false
-      operationId: AccountInvitationsListInvitations
+      operationId: ApiV1AccountInvitationsListInvitations
       responses:
         '200':
           content:
@@ -2992,10 +2992,10 @@ paths:
       summary: ListInvitations
       tags:
       - Account invitations
-  /account/invitations/resolve/{token}:
+  /api/v1/account/invitations/resolve/{token}:
     get:
       deprecated: false
-      operationId: AccountInvitationsResolveTokenPreviewInvitation
+      operationId: ApiV1AccountInvitationsResolveTokenPreviewInvitation
       parameters:
       - deprecated: false
         in: path
@@ -3029,10 +3029,10 @@ paths:
       summary: PreviewInvitation
       tags:
       - Account invitations
-  /account/invitations/resolve/{token}/accept:
+  /api/v1/account/invitations/resolve/{token}/accept:
     post:
       deprecated: false
-      operationId: AccountInvitationsResolveTokenAcceptAcceptInvitationByToken
+      operationId: ApiV1AccountInvitationsResolveTokenAcceptAcceptInvitationByToken
       parameters:
       - deprecated: false
         in: path
@@ -3080,10 +3080,10 @@ paths:
       summary: AcceptInvitationByToken
       tags:
       - Account invitations
-  /account/invitations/{invitation_id}/accept:
+  /api/v1/account/invitations/{invitation_id}/accept:
     post:
       deprecated: false
-      operationId: AccountInvitationsInvitationIdAcceptAcceptInvitation
+      operationId: ApiV1AccountInvitationsInvitationIdAcceptAcceptInvitation
       parameters:
       - deprecated: false
         in: path
@@ -3129,10 +3129,10 @@ paths:
       summary: AcceptInvitation
       tags:
       - Account invitations
-  /account/invitations/{invitation_id}/decline:
+  /api/v1/account/invitations/{invitation_id}/decline:
     post:
       deprecated: false
-      operationId: AccountInvitationsInvitationIdDeclineDeclineInvitation
+      operationId: ApiV1AccountInvitationsInvitationIdDeclineDeclineInvitation
       parameters:
       - deprecated: false
         in: path
@@ -3174,10 +3174,10 @@ paths:
       summary: DeclineInvitation
       tags:
       - Account invitations
-  /account/profile:
+  /api/v1/account/profile:
     get:
       deprecated: false
-      operationId: AccountProfileGetProfile
+      operationId: ApiV1AccountProfileGetProfile
       responses:
         '200':
           content:
@@ -3211,7 +3211,7 @@ paths:
       - Account
     patch:
       deprecated: false
-      operationId: AccountProfileUpdateProfile
+      operationId: ApiV1AccountProfileUpdateProfile
       requestBody:
         content:
           application/json:
@@ -3261,10 +3261,10 @@ paths:
       summary: UpdateProfile
       tags:
       - Account
-  /account/resend-verification:
+  /api/v1/account/resend-verification:
     post:
       deprecated: false
-      operationId: AccountResendVerificationResendVerification
+      operationId: ApiV1AccountResendVerificationResendVerification
       responses:
         '204':
           description: Request fulfilled, nothing follows
@@ -3292,10 +3292,10 @@ paths:
       summary: ResendVerification
       tags:
       - Account
-  /health/live:
+  /api/v1/health/live:
     get:
       deprecated: false
-      operationId: HealthLiveLiveness
+      operationId: ApiV1HealthLiveLiveness
       responses:
         '200':
           content:
@@ -3313,10 +3313,10 @@ paths:
       summary: Liveness
       tags:
       - Health
-  /health/ready:
+  /api/v1/health/ready:
     get:
       deprecated: false
-      operationId: HealthReadyReadiness
+      operationId: ApiV1HealthReadyReadiness
       responses:
         '200':
           content:
@@ -3334,10 +3334,10 @@ paths:
       summary: Readiness
       tags:
       - Health
-  /projects:
+  /api/v1/projects:
     get:
       deprecated: false
-      operationId: ProjectsListProjects
+      operationId: ApiV1ProjectsListProjects
       responses:
         '200':
           content:
@@ -3373,7 +3373,7 @@ paths:
       - Projects
     post:
       deprecated: false
-      operationId: ProjectsCreateProject
+      operationId: ApiV1ProjectsCreateProject
       requestBody:
         content:
           application/json:
@@ -3423,10 +3423,10 @@ paths:
       summary: CreateProject
       tags:
       - Projects
-  /projects/{project_id}:
+  /api/v1/projects/{project_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdDeleteProject
+      operationId: ApiV1ProjectsProjectIdDeleteProject
       parameters:
       - deprecated: false
         in: path
@@ -3472,7 +3472,7 @@ paths:
         permission: project:delete
     get:
       deprecated: false
-      operationId: ProjectsProjectIdGetProject
+      operationId: ApiV1ProjectsProjectIdGetProject
       parameters:
       - deprecated: false
         in: path
@@ -3520,7 +3520,7 @@ paths:
       - Projects
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdUpdateProject
+      operationId: ApiV1ProjectsProjectIdUpdateProject
       parameters:
       - deprecated: false
         in: path
@@ -3580,10 +3580,10 @@ paths:
       - Projects
       x-flowform-rbac:
         permission: project:edit
-  /projects/{project_id}/invitations:
+  /api/v1/projects/{project_id}/invitations:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdInvitationsListInvitations
+      operationId: ApiV1ProjectsProjectIdInvitationsListInvitations
       parameters:
       - deprecated: false
         in: path
@@ -3635,7 +3635,7 @@ paths:
         permission: project:manage_members
     post:
       deprecated: false
-      operationId: ProjectsProjectIdInvitationsSendInvitation
+      operationId: ApiV1ProjectsProjectIdInvitationsSendInvitation
       parameters:
       - deprecated: false
         in: path
@@ -3695,10 +3695,10 @@ paths:
       - Project invitations
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/invitations/{invitation_id}:
+  /api/v1/projects/{project_id}/invitations/{invitation_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdInvitationsInvitationIdRevokeInvitation
+      operationId: ApiV1ProjectsProjectIdInvitationsInvitationIdRevokeInvitation
       parameters:
       - deprecated: false
         in: path
@@ -3749,10 +3749,10 @@ paths:
       - Project invitations
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/members:
+  /api/v1/projects/{project_id}/members:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdMembersListMembers
+      operationId: ApiV1ProjectsProjectIdMembersListMembers
       parameters:
       - deprecated: false
         in: path
@@ -3802,10 +3802,10 @@ paths:
       - Project members
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/members/{membership_id}:
+  /api/v1/projects/{project_id}/members/{membership_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdMembersMembershipIdRemoveMember
+      operationId: ApiV1ProjectsProjectIdMembersMembershipIdRemoveMember
       parameters:
       - deprecated: false
         in: path
@@ -3858,7 +3858,7 @@ paths:
         permission: project:manage_members
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdMembersMembershipIdUpdateMember
+      operationId: ApiV1ProjectsProjectIdMembersMembershipIdUpdateMember
       parameters:
       - deprecated: false
         in: path
@@ -3925,10 +3925,10 @@ paths:
       - Project members
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/my-permissions:
+  /api/v1/projects/{project_id}/my-permissions:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdMyPermissionsGetMyPermissions
+      operationId: ApiV1ProjectsProjectIdMyPermissionsGetMyPermissions
       parameters:
       - deprecated: false
         in: path
@@ -3974,10 +3974,10 @@ paths:
       summary: GetMyPermissions
       tags:
       - Projects
-  /projects/{project_id}/participants:
+  /api/v1/projects/{project_id}/participants:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdParticipantsListParticipants
+      operationId: ApiV1ProjectsProjectIdParticipantsListParticipants
       parameters:
       - deprecated: false
         in: path
@@ -4060,7 +4060,7 @@ paths:
         permission: project:manage_members
     post:
       deprecated: false
-      operationId: ProjectsProjectIdParticipantsCreateParticipant
+      operationId: ApiV1ProjectsProjectIdParticipantsCreateParticipant
       parameters:
       - deprecated: false
         in: path
@@ -4120,10 +4120,10 @@ paths:
       - Participants
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/participants/{participant_id}:
+  /api/v1/projects/{project_id}/participants/{participant_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdParticipantsParticipantIdRemoveParticipant
+      operationId: ApiV1ProjectsProjectIdParticipantsParticipantIdRemoveParticipant
       parameters:
       - deprecated: false
         in: path
@@ -4176,7 +4176,7 @@ paths:
         permission: project:manage_members
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdParticipantsParticipantIdUpdateParticipant
+      operationId: ApiV1ProjectsProjectIdParticipantsParticipantIdUpdateParticipant
       parameters:
       - deprecated: false
         in: path
@@ -4243,10 +4243,10 @@ paths:
       - Participants
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/roles:
+  /api/v1/projects/{project_id}/roles:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdRolesListRoles
+      operationId: ApiV1ProjectsProjectIdRolesListRoles
       parameters:
       - deprecated: false
         in: path
@@ -4298,7 +4298,7 @@ paths:
         permission: project:manage_roles
     post:
       deprecated: false
-      operationId: ProjectsProjectIdRolesCreateRole
+      operationId: ApiV1ProjectsProjectIdRolesCreateRole
       parameters:
       - deprecated: false
         in: path
@@ -4358,10 +4358,10 @@ paths:
       - Project roles
       x-flowform-rbac:
         permission: project:manage_roles
-  /projects/{project_id}/roles/{role_id}:
+  /api/v1/projects/{project_id}/roles/{role_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdRolesRoleIdDeleteRole
+      operationId: ApiV1ProjectsProjectIdRolesRoleIdDeleteRole
       parameters:
       - deprecated: false
         in: path
@@ -4414,7 +4414,7 @@ paths:
         permission: project:manage_roles
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdRolesRoleIdUpdateRole
+      operationId: ApiV1ProjectsProjectIdRolesRoleIdUpdateRole
       parameters:
       - deprecated: false
         in: path
@@ -4481,10 +4481,10 @@ paths:
       - Project roles
       x-flowform-rbac:
         permission: project:manage_roles
-  /projects/{project_id}/subjects:
+  /api/v1/projects/{project_id}/subjects:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSubjectsListSubjects
+      operationId: ApiV1ProjectsProjectIdSubjectsListSubjects
       parameters:
       - deprecated: false
         in: path
@@ -4588,10 +4588,10 @@ paths:
       - Subjects
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/subjects/{subject_id}:
+  /api/v1/projects/{project_id}/subjects/{subject_id}:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSubjectsSubjectIdGetSubject
+      operationId: ApiV1ProjectsProjectIdSubjectsSubjectIdGetSubject
       parameters:
       - deprecated: false
         in: path
@@ -4648,7 +4648,7 @@ paths:
         permission: project:manage_members
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdSubjectsSubjectIdUpdateSubject
+      operationId: ApiV1ProjectsProjectIdSubjectsSubjectIdUpdateSubject
       parameters:
       - deprecated: false
         in: path
@@ -4715,10 +4715,10 @@ paths:
       - Subjects
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/survey-roles:
+  /api/v1/projects/{project_id}/survey-roles:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveyRolesListRoles
+      operationId: ApiV1ProjectsProjectIdSurveyRolesListRoles
       parameters:
       - deprecated: false
         in: path
@@ -4770,7 +4770,7 @@ paths:
         permission: project:manage_roles
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveyRolesCreateRole
+      operationId: ApiV1ProjectsProjectIdSurveyRolesCreateRole
       parameters:
       - deprecated: false
         in: path
@@ -4830,10 +4830,10 @@ paths:
       - Survey roles
       x-flowform-rbac:
         permission: project:manage_roles
-  /projects/{project_id}/survey-roles/{role_id}:
+  /api/v1/projects/{project_id}/survey-roles/{role_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdSurveyRolesRoleIdDeleteRole
+      operationId: ApiV1ProjectsProjectIdSurveyRolesRoleIdDeleteRole
       parameters:
       - deprecated: false
         in: path
@@ -4886,7 +4886,7 @@ paths:
         permission: project:manage_roles
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdSurveyRolesRoleIdUpdateRole
+      operationId: ApiV1ProjectsProjectIdSurveyRolesRoleIdUpdateRole
       parameters:
       - deprecated: false
         in: path
@@ -4953,10 +4953,10 @@ paths:
       - Survey roles
       x-flowform-rbac:
         permission: project:manage_roles
-  /projects/{project_id}/surveys:
+  /api/v1/projects/{project_id}/surveys:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysListSurveys
+      operationId: ApiV1ProjectsProjectIdSurveysListSurveys
       parameters:
       - deprecated: false
         in: path
@@ -5008,7 +5008,7 @@ paths:
         permission: survey:view
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysCreateSurvey
+      operationId: ApiV1ProjectsProjectIdSurveysCreateSurvey
       parameters:
       - deprecated: false
         in: path
@@ -5068,10 +5068,10 @@ paths:
       - Surveys
       x-flowform-rbac:
         permission: survey:create
-  /projects/{project_id}/surveys/{survey_id}:
+  /api/v1/projects/{project_id}/surveys/{survey_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdDeleteSurvey
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdDeleteSurvey
       parameters:
       - deprecated: false
         in: path
@@ -5124,7 +5124,7 @@ paths:
         permission: survey:delete
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdGetSurvey
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdGetSurvey
       parameters:
       - deprecated: false
         in: path
@@ -5181,7 +5181,7 @@ paths:
         permission: survey:view
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdUpdateSurvey
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdUpdateSurvey
       parameters:
       - deprecated: false
         in: path
@@ -5248,10 +5248,10 @@ paths:
       - Surveys
       x-flowform-rbac:
         permission: survey:edit
-  /projects/{project_id}/surveys/{survey_id}/links:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/links:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksListLinks
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksListLinks
       parameters:
       - deprecated: false
         in: path
@@ -5310,7 +5310,7 @@ paths:
         permission: survey:view
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksCreateLink
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksCreateLink
       parameters:
       - deprecated: false
         in: path
@@ -5377,10 +5377,10 @@ paths:
       - Survey links
       x-flowform-rbac:
         permission: survey:edit
-  /projects/{project_id}/surveys/{survey_id}/links/{link_id}:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink
       parameters:
       - deprecated: false
         in: path
@@ -5440,7 +5440,7 @@ paths:
         permission: survey:edit
     patch:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink
       parameters:
       - deprecated: false
         in: path
@@ -5514,10 +5514,10 @@ paths:
       - Survey links
       x-flowform-rbac:
         permission: survey:edit
-  /projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email:
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail
       parameters:
       - deprecated: false
         in: path
@@ -5579,10 +5579,10 @@ paths:
       - Survey links
       x-flowform-rbac:
         permission: survey:edit
-  /projects/{project_id}/surveys/{survey_id}/links/{link_id}/url:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl
       parameters:
       - deprecated: false
         in: path
@@ -5644,10 +5644,10 @@ paths:
       - Survey links
       x-flowform-rbac:
         permission: survey:view
-  /projects/{project_id}/surveys/{survey_id}/members:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/members:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdMembersListMembers
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdMembersListMembers
       parameters:
       - deprecated: false
         in: path
@@ -5704,10 +5704,10 @@ paths:
       - Survey members
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/surveys/{survey_id}/members/{membership_id}:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole
       parameters:
       - deprecated: false
         in: path
@@ -5767,7 +5767,7 @@ paths:
         permission: project:manage_members
     put:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole
       parameters:
       - deprecated: false
         in: path
@@ -5841,10 +5841,10 @@ paths:
       - Survey members
       x-flowform-rbac:
         permission: project:manage_members
-  /projects/{project_id}/surveys/{survey_id}/my-permissions:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/my-permissions:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions
       parameters:
       - deprecated: false
         in: path
@@ -5897,10 +5897,10 @@ paths:
       summary: GetMyPermissions
       tags:
       - Surveys
-  /projects/{project_id}/surveys/{survey_id}/submissions:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/submissions:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions
       parameters:
       - deprecated: false
         in: path
@@ -5981,10 +5981,10 @@ paths:
       - Submission results
       x-flowform-rbac:
         permission: submission:view
-  /projects/{project_id}/surveys/{survey_id}/submissions/export:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/export:
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults
       parameters:
       - deprecated: false
         in: path
@@ -6056,10 +6056,10 @@ paths:
       - Submission results
       x-flowform-rbac:
         permission: submission:view
-  /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}:
     delete:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission
       parameters:
       - deprecated: false
         in: path
@@ -6122,10 +6122,10 @@ paths:
       - Submission results
       x-flowform-rbac:
         permission: submission:view
-  /projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse
       parameters:
       - deprecated: false
         in: path
@@ -6192,10 +6192,10 @@ paths:
       - Submission results
       x-flowform-rbac:
         permission: submission:view
-  /projects/{project_id}/surveys/{survey_id}/versions:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/versions:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsListVersions
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsListVersions
       parameters:
       - deprecated: false
         in: path
@@ -6254,7 +6254,7 @@ paths:
         permission: survey:view
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion
       parameters:
       - deprecated: false
         in: path
@@ -6323,10 +6323,10 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:create
-  /projects/{project_id}/surveys/{survey_id}/versions/{version_number}:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}:
     get:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion
       parameters:
       - deprecated: false
         in: path
@@ -6388,10 +6388,10 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:view
-  /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive:
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion
       parameters:
       - deprecated: false
         in: path
@@ -6453,10 +6453,10 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:archive
-  /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content:
     put:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent
       parameters:
       - deprecated: false
         in: path
@@ -6530,10 +6530,10 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:edit
-  /projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish:
+  /api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish:
     post:
       deprecated: false
-      operationId: ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion
       parameters:
       - deprecated: false
         in: path
@@ -6595,10 +6595,10 @@ paths:
       - Survey versions
       x-flowform-rbac:
         permission: survey:publish
-  /respondent/links/associate:
+  /api/v1/respondent/links/associate:
     post:
       deprecated: false
-      operationId: RespondentLinksAssociateAssociateAccount
+      operationId: ApiV1RespondentLinksAssociateAssociateAccount
       requestBody:
         content:
           application/json:
@@ -6649,10 +6649,10 @@ paths:
       summary: AssociateAccount
       tags:
       - Respondent links
-  /respondent/links/resolve:
+  /api/v1/respondent/links/resolve:
     post:
       deprecated: false
-      operationId: RespondentLinksResolveResolveLink
+      operationId: ApiV1RespondentLinksResolveResolveLink
       requestBody:
         content:
           application/json:
@@ -6708,10 +6708,10 @@ paths:
       summary: ResolveLink
       tags:
       - Respondent links
-  /respondent/public-surveys/resolve:
+  /api/v1/respondent/public-surveys/resolve:
     post:
       deprecated: false
-      operationId: RespondentPublicSurveysResolveResolvePublicSurvey
+      operationId: ApiV1RespondentPublicSurveysResolveResolvePublicSurvey
       requestBody:
         content:
           application/json:
@@ -6752,10 +6752,10 @@ paths:
       summary: ResolvePublicSurvey
       tags:
       - Respondent links
-  /respondent/submission-sessions:
+  /api/v1/respondent/submission-sessions:
     post:
       deprecated: false
-      operationId: RespondentSubmissionSessionsStartSession
+      operationId: ApiV1RespondentSubmissionSessionsStartSession
       requestBody:
         content:
           application/json:
@@ -6811,10 +6811,10 @@ paths:
       summary: StartSession
       tags:
       - Submission sessions
-  /respondent/submission-sessions/current/complete:
+  /api/v1/respondent/submission-sessions/current/complete:
     post:
       deprecated: false
-      operationId: RespondentSubmissionSessionsCurrentCompleteCompleteSession
+      operationId: ApiV1RespondentSubmissionSessionsCurrentCompleteCompleteSession
       requestBody:
         content:
           application/json:
@@ -6855,10 +6855,10 @@ paths:
       summary: CompleteSession
       tags:
       - Submission sessions
-  /respondent/submission-sessions/current/snapshot:
+  /api/v1/respondent/submission-sessions/current/snapshot:
     put:
       deprecated: false
-      operationId: RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot
+      operationId: ApiV1RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot
       requestBody:
         content:
           application/json:
@@ -6899,10 +6899,10 @@ paths:
       summary: SaveSnapshot
       tags:
       - Submission snapshots
-  /respondent/surveys:
+  /api/v1/respondent/surveys:
     get:
       deprecated: false
-      operationId: RespondentSurveysListSurveys
+      operationId: ApiV1RespondentSurveysListSurveys
       parameters:
       - allowEmptyValue: false
         allowReserved: false
@@ -6948,10 +6948,10 @@ paths:
       summary: ListSurveys
       tags:
       - Public surveys
-  /surveys/ai-import:
+  /api/v1/surveys/ai-import:
     post:
       deprecated: false
-      operationId: SurveysAiImportGenerate
+      operationId: ApiV1SurveysAiImportGenerate
       requestBody:
         content:
           application/json:

@@ -15,16 +15,16 @@ related_docs: ["Backend implementation documentation"]
 # Reusable API performance and profiling
 
 Run the current checkout in isolated Docker containers, measure the respondent
-paths over real HTTP, profile each API worker, and write an offline HTML report:
+paths over real HTTP and write an offline HTML report. Profiling is opt-in.
 
 ```sh
-just profile-api run
+just profile-api load
 ```
 
-The command prints its new output directory under `.artifacts/`. Open its
+The command prints its new output directory under `backend/.artifacts/`. Open its
 `report.html`; the directory also contains `summary.json`, `measurements.csv`,
-raw request timings, worker utilisation/GC/pool timelines, sampler logs, raw
-binary profiles where supported, collapsed stacks, and individual flame graphs. The manifest
+raw request timings, worker utilisation/GC/pool timelines and, with profiling enabled, sampler logs, raw binary profiles where
+supported, collapsed stacks and flame graphs. The manifest
 records the revision, dirty checkout state, exact image, Python build, worker
 PIDs, resource limits, workload, and provider substitutions. The runtime image
 is rebuilt using Docker's normal build cache on every run.
@@ -44,12 +44,17 @@ from request statistics. Throughput includes draining already-started requests.
 These are tested workload measurements, not active-user counts or open-arrival
 capacity. The three-request journey's requests/sec and journeys/sec are distinct.
 Failures are recorded and make the command fail; they never count as successful
-throughput. The existing whole-lifecycle sequential test remains documented in
+throughput. The sequential lifecycle benchmark is documented in
 [API latency](api-latency.md).
 
 ## Keep profiling separate from capacity
 
-Each run executes:
+Use `--operations resolve` to isolate link resolution or select multiple
+operations with a comma-separated list. Use `--survey mixed` to match the
+latency benchmark’s field mix. `--survey text` is the load default.
+
+By default only the two baseline passes run. Add `--profile` for steps 2 and
+3 or `--allocations` for step 4. These options are independent.
 
 1. An unprofiled baseline for each operation, after warmup.
 2. A Tachyon **blocking GIL-held** pass, one capture per actual API worker,
@@ -57,7 +62,7 @@ Each run executes:
 3. A separate **blocking async-aware running-task** pass, reconstructing the
    active task's await ancestry without sampling all suspended tasks.
 4. An optional Python allocation pass, if `--allocations` is supplied.
-5. A second unprofiled baseline and independent encrypted-persistence check.
+5. A second unprofiled baseline and an encrypted-persistence check when the workload saves snapshots.
 
 Only the two baseline passes contribute to capacity comparisons. Lightweight
 worker CPU, event-loop lag, GC, pool and driver timers remain enabled in every
@@ -113,17 +118,17 @@ analysis rechecks stack files rather than trusting an earlier success flag.
 
 ```sh
 # Short validation run, including Python allocation diagnostics.
-just profile-api run --seconds 5 --profile-seconds 5 --concurrency 8 --allocations
+just profile-api load --seconds 5 --profile-seconds 5 --concurrency 8 --allocations
 
 # Add simple HTTP/database controls and retain a named output directory.
-just profile-api run --output .artifacts/perf-candidate \
+just profile-api load --output .artifacts/perf-candidate \
   --operations http,select1,lookup,insert,resolve,start,save,journey
 
 # Run baselines only, retaining the same lightweight utilisation monitoring.
-just profile-api run --profiler none
+just profile-api load --operations resolve
 
 # Explicit alternative Tachyon modes. CPU uses non-blocking reads; wall freezes.
-just profile-api run --sampling-modes cpu,wall
+just profile-api load --profile --sampling-modes cpu,wall
 
 # Regenerate reports without starting Docker or contacting services.
 just profile-api analyse .artifacts/perf-candidate

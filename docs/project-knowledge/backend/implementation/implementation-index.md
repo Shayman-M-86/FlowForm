@@ -21,7 +21,7 @@ related_docs:
 This branch provides construction-level guidance for changing the Litestar
 backend. Routes form the HTTP boundary; schemas define API and persistence
 shapes; services coordinate use cases and authorization-aware work; repositories
-encapsulate persistence; and core assembly owns settings, extensions, sessions,
+encapsulate persistence; and core assembly owns settings, extensions, connection pools,
 and failure handling. This arrangement is an observed convention, not an
 automatically enforced import rule.
 
@@ -39,7 +39,7 @@ HTTP request
     |
  repository
     |
- ORM / database session
+ asyncpg connection
     |
  core or response store
 ```

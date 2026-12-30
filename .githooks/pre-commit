@@ -11,9 +11,7 @@ if ! git diff --cached --quiet -- 'backend/app/*.py' backend/pyproject.toml back
   fi
 fi
 
-LC_ALL=C.utf8 LANG=C.utf8 bash scripts/ci/check-openapi-contracts.sh
-
-# Documentation checks are read-only, like the OpenAPI contract check above.
+# Documentation checks are read-only.
 # Repair commands update the working tree; the author stages those changes and
 # retries the commit explicitly.
 PYTHONPATH=tools/docs python3 -m docsys evidence check-last-edited

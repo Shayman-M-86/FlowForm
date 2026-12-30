@@ -23,7 +23,7 @@ export function SurveyResponseTab() {
     queryKey: ['submissions', projectId, surveyId, selected],
     enabled: !!selected && !!projectId,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response', {
         params: { path: { project_id: projectId, survey_id: surveyId, session_id: selected! } },
       })
       if (error) throw error

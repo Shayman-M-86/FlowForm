@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 5. Cryptographic linkage
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: encryption](04-encryption-protocol.md) · [Next: authorisation](06-submission-authorisation.md)
 
 **Status: one random protected response locator per session is agreed.**

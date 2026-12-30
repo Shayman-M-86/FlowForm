@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/account": {
+    "/api/v1/account": {
         parameters: {
             query?: never;
             header?: never;
@@ -15,13 +15,13 @@ export interface paths {
         put?: never;
         post?: never;
         /** DeleteAccount */
-        delete: operations["AccountDeleteAccount"];
+        delete: operations["ApiV1AccountDeleteAccount"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/change-email": {
+    "/api/v1/account/change-email": {
         parameters: {
             query?: never;
             header?: never;
@@ -31,14 +31,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ChangeEmail */
-        post: operations["AccountChangeEmailChangeEmail"];
+        post: operations["ApiV1AccountChangeEmailChangeEmail"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/change-password": {
+    "/api/v1/account/change-password": {
         parameters: {
             query?: never;
             header?: never;
@@ -48,14 +48,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ChangePassword */
-        post: operations["AccountChangePasswordChangePassword"];
+        post: operations["ApiV1AccountChangePasswordChangePassword"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/change-username": {
+    "/api/v1/account/change-username": {
         parameters: {
             query?: never;
             header?: never;
@@ -65,14 +65,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ChangeUsername */
-        post: operations["AccountChangeUsernameChangeUsername"];
+        post: operations["ApiV1AccountChangeUsernameChangeUsername"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/check-verification": {
+    "/api/v1/account/check-verification": {
         parameters: {
             query?: never;
             header?: never;
@@ -82,14 +82,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** CheckVerification */
-        post: operations["AccountCheckVerificationCheckVerification"];
+        post: operations["ApiV1AccountCheckVerificationCheckVerification"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/clear-mfa": {
+    "/api/v1/account/clear-mfa": {
         parameters: {
             query?: never;
             header?: never;
@@ -99,14 +99,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ClearMfa */
-        post: operations["AccountClearMfaClearMfa"];
+        post: operations["ApiV1AccountClearMfaClearMfa"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/invitations": {
+    "/api/v1/account/invitations": {
         parameters: {
             query?: never;
             header?: never;
@@ -114,7 +114,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListInvitations */
-        get: operations["AccountInvitationsListInvitations"];
+        get: operations["ApiV1AccountInvitationsListInvitations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -123,7 +123,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/account/invitations/resolve/{token}": {
+    "/api/v1/account/invitations/resolve/{token}": {
         parameters: {
             query?: never;
             header?: never;
@@ -131,7 +131,7 @@ export interface paths {
             cookie?: never;
         };
         /** PreviewInvitation */
-        get: operations["AccountInvitationsResolveTokenPreviewInvitation"];
+        get: operations["ApiV1AccountInvitationsResolveTokenPreviewInvitation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -140,7 +140,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/account/invitations/resolve/{token}/accept": {
+    "/api/v1/account/invitations/resolve/{token}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -150,14 +150,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** AcceptInvitationByToken */
-        post: operations["AccountInvitationsResolveTokenAcceptAcceptInvitationByToken"];
+        post: operations["ApiV1AccountInvitationsResolveTokenAcceptAcceptInvitationByToken"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/invitations/{invitation_id}/accept": {
+    "/api/v1/account/invitations/{invitation_id}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -167,14 +167,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** AcceptInvitation */
-        post: operations["AccountInvitationsInvitationIdAcceptAcceptInvitation"];
+        post: operations["ApiV1AccountInvitationsInvitationIdAcceptAcceptInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/invitations/{invitation_id}/decline": {
+    "/api/v1/account/invitations/{invitation_id}/decline": {
         parameters: {
             query?: never;
             header?: never;
@@ -184,14 +184,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** DeclineInvitation */
-        post: operations["AccountInvitationsInvitationIdDeclineDeclineInvitation"];
+        post: operations["ApiV1AccountInvitationsInvitationIdDeclineDeclineInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/account/profile": {
+    "/api/v1/account/profile": {
         parameters: {
             query?: never;
             header?: never;
@@ -199,17 +199,17 @@ export interface paths {
             cookie?: never;
         };
         /** GetProfile */
-        get: operations["AccountProfileGetProfile"];
+        get: operations["ApiV1AccountProfileGetProfile"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** UpdateProfile */
-        patch: operations["AccountProfileUpdateProfile"];
+        patch: operations["ApiV1AccountProfileUpdateProfile"];
         trace?: never;
     };
-    "/account/resend-verification": {
+    "/api/v1/account/resend-verification": {
         parameters: {
             query?: never;
             header?: never;
@@ -219,14 +219,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ResendVerification */
-        post: operations["AccountResendVerificationResendVerification"];
+        post: operations["ApiV1AccountResendVerificationResendVerification"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/health/live": {
+    "/api/v1/health/live": {
         parameters: {
             query?: never;
             header?: never;
@@ -234,7 +234,7 @@ export interface paths {
             cookie?: never;
         };
         /** Liveness */
-        get: operations["HealthLiveLiveness"];
+        get: operations["ApiV1HealthLiveLiveness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -243,7 +243,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/health/ready": {
+    "/api/v1/health/ready": {
         parameters: {
             query?: never;
             header?: never;
@@ -251,7 +251,7 @@ export interface paths {
             cookie?: never;
         };
         /** Readiness */
-        get: operations["HealthReadyReadiness"];
+        get: operations["ApiV1HealthReadyReadiness"];
         put?: never;
         post?: never;
         delete?: never;
@@ -260,7 +260,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects": {
+    "/api/v1/projects": {
         parameters: {
             query?: never;
             header?: never;
@@ -268,17 +268,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListProjects */
-        get: operations["ProjectsListProjects"];
+        get: operations["ApiV1ProjectsListProjects"];
         put?: never;
         /** CreateProject */
-        post: operations["ProjectsCreateProject"];
+        post: operations["ApiV1ProjectsCreateProject"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}": {
+    "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -286,18 +286,18 @@ export interface paths {
             cookie?: never;
         };
         /** GetProject */
-        get: operations["ProjectsProjectIdGetProject"];
+        get: operations["ApiV1ProjectsProjectIdGetProject"];
         put?: never;
         post?: never;
         /** DeleteProject */
-        delete: operations["ProjectsProjectIdDeleteProject"];
+        delete: operations["ApiV1ProjectsProjectIdDeleteProject"];
         options?: never;
         head?: never;
         /** UpdateProject */
-        patch: operations["ProjectsProjectIdUpdateProject"];
+        patch: operations["ApiV1ProjectsProjectIdUpdateProject"];
         trace?: never;
     };
-    "/projects/{project_id}/invitations": {
+    "/api/v1/projects/{project_id}/invitations": {
         parameters: {
             query?: never;
             header?: never;
@@ -305,17 +305,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListInvitations */
-        get: operations["ProjectsProjectIdInvitationsListInvitations"];
+        get: operations["ApiV1ProjectsProjectIdInvitationsListInvitations"];
         put?: never;
         /** SendInvitation */
-        post: operations["ProjectsProjectIdInvitationsSendInvitation"];
+        post: operations["ApiV1ProjectsProjectIdInvitationsSendInvitation"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/invitations/{invitation_id}": {
+    "/api/v1/projects/{project_id}/invitations/{invitation_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -326,13 +326,13 @@ export interface paths {
         put?: never;
         post?: never;
         /** RevokeInvitation */
-        delete: operations["ProjectsProjectIdInvitationsInvitationIdRevokeInvitation"];
+        delete: operations["ApiV1ProjectsProjectIdInvitationsInvitationIdRevokeInvitation"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/members": {
+    "/api/v1/projects/{project_id}/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -340,7 +340,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListMembers */
-        get: operations["ProjectsProjectIdMembersListMembers"];
+        get: operations["ApiV1ProjectsProjectIdMembersListMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -349,7 +349,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/members/{membership_id}": {
+    "/api/v1/projects/{project_id}/members/{membership_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -360,14 +360,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** RemoveMember */
-        delete: operations["ProjectsProjectIdMembersMembershipIdRemoveMember"];
+        delete: operations["ApiV1ProjectsProjectIdMembersMembershipIdRemoveMember"];
         options?: never;
         head?: never;
         /** UpdateMember */
-        patch: operations["ProjectsProjectIdMembersMembershipIdUpdateMember"];
+        patch: operations["ApiV1ProjectsProjectIdMembersMembershipIdUpdateMember"];
         trace?: never;
     };
-    "/projects/{project_id}/my-permissions": {
+    "/api/v1/projects/{project_id}/my-permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -375,7 +375,7 @@ export interface paths {
             cookie?: never;
         };
         /** GetMyPermissions */
-        get: operations["ProjectsProjectIdMyPermissionsGetMyPermissions"];
+        get: operations["ApiV1ProjectsProjectIdMyPermissionsGetMyPermissions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -384,7 +384,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/participants": {
+    "/api/v1/projects/{project_id}/participants": {
         parameters: {
             query?: never;
             header?: never;
@@ -392,17 +392,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListParticipants */
-        get: operations["ProjectsProjectIdParticipantsListParticipants"];
+        get: operations["ApiV1ProjectsProjectIdParticipantsListParticipants"];
         put?: never;
         /** CreateParticipant */
-        post: operations["ProjectsProjectIdParticipantsCreateParticipant"];
+        post: operations["ApiV1ProjectsProjectIdParticipantsCreateParticipant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/participants/{participant_id}": {
+    "/api/v1/projects/{project_id}/participants/{participant_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -413,14 +413,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** RemoveParticipant */
-        delete: operations["ProjectsProjectIdParticipantsParticipantIdRemoveParticipant"];
+        delete: operations["ApiV1ProjectsProjectIdParticipantsParticipantIdRemoveParticipant"];
         options?: never;
         head?: never;
         /** UpdateParticipant */
-        patch: operations["ProjectsProjectIdParticipantsParticipantIdUpdateParticipant"];
+        patch: operations["ApiV1ProjectsProjectIdParticipantsParticipantIdUpdateParticipant"];
         trace?: never;
     };
-    "/projects/{project_id}/roles": {
+    "/api/v1/projects/{project_id}/roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -428,17 +428,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListRoles */
-        get: operations["ProjectsProjectIdRolesListRoles"];
+        get: operations["ApiV1ProjectsProjectIdRolesListRoles"];
         put?: never;
         /** CreateRole */
-        post: operations["ProjectsProjectIdRolesCreateRole"];
+        post: operations["ApiV1ProjectsProjectIdRolesCreateRole"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/roles/{role_id}": {
+    "/api/v1/projects/{project_id}/roles/{role_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -449,14 +449,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** DeleteRole */
-        delete: operations["ProjectsProjectIdRolesRoleIdDeleteRole"];
+        delete: operations["ApiV1ProjectsProjectIdRolesRoleIdDeleteRole"];
         options?: never;
         head?: never;
         /** UpdateRole */
-        patch: operations["ProjectsProjectIdRolesRoleIdUpdateRole"];
+        patch: operations["ApiV1ProjectsProjectIdRolesRoleIdUpdateRole"];
         trace?: never;
     };
-    "/projects/{project_id}/subjects": {
+    "/api/v1/projects/{project_id}/subjects": {
         parameters: {
             query?: never;
             header?: never;
@@ -464,7 +464,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListSubjects */
-        get: operations["ProjectsProjectIdSubjectsListSubjects"];
+        get: operations["ApiV1ProjectsProjectIdSubjectsListSubjects"];
         put?: never;
         post?: never;
         delete?: never;
@@ -473,7 +473,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/subjects/{subject_id}": {
+    "/api/v1/projects/{project_id}/subjects/{subject_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -481,17 +481,17 @@ export interface paths {
             cookie?: never;
         };
         /** GetSubject */
-        get: operations["ProjectsProjectIdSubjectsSubjectIdGetSubject"];
+        get: operations["ApiV1ProjectsProjectIdSubjectsSubjectIdGetSubject"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** UpdateSubject */
-        patch: operations["ProjectsProjectIdSubjectsSubjectIdUpdateSubject"];
+        patch: operations["ApiV1ProjectsProjectIdSubjectsSubjectIdUpdateSubject"];
         trace?: never;
     };
-    "/projects/{project_id}/survey-roles": {
+    "/api/v1/projects/{project_id}/survey-roles": {
         parameters: {
             query?: never;
             header?: never;
@@ -499,17 +499,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListRoles */
-        get: operations["ProjectsProjectIdSurveyRolesListRoles"];
+        get: operations["ApiV1ProjectsProjectIdSurveyRolesListRoles"];
         put?: never;
         /** CreateRole */
-        post: operations["ProjectsProjectIdSurveyRolesCreateRole"];
+        post: operations["ApiV1ProjectsProjectIdSurveyRolesCreateRole"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/survey-roles/{role_id}": {
+    "/api/v1/projects/{project_id}/survey-roles/{role_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -520,14 +520,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** DeleteRole */
-        delete: operations["ProjectsProjectIdSurveyRolesRoleIdDeleteRole"];
+        delete: operations["ApiV1ProjectsProjectIdSurveyRolesRoleIdDeleteRole"];
         options?: never;
         head?: never;
         /** UpdateRole */
-        patch: operations["ProjectsProjectIdSurveyRolesRoleIdUpdateRole"];
+        patch: operations["ApiV1ProjectsProjectIdSurveyRolesRoleIdUpdateRole"];
         trace?: never;
     };
-    "/projects/{project_id}/surveys": {
+    "/api/v1/projects/{project_id}/surveys": {
         parameters: {
             query?: never;
             header?: never;
@@ -535,17 +535,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListSurveys */
-        get: operations["ProjectsProjectIdSurveysListSurveys"];
+        get: operations["ApiV1ProjectsProjectIdSurveysListSurveys"];
         put?: never;
         /** CreateSurvey */
-        post: operations["ProjectsProjectIdSurveysCreateSurvey"];
+        post: operations["ApiV1ProjectsProjectIdSurveysCreateSurvey"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -553,18 +553,18 @@ export interface paths {
             cookie?: never;
         };
         /** GetSurvey */
-        get: operations["ProjectsProjectIdSurveysSurveyIdGetSurvey"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdGetSurvey"];
         put?: never;
         post?: never;
         /** DeleteSurvey */
-        delete: operations["ProjectsProjectIdSurveysSurveyIdDeleteSurvey"];
+        delete: operations["ApiV1ProjectsProjectIdSurveysSurveyIdDeleteSurvey"];
         options?: never;
         head?: never;
         /** UpdateSurvey */
-        patch: operations["ProjectsProjectIdSurveysSurveyIdUpdateSurvey"];
+        patch: operations["ApiV1ProjectsProjectIdSurveysSurveyIdUpdateSurvey"];
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/links": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/links": {
         parameters: {
             query?: never;
             header?: never;
@@ -572,17 +572,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListLinks */
-        get: operations["ProjectsProjectIdSurveysSurveyIdLinksListLinks"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksListLinks"];
         put?: never;
         /** CreateLink */
-        post: operations["ProjectsProjectIdSurveysSurveyIdLinksCreateLink"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksCreateLink"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -593,14 +593,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** DeleteLink */
-        delete: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink"];
+        delete: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink"];
         options?: never;
         head?: never;
         /** UpdateLink */
-        patch: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink"];
+        patch: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink"];
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/send-email": {
         parameters: {
             query?: never;
             header?: never;
@@ -610,14 +610,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** SendEmail */
-        post: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url": {
         parameters: {
             query?: never;
             header?: never;
@@ -625,7 +625,7 @@ export interface paths {
             cookie?: never;
         };
         /** GetUrl */
-        get: operations["ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -634,7 +634,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/members": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -642,7 +642,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListMembers */
-        get: operations["ProjectsProjectIdSurveysSurveyIdMembersListMembers"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdMembersListMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -651,7 +651,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/members/{membership_id}": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -660,16 +660,16 @@ export interface paths {
         };
         get?: never;
         /** SetRole */
-        put: operations["ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole"];
+        put: operations["ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole"];
         post?: never;
         /** RemoveRole */
-        delete: operations["ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole"];
+        delete: operations["ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/my-permissions": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/my-permissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -677,7 +677,7 @@ export interface paths {
             cookie?: never;
         };
         /** GetMyPermissions */
-        get: operations["ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -686,7 +686,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/submissions": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/submissions": {
         parameters: {
             query?: never;
             header?: never;
@@ -694,7 +694,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListSessions */
-        get: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -703,7 +703,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/submissions/export": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/export": {
         parameters: {
             query?: never;
             header?: never;
@@ -713,14 +713,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ExportResults */
-        post: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -731,13 +731,13 @@ export interface paths {
         put?: never;
         post?: never;
         /** DeleteSubmission */
-        delete: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission"];
+        delete: operations["ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response": {
         parameters: {
             query?: never;
             header?: never;
@@ -745,7 +745,7 @@ export interface paths {
             cookie?: never;
         };
         /** GetResponse */
-        get: operations["ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse"];
         put?: never;
         post?: never;
         delete?: never;
@@ -754,7 +754,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/versions": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/versions": {
         parameters: {
             query?: never;
             header?: never;
@@ -762,17 +762,17 @@ export interface paths {
             cookie?: never;
         };
         /** ListVersions */
-        get: operations["ProjectsProjectIdSurveysSurveyIdVersionsListVersions"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsListVersions"];
         put?: never;
         /** CreateVersion */
-        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}": {
         parameters: {
             query?: never;
             header?: never;
@@ -780,7 +780,7 @@ export interface paths {
             cookie?: never;
         };
         /** GetVersion */
-        get: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion"];
+        get: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion"];
         put?: never;
         post?: never;
         delete?: never;
@@ -789,7 +789,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive": {
         parameters: {
             query?: never;
             header?: never;
@@ -799,14 +799,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ArchiveVersion */
-        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content": {
         parameters: {
             query?: never;
             header?: never;
@@ -815,7 +815,7 @@ export interface paths {
         };
         get?: never;
         /** SaveContent */
-        put: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent"];
+        put: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent"];
         post?: never;
         delete?: never;
         options?: never;
@@ -823,7 +823,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish": {
+    "/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish": {
         parameters: {
             query?: never;
             header?: never;
@@ -833,14 +833,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** PublishVersion */
-        post: operations["ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion"];
+        post: operations["ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/links/associate": {
+    "/api/v1/respondent/links/associate": {
         parameters: {
             query?: never;
             header?: never;
@@ -850,14 +850,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** AssociateAccount */
-        post: operations["RespondentLinksAssociateAssociateAccount"];
+        post: operations["ApiV1RespondentLinksAssociateAssociateAccount"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/links/resolve": {
+    "/api/v1/respondent/links/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -867,14 +867,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ResolveLink */
-        post: operations["RespondentLinksResolveResolveLink"];
+        post: operations["ApiV1RespondentLinksResolveResolveLink"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/public-surveys/resolve": {
+    "/api/v1/respondent/public-surveys/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -884,14 +884,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** ResolvePublicSurvey */
-        post: operations["RespondentPublicSurveysResolveResolvePublicSurvey"];
+        post: operations["ApiV1RespondentPublicSurveysResolveResolvePublicSurvey"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/submission-sessions": {
+    "/api/v1/respondent/submission-sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -901,14 +901,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** StartSession */
-        post: operations["RespondentSubmissionSessionsStartSession"];
+        post: operations["ApiV1RespondentSubmissionSessionsStartSession"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/submission-sessions/current/complete": {
+    "/api/v1/respondent/submission-sessions/current/complete": {
         parameters: {
             query?: never;
             header?: never;
@@ -918,14 +918,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** CompleteSession */
-        post: operations["RespondentSubmissionSessionsCurrentCompleteCompleteSession"];
+        post: operations["ApiV1RespondentSubmissionSessionsCurrentCompleteCompleteSession"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/respondent/submission-sessions/current/snapshot": {
+    "/api/v1/respondent/submission-sessions/current/snapshot": {
         parameters: {
             query?: never;
             header?: never;
@@ -934,7 +934,7 @@ export interface paths {
         };
         get?: never;
         /** SaveSnapshot */
-        put: operations["RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot"];
+        put: operations["ApiV1RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot"];
         post?: never;
         delete?: never;
         options?: never;
@@ -942,7 +942,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/respondent/surveys": {
+    "/api/v1/respondent/surveys": {
         parameters: {
             query?: never;
             header?: never;
@@ -950,7 +950,7 @@ export interface paths {
             cookie?: never;
         };
         /** ListSurveys */
-        get: operations["RespondentSurveysListSurveys"];
+        get: operations["ApiV1RespondentSurveysListSurveys"];
         put?: never;
         post?: never;
         delete?: never;
@@ -959,7 +959,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/surveys/ai-import": {
+    "/api/v1/surveys/ai-import": {
         parameters: {
             query?: never;
             header?: never;
@@ -969,7 +969,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Generate */
-        post: operations["SurveysAiImportGenerate"];
+        post: operations["ApiV1SurveysAiImportGenerate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2071,7 +2071,7 @@ export type VersionResponse = components['schemas']['VersionResponse'];
 export type WorkflowRule = components['schemas']['WorkflowRule'];
 export type $defs = Record<string, never>;
 export interface operations {
-    AccountDeleteAccount: {
+    ApiV1AccountDeleteAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -2116,7 +2116,7 @@ export interface operations {
             };
         };
     };
-    AccountChangeEmailChangeEmail: {
+    ApiV1AccountChangeEmailChangeEmail: {
         parameters: {
             query?: never;
             header?: never;
@@ -2183,7 +2183,7 @@ export interface operations {
             };
         };
     };
-    AccountChangePasswordChangePassword: {
+    ApiV1AccountChangePasswordChangePassword: {
         parameters: {
             query?: never;
             header?: never;
@@ -2230,7 +2230,7 @@ export interface operations {
             };
         };
     };
-    AccountChangeUsernameChangeUsername: {
+    ApiV1AccountChangeUsernameChangeUsername: {
         parameters: {
             query?: never;
             header?: never;
@@ -2297,7 +2297,7 @@ export interface operations {
             };
         };
     };
-    AccountCheckVerificationCheckVerification: {
+    ApiV1AccountCheckVerificationCheckVerification: {
         parameters: {
             query?: never;
             header?: never;
@@ -2344,7 +2344,7 @@ export interface operations {
             };
         };
     };
-    AccountClearMfaClearMfa: {
+    ApiV1AccountClearMfaClearMfa: {
         parameters: {
             query?: never;
             header?: never;
@@ -2389,7 +2389,7 @@ export interface operations {
             };
         };
     };
-    AccountInvitationsListInvitations: {
+    ApiV1AccountInvitationsListInvitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -2436,7 +2436,7 @@ export interface operations {
             };
         };
     };
-    AccountInvitationsResolveTokenPreviewInvitation: {
+    ApiV1AccountInvitationsResolveTokenPreviewInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -2476,7 +2476,7 @@ export interface operations {
             };
         };
     };
-    AccountInvitationsResolveTokenAcceptAcceptInvitationByToken: {
+    ApiV1AccountInvitationsResolveTokenAcceptAcceptInvitationByToken: {
         parameters: {
             query?: never;
             header?: never;
@@ -2534,7 +2534,7 @@ export interface operations {
             };
         };
     };
-    AccountInvitationsInvitationIdAcceptAcceptInvitation: {
+    ApiV1AccountInvitationsInvitationIdAcceptAcceptInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -2592,7 +2592,7 @@ export interface operations {
             };
         };
     };
-    AccountInvitationsInvitationIdDeclineDeclineInvitation: {
+    ApiV1AccountInvitationsInvitationIdDeclineDeclineInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -2648,7 +2648,7 @@ export interface operations {
             };
         };
     };
-    AccountProfileGetProfile: {
+    ApiV1AccountProfileGetProfile: {
         parameters: {
             query?: never;
             header?: never;
@@ -2695,7 +2695,7 @@ export interface operations {
             };
         };
     };
-    AccountProfileUpdateProfile: {
+    ApiV1AccountProfileUpdateProfile: {
         parameters: {
             query?: never;
             header?: never;
@@ -2764,7 +2764,7 @@ export interface operations {
             };
         };
     };
-    AccountResendVerificationResendVerification: {
+    ApiV1AccountResendVerificationResendVerification: {
         parameters: {
             query?: never;
             header?: never;
@@ -2809,7 +2809,7 @@ export interface operations {
             };
         };
     };
-    HealthLiveLiveness: {
+    ApiV1HealthLiveLiveness: {
         parameters: {
             query?: never;
             header?: never;
@@ -2838,7 +2838,7 @@ export interface operations {
             };
         };
     };
-    HealthReadyReadiness: {
+    ApiV1HealthReadyReadiness: {
         parameters: {
             query?: never;
             header?: never;
@@ -2867,7 +2867,7 @@ export interface operations {
             };
         };
     };
-    ProjectsListProjects: {
+    ApiV1ProjectsListProjects: {
         parameters: {
             query?: never;
             header?: never;
@@ -2914,7 +2914,7 @@ export interface operations {
             };
         };
     };
-    ProjectsCreateProject: {
+    ApiV1ProjectsCreateProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -2983,7 +2983,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdGetProject: {
+    ApiV1ProjectsProjectIdGetProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -3041,7 +3041,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdDeleteProject: {
+    ApiV1ProjectsProjectIdDeleteProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -3097,7 +3097,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdUpdateProject: {
+    ApiV1ProjectsProjectIdUpdateProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -3168,7 +3168,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdInvitationsListInvitations: {
+    ApiV1ProjectsProjectIdInvitationsListInvitations: {
         parameters: {
             query?: never;
             header?: never;
@@ -3226,7 +3226,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdInvitationsSendInvitation: {
+    ApiV1ProjectsProjectIdInvitationsSendInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -3297,7 +3297,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdInvitationsInvitationIdRevokeInvitation: {
+    ApiV1ProjectsProjectIdInvitationsInvitationIdRevokeInvitation: {
         parameters: {
             query?: never;
             header?: never;
@@ -3354,7 +3354,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdMembersListMembers: {
+    ApiV1ProjectsProjectIdMembersListMembers: {
         parameters: {
             query?: never;
             header?: never;
@@ -3412,7 +3412,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdMembersMembershipIdRemoveMember: {
+    ApiV1ProjectsProjectIdMembersMembershipIdRemoveMember: {
         parameters: {
             query?: never;
             header?: never;
@@ -3469,7 +3469,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdMembersMembershipIdUpdateMember: {
+    ApiV1ProjectsProjectIdMembersMembershipIdUpdateMember: {
         parameters: {
             query?: never;
             header?: never;
@@ -3541,7 +3541,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdMyPermissionsGetMyPermissions: {
+    ApiV1ProjectsProjectIdMyPermissionsGetMyPermissions: {
         parameters: {
             query?: never;
             header?: never;
@@ -3599,7 +3599,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdParticipantsListParticipants: {
+    ApiV1ProjectsProjectIdParticipantsListParticipants: {
         parameters: {
             query?: {
                 search?: string | null;
@@ -3661,7 +3661,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdParticipantsCreateParticipant: {
+    ApiV1ProjectsProjectIdParticipantsCreateParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -3732,7 +3732,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdParticipantsParticipantIdRemoveParticipant: {
+    ApiV1ProjectsProjectIdParticipantsParticipantIdRemoveParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -3789,7 +3789,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdParticipantsParticipantIdUpdateParticipant: {
+    ApiV1ProjectsProjectIdParticipantsParticipantIdUpdateParticipant: {
         parameters: {
             query?: never;
             header?: never;
@@ -3861,7 +3861,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdRolesListRoles: {
+    ApiV1ProjectsProjectIdRolesListRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -3919,7 +3919,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdRolesCreateRole: {
+    ApiV1ProjectsProjectIdRolesCreateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -3990,7 +3990,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdRolesRoleIdDeleteRole: {
+    ApiV1ProjectsProjectIdRolesRoleIdDeleteRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4047,7 +4047,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdRolesRoleIdUpdateRole: {
+    ApiV1ProjectsProjectIdRolesRoleIdUpdateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4119,7 +4119,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSubjectsListSubjects: {
+    ApiV1ProjectsProjectIdSubjectsListSubjects: {
         parameters: {
             query?: {
                 search?: string | null;
@@ -4183,7 +4183,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSubjectsSubjectIdGetSubject: {
+    ApiV1ProjectsProjectIdSubjectsSubjectIdGetSubject: {
         parameters: {
             query?: never;
             header?: never;
@@ -4242,7 +4242,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSubjectsSubjectIdUpdateSubject: {
+    ApiV1ProjectsProjectIdSubjectsSubjectIdUpdateSubject: {
         parameters: {
             query?: never;
             header?: never;
@@ -4314,7 +4314,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveyRolesListRoles: {
+    ApiV1ProjectsProjectIdSurveyRolesListRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -4372,7 +4372,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveyRolesCreateRole: {
+    ApiV1ProjectsProjectIdSurveyRolesCreateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4443,7 +4443,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveyRolesRoleIdDeleteRole: {
+    ApiV1ProjectsProjectIdSurveyRolesRoleIdDeleteRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4500,7 +4500,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveyRolesRoleIdUpdateRole: {
+    ApiV1ProjectsProjectIdSurveyRolesRoleIdUpdateRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -4572,7 +4572,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysListSurveys: {
+    ApiV1ProjectsProjectIdSurveysListSurveys: {
         parameters: {
             query?: never;
             header?: never;
@@ -4630,7 +4630,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysCreateSurvey: {
+    ApiV1ProjectsProjectIdSurveysCreateSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -4701,7 +4701,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdGetSurvey: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdGetSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -4760,7 +4760,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdDeleteSurvey: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdDeleteSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -4817,7 +4817,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdUpdateSurvey: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdUpdateSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -4889,7 +4889,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksListLinks: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksListLinks: {
         parameters: {
             query?: never;
             header?: never;
@@ -4948,7 +4948,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksCreateLink: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksCreateLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -5020,7 +5020,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdDeleteLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -5078,7 +5078,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUpdateLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -5151,7 +5151,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdSendEmailSendEmail: {
         parameters: {
             query?: never;
             header?: never;
@@ -5211,7 +5211,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdLinksLinkIdUrlGetUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -5271,7 +5271,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdMembersListMembers: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdMembersListMembers: {
         parameters: {
             query?: never;
             header?: never;
@@ -5330,7 +5330,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdSetRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -5403,7 +5403,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdMembersMembershipIdRemoveRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -5461,7 +5461,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdMyPermissionsGetMyPermissions: {
         parameters: {
             query?: never;
             header?: never;
@@ -5520,7 +5520,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsListSessions: {
         parameters: {
             query?: {
                 page?: number;
@@ -5583,7 +5583,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsExportExportResults: {
         parameters: {
             query?: never;
             header?: never;
@@ -5656,7 +5656,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdDeleteSubmission: {
         parameters: {
             query?: never;
             header?: never;
@@ -5715,7 +5715,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsSessionIdResponseGetResponse: {
         parameters: {
             query?: never;
             header?: never;
@@ -5776,7 +5776,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsListVersions: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsListVersions: {
         parameters: {
             query?: never;
             header?: never;
@@ -5835,7 +5835,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsCreateVersion: {
         parameters: {
             query?: never;
             header?: never;
@@ -5907,7 +5907,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberGetVersion: {
         parameters: {
             query?: never;
             header?: never;
@@ -5967,7 +5967,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberArchiveArchiveVersion: {
         parameters: {
             query?: never;
             header?: never;
@@ -6027,7 +6027,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberContentSaveContent: {
         parameters: {
             query?: never;
             header?: never;
@@ -6100,7 +6100,7 @@ export interface operations {
             };
         };
     };
-    ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion: {
+    ApiV1ProjectsProjectIdSurveysSurveyIdVersionsVersionNumberPublishPublishVersion: {
         parameters: {
             query?: never;
             header?: never;
@@ -6160,7 +6160,7 @@ export interface operations {
             };
         };
     };
-    RespondentLinksAssociateAssociateAccount: {
+    ApiV1RespondentLinksAssociateAssociateAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -6228,7 +6228,7 @@ export interface operations {
             };
         };
     };
-    RespondentLinksResolveResolveLink: {
+    ApiV1RespondentLinksResolveResolveLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -6298,7 +6298,7 @@ export interface operations {
             };
         };
     };
-    RespondentPublicSurveysResolveResolvePublicSurvey: {
+    ApiV1RespondentPublicSurveysResolveResolvePublicSurvey: {
         parameters: {
             query?: never;
             header?: never;
@@ -6350,7 +6350,7 @@ export interface operations {
             };
         };
     };
-    RespondentSubmissionSessionsStartSession: {
+    ApiV1RespondentSubmissionSessionsStartSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -6420,7 +6420,7 @@ export interface operations {
             };
         };
     };
-    RespondentSubmissionSessionsCurrentCompleteCompleteSession: {
+    ApiV1RespondentSubmissionSessionsCurrentCompleteCompleteSession: {
         parameters: {
             query?: never;
             header?: never;
@@ -6472,7 +6472,7 @@ export interface operations {
             };
         };
     };
-    RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot: {
+    ApiV1RespondentSubmissionSessionsCurrentSnapshotSaveSnapshot: {
         parameters: {
             query?: never;
             header?: never;
@@ -6524,7 +6524,7 @@ export interface operations {
             };
         };
     };
-    RespondentSurveysListSurveys: {
+    ApiV1RespondentSurveysListSurveys: {
         parameters: {
             query?: {
                 page?: number;
@@ -6565,7 +6565,7 @@ export interface operations {
             };
         };
     };
-    SurveysAiImportGenerate: {
+    ApiV1SurveysAiImportGenerate: {
         parameters: {
             query?: never;
             header?: never;

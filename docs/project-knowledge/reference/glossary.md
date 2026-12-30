@@ -5,13 +5,13 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [backend, frontend, security]
 related_code: []
 change_triggers:
-  - "../../../backend/app/schema/orm/core/"
-  - "../../../backend/app/schema/orm/response/"
-  - "../../../backend/app/services/public_submissions/"
+  - "../../../backend/app/models/orm/"
+  - "../../../backend/app/models/orm/encrypted_response.py"
+  - "../../../backend/app/features/respondent/"
   - "../../../frontend/apps/studio-app/"
   - "../../../frontend/apps/public-site/"
 related_docs:

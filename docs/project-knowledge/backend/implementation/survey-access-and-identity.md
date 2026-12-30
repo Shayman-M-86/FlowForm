@@ -14,13 +14,9 @@ related_docs: ["Backend implementation documentation"]
 
 # Survey access and identity
 
-Status: agreed target behaviour; implementation planning is a separate step.
-
-This declaration simplifies survey visibility, links and subject resolution.
-It records the intended behaviour rather than the current implementation.
-Where existing implementation documentation describes browser recognition,
-automatic subject reconciliation or consumption at submission start, this
-declaration establishes the replacement behaviour.
+The [respondent experience](../../product/respondent-access-and-continuity.md)
+uses these access decisions. The [submission contract](submission-endpoints.md)
+covers credentials, saves and completion.
 
 ## Survey visibility
 

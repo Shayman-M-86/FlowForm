@@ -18,7 +18,6 @@ from urllib.parse import quote
 
 from pydantic import AnyUrl, BaseModel, Field, HttpUrl, Secret, SecretStr, UrlConstraints, model_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
-from sqlalchemy.engine import make_url
 
 # Async drivers only. Secret keeps credentials out of reprs and logs.
 type DatabaseUrl = Secret[
@@ -71,8 +70,7 @@ class Database(BaseModel):
 
     @model_validator(mode="after")
     def validate_connection(self) -> Database:
-        url = make_url(str(self.url.get_secret_value()))
-        driver, mode, ca = url.drivername, self.ssl_mode, self.ssl_ca_file
+        driver, mode, ca = self.url.get_secret_value().scheme, self.ssl_mode, self.ssl_ca_file
         if driver == "sqlite+aiosqlite" and (mode is not None or ca is not None):
             raise ValueError("SSL settings apply only to PostgreSQL")
         if ca is not None and mode == "disable":

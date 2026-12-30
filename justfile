@@ -24,15 +24,18 @@ flowcheck *args:
 
 # Regenerate both fresh-install database snapshots.
 schema:
-    uv run --locked --directory backend python -m scripts.export_schema core
-    uv run --locked --directory backend python -m scripts.export_schema response
+    uv run --locked --directory backend python -m scripts.export_schema
+
+# Verify both database snapshots without writing.
+schema-check:
+    uv run --locked --directory backend python -m scripts.export_schema --check
 
 # Run the same PostgreSQL-backed tests as CI. Paths are relative to backend/.
 [positional-arguments]
 test *args:
     bash scripts/dev/test-local-api.sh "$@"
 
-# Run all backend gates or select lint, format, types, architecture or contracts.
+# Run all backend gates or select lint, format, types or architecture.
 [positional-arguments]
 check *gates:
     bash backend/scripts/run-checks.sh "$@"
@@ -42,15 +45,15 @@ security:
 
 # Verify the API specification and generated frontend contracts.
 contracts:
-    bash scripts/ci/check-openapi-contracts.sh
+    bash scripts/ci/sync-openapi.sh --check
 
 # Test the Auth0 Post-Login Action offline.
 auth0:
     node --test infra/auth0/provision-user.test.cjs
 
-[positional-arguments]
-openapi *args:
-    uv run --locked --directory backend --group dev python -m scripts.export_openapi "$@"
+# Regenerate OpenAPI and all derived frontend contracts.
+generate:
+    bash scripts/ci/sync-openapi.sh
 
 [positional-arguments]
 profile-api *args:

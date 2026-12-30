@@ -5,12 +5,12 @@ document_type: overview
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [backend, security]
 related_code: []
 change_triggers:
-  - "../../../backend/app/db/"
-  - "../../../backend/app/schema/orm/"
+  - "../../../backend/app/database/"
+  - "../../../backend/app/models/orm/"
   - "../../../infra/database/"
 related_docs:
   - "Responses and encryption"

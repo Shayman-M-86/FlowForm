@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 6. Submission authorisation
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: linkage](05-cryptographic-linkage.md) · [Next: validation](07-answer-validation.md)
 
 **Status: one signed JWT with complete answer definitions and a strictly

@@ -33,7 +33,7 @@ review and exports. The two databases use separate transactions.
 ## Contracts and local testing
 
 The [OpenAPI exporter](backend/scripts/export_openapi.py) constructs a schema
-from the Litestar routes. Run `bash scripts/ci/sync-openapi.sh --check` to
+from the Litestar routes. Run `just contracts` to
 compare the resulting schema and TypeScript client against the checked-in
 artifacts. The [Hybrid Local runbook](README.md#hybrid-local) covers fresh
 databases, development credentials, Compose startup, browser checks and

@@ -7,7 +7,7 @@ Docsys owns the JSON discovery products and health dashboard.
 from __future__ import annotations
 
 import argparse
-import re
+import json
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -93,17 +93,21 @@ regenerate it.
 
 
 def api_routes() -> str:
-    rows = []
-    pattern = re.compile(r"@[^\n]*?\.route\(\s*[\"']([^\"']+)[\"'](?:\s*,\s*methods\s*=\s*\[([^]]+)\])?")
-    for path in tracked("backend/app/api/"):
-        if path.suffix != ".py":
-            continue
-        for route, methods in pattern.findall((ROOT / path).read_text(errors="replace")):
-            rendered = methods.replace("'", "").replace('"', "").replace(" ", "") if methods else "GET"
-            rows.append((route, rendered or "GET", str(path)))
-    table = "\n".join(f"| `{route}` | `{methods}` | `{source}` |" for route, methods, source in sorted(set(rows))) or "_No Flask route decorators found._"
-    return markdown("API routes", ["backend"], ["backend/app/api/v1/**/*.py"],
-                    "## Routes\n\n| Route | Methods | Source |\n| --- | --- | --- |\n" + table)
+    # Use the backend's locked YAML parser without adding dependencies to Docsys.
+    source = "backend/openapi.yaml"
+    spec = json.loads(subprocess.check_output(
+        ["uv", "run", "--locked", "--project", "backend", "python", "-c",
+         "import json, sys, yaml; json.dump(yaml.safe_load(sys.stdin), sys.stdout)"],
+        cwd=ROOT, input=(ROOT / source).read_bytes(),
+    ))
+    rows = [
+        f"| `{path}` | `{method.upper()}` | `{operation['operationId']}` |"
+        for path, item in sorted(spec["paths"].items())
+        for method, operation in sorted(item.items())
+        if method in {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
+    ]
+    return markdown("API routes", ["backend"], [source],
+                    "## Routes\n\n| Route | Method | Operation ID |\n| --- | --- | --- |\n" + "\n".join(rows))
 
 
 def workflows() -> str:

@@ -54,6 +54,6 @@ class RequestContextMiddleware:
             raise
         finally:
             context["path"] = scope.get("path_template", "<unmatched>")
-            if not scope["path"].startswith("/health/"):
+            if not scope["path"].startswith("/api/v1/health/"):
                 logger.info("HTTP request", extra={"status": status, "duration_ms": round((perf_counter() - started) * 1000, 3)})
             request_context.reset(token)

@@ -7,6 +7,7 @@ import pytest
 from litestar.testing import TestClient
 
 from app.core.app import create_app
+from app.database.seed_permissions import seed_permissions
 from app.features.projects.errors import SurveyNotFoundError
 from app.features.projects.repositories import members
 from app.features.projects.schemas import CreateRoleRequest, UpdateRoleRequest
@@ -43,8 +44,8 @@ def test_project_team_and_survey_workflow(database, mock_user_auth):
             assert response.is_success, response.text
             return response.json()
 
-        project = request("POST", "/projects", {"name": "Team", "slug": "team"})
-        path = f"/projects/{project['id']}"
+        project = request("POST", "/api/v1/projects", {"name": "Team", "slug": "team"})
+        path = f"/api/v1/projects/{project['id']}"
         assert request("GET", path) == project
         assert request("GET", path + "/members")[0]["is_owner"]
         role = request("POST", path + "/roles", {"name": "Reviewer", "description": "old", "permissions": ["survey:view", "survey:edit"]})
@@ -194,3 +195,16 @@ def test_concurrent_role_edits_replace_the_whole_permission_set(database):
                 assert stored[0].permissions in (["survey:view"], ["survey:edit"])
 
     asyncio.run(scenario())
+
+
+def test_permission_seed_is_idempotent(database, monkeypatch):
+    monkeypatch.setenv("DATABASE_CORE_URL", str(URL))
+
+    async def verify():
+        await seed_permissions()
+        await seed_permissions()
+        async with native_connection() as conn:
+            names = await conn.fetch("SELECT name FROM permissions")
+            assert sorted(row["name"] for row in names) == sorted(PERMISSIONS.all())
+
+    asyncio.run(verify())

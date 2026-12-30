@@ -14,6 +14,8 @@ related_docs: ["Engineering research"]
 
 # API benchmark history
 
+> Historical measurements. Commands and results describe the recorded checkout. See [current performance tooling](../../project-knowledge/backend/implementation/api-performance.md).
+
 Canonical summary of retained Codex/Claude reports, updated 25 December 2026.
 
 **Headline:** the December 10 rewrite reduced a 50-answer sequential journey from **496 to 20 ms (24.4×)**, primarily by batching answers. The December 21 statement-reuse experiment improved full-flow throughput **706 → 889 HTTP requests/sec (+26%)**, or **235 → 296 journeys/sec**.

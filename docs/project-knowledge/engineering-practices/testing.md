@@ -5,7 +5,7 @@ document_type: workflow
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [tooling]
 related_code:
   - "../../../backend/scripts/run-tests.sh"
@@ -47,7 +47,7 @@ hosted CI or deployed verification where required
 - Backend lint, type, and security checks are owned beside the backend.
 - Studio has lint, Vitest, and production-build checks; public-site checks use
   its defined package scripts.
-- OpenAPI contract changes use `scripts/ci/check-openapi-contracts.sh`.
+- Run `just generate` after API changes. Use `just contracts` for read-only verification locally and in CI. Pre-commit skips this check.
 - CDK, container/image/rehearsal, and documentation changes each have
   implementation-owned validation commands.
 

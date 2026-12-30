@@ -41,7 +41,7 @@ ADD --checksum=sha256:d73890748b5a95551800df8a6f07c9c800e32ed34da7e6c9505918bf8a
     /etc/ssl/certs/aws-rds-ap-southeast-2-bundle.pem
 
 COPY backend/app/ app/
-COPY backend/scripts/healthcheck.py backend/scripts/start.sh backend/scripts/seed-permissions.sh scripts/
+COPY backend/scripts/healthcheck.py backend/scripts/start.sh scripts/
 
 EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

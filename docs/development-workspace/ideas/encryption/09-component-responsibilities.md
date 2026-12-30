@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 9. Component responsibilities
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: data](08-data-architecture.md) · [Next: lifecycle](10-execution-lifecycle.md)
 
 **Status: revised responsibilities, initially hosted in the main API.**

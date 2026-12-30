@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # Design decisions and open questions
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md)
 
 **Status: implementation decisions frozen 8 December 2026.**
@@ -93,7 +95,7 @@ Authorised result recovery remains separate from participant write authority.
 
 ## Implementation gap
 
-The existing [ORM schema](../../../../backend/app/models/orm/SCHEMA.md),
+The existing [ORM schema](../../../../backend/app/models/orm/),
 [encrypted answer mapping](../../../../backend/app/models/orm/encrypted_response.py),
 [session mapping](../../../../backend/app/models/orm/submission_session.py),
 [survey key mapping](../../../../backend/app/models/orm/survey_key.py) and

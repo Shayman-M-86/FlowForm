@@ -8,7 +8,7 @@ from flowcheck.project import Project  # noqa: E402
 from flowcheck.system import System, load, route_key  # noqa: E402
 from support import system_repository  # noqa: E402
 
-SURVEY = "GET /projects/{project_id}/surveys/{survey_id}"
+SURVEY = "GET /api/v1/projects/{project_id}/surveys/{survey_id}"
 
 
 @pytest.fixture(scope="module")
@@ -19,7 +19,7 @@ def model():
 
 
 def test_route_keys_drop_converters():
-    assert route_key("get", "/projects/{project_id:int}/surveys/{survey_id:int}") == SURVEY
+    assert route_key("get", "/api/v1/projects/{project_id:int}/surveys/{survey_id:int}") == SURVEY
 
 
 def test_endpoints_carry_entries_identities_and_responses(model):
@@ -42,42 +42,42 @@ def test_guarantees_are_established_by_entry_points(model):
     assert set(established) == {"authenticated", "authorized", "user_authenticated"}
 
 
-@pytest.mark.parametrize("operation", ["POST /projects", "GET /projects", "GET /projects/{project_id}", "GET /projects/{project_id}/my-permissions"])
+@pytest.mark.parametrize("operation", ["POST /api/v1/projects", "GET /api/v1/projects", "GET /api/v1/projects/{project_id}", "GET /api/v1/projects/{project_id}/my-permissions"])
 def test_project_routes_require_user_identity(model, operation):
     established = model.established(model.endpoints[operation])
     assert set(established) == {"authenticated", "user_authenticated"}
 
 
 def test_listing_projects_is_a_read(model):
-    effects = model.effects(model.endpoints["GET /projects"])
+    effects = model.effects(model.endpoints["GET /api/v1/projects"])
     assert set(effects) == {"read:projects", "read:project_memberships"}
 
 
 def test_a_statement_built_by_an_app_function_reads_the_tables_it_names(model):
     # list_members executes members(project_id).order_by(...): members() joins
     # users and project_roles, which the executed expression never names.
-    effects = model.effects(model.endpoints["GET /projects/{project_id}/members"])
+    effects = model.effects(model.endpoints["GET /api/v1/projects/{project_id}/members"])
     assert set(effects) == {"read:project_memberships", "read:users", "read:project_roles"}
 
 
 def test_a_write_assembled_from_data_modifying_ctes_is_a_write(model):
     # insert_invitation executes select(facts, inserted): the insert is a CTE
     # built by insert_allowed() and held in a local name, as is facts' read.
-    sent = model.effects(model.endpoints["POST /projects/{project_id}/invitations"])
+    sent = model.effects(model.endpoints["POST /api/v1/projects/{project_id}/invitations"])
     assert set(sent) == {"read:projects", "read:project_memberships", "write:project_invitations"}
     # revoke_pending executes select(exists(select(revoked.c.id))) over an update CTE.
-    revoked = model.effects(model.endpoints["DELETE /projects/{project_id}/invitations/{invitation_id}"])
+    revoked = model.effects(model.endpoints["DELETE /api/v1/projects/{project_id}/invitations/{invitation_id}"])
     assert set(revoked) == {"write:project_invitations"}
 
 
 def test_a_read_through_a_module_level_column_list_reads_its_tables(model):
     # list_pending executes select(*COLUMNS): COLUMNS correlates users.
-    listed = model.effects(model.endpoints["GET /projects/{project_id}/invitations"])
+    listed = model.effects(model.endpoints["GET /api/v1/projects/{project_id}/invitations"])
     assert set(listed) == {"read:project_invitations", "read:users"}
 
 
 def test_effects_and_lifecycle(model):
-    assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
+    assert set(model.effects(model.endpoints["GET /api/v1/health/ready"])) == {"read:database"}
     uses = model.uses_of("SurveyId")
     assert SURVEY in uses["consumed by"] and "core.surveys.id" in uses["stored in"]
 

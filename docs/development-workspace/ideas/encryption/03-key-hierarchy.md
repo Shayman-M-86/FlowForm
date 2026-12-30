@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 3. Cryptographic key hierarchy
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: threat model](02-threat-model.md) · [Next: encryption protocol](04-encryption-protocol.md)
 
 **Status: hybrid hierarchy agreed; X-Wing preferred; exact wire profile open.**

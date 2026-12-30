@@ -69,10 +69,10 @@ def test_offline_schema_matches_the_runtime_schema_without_settings_clients_or_c
     assert build_schema() == runtime
     monkeypatch.setenv("FLOWFORM_TRACING_ENABLED", "true")
     schema = build_schema()
-    assert "/health/ready" in schema["paths"]
+    assert "/api/v1/health/ready" in schema["paths"]
     assert schema["security"] == []
-    assert "/users/provision" not in schema["paths"]
-    assert "parameters" not in schema["paths"]["/health/ready"]["get"]
+    assert "/api/v1/users/provision" not in schema["paths"]
+    assert "parameters" not in schema["paths"]["/api/v1/health/ready"]["get"]
 
 
 def test_frontend_permission_metadata_matches_every_route():
@@ -135,7 +135,7 @@ def health_server(status):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}/health/ready"
+            yield f"http://127.0.0.1:{server.server_port}/api/v1/health/ready"
         finally:
             server.shutdown()
             thread.join()

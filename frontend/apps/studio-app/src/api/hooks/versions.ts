@@ -17,7 +17,7 @@ export function useSurveyVersions(projectId: number, surveyId: number) {
     enabled: projectId > 0 && surveyId > 0,
     queryFn: async () => {
       const { data, error } = await apiClient.GET(
-        '/projects/{project_id}/surveys/{survey_id}/versions',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/versions',
         { params: { path: { project_id: projectId, survey_id: surveyId } } },
       )
       if (error) throw error
@@ -32,7 +32,7 @@ export function useCreateSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async () => {
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/versions',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/versions',
         { params: { path: { project_id: projectId, survey_id: surveyId } }, body: {} },
       )
       if (error) throw error
@@ -47,7 +47,7 @@ export function usePublishSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/publish',
         { params: { path: { project_id: projectId, survey_id: surveyId, version_number: versionNumber } } },
       )
       if (error) throw error
@@ -64,7 +64,7 @@ export function useArchiveSurveyVersion(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/archive',
         { params: { path: { project_id: projectId, survey_id: surveyId, version_number: versionNumber } } },
       )
       if (error) throw error
@@ -81,7 +81,7 @@ export function useCopyVersionToDraft(projectId: number, surveyId: number) {
   return useMutation({
     mutationFn: async (versionNumber: number) => {
       const { data, error } = await apiClient.POST(
-        '/projects/{project_id}/surveys/{survey_id}/versions',
+        '/api/v1/projects/{project_id}/surveys/{survey_id}/versions',
         { params: { path: { project_id: projectId, survey_id: surveyId } }, body: { copy_from: versionNumber } },
       )
       if (error) throw error
@@ -96,7 +96,7 @@ export function useVersionContent(projectId: number | null, surveyId: number | n
     queryKey: [...versionKeys.list(projectId ?? 0, surveyId ?? 0), version],
     enabled: !!projectId && !!surveyId && version != null,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET('/projects/{project_id}/surveys/{survey_id}/versions/{version_number}', {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}', {
         params: { path: { project_id: projectId!, survey_id: surveyId!, version_number: version! } },
       })
       if (error) throw error

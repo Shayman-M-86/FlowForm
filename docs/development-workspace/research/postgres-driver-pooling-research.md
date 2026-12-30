@@ -15,6 +15,8 @@ related_docs: ["Engineering research"]
 
 # PostgreSQL driver and pooling research, 8 December 2026
 
+> Historical measurements. Commands and results describe the recorded checkout. See [current performance tooling](../../project-knowledge/backend/implementation/api-performance.md).
+
 > **Historical.** Measured with the respondent latency harness, retired on
 > 10 December 2026 (see git history for `tests/test_submission_latency.py`).
 > The findings stand; the commands below no longer run. Current latency

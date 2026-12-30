@@ -5,7 +5,7 @@ document_type: domain
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend, security]
 related_code:
   - "../../../backend/app/features/respondent/services/resolution.py"
@@ -34,6 +34,8 @@ General surveys resolve by slug. Invitation links resolve using the invitation i
 The filler keeps its submission and completion credentials in memory. Each save sends the visible answer snapshot, with choice values translated to the published version's numeric keys. The server acknowledges a decimal revision. Submit waits for that revision before completing. A reload starts a fresh attempt. Hidden fields do not block required-field checks.
 
 ## Related documents
+
+- [Implementation details](../backend/implementation/survey-access-and-identity.md)
 
 - [[product-index|Product knowledge]]
 - [[links-and-subjects|Links and subjects]]

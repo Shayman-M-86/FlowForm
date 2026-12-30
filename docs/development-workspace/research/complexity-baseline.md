@@ -14,6 +14,8 @@ related_docs: ["Engineering research"]
 
 # Complexity baseline before declarative respondent policies
 
+> Historical baseline. Run `just flowcheck complexity` for current measurements.
+
 - Commit: `3cb2fbd3875f2083d369169d05dec9bea77d09de`.
 - Commit subject: Refactor subject resolution tests and enhance identity planning.
 - Captured: 2026-12-12T17:21:19+11:00 (Australia/Sydney).

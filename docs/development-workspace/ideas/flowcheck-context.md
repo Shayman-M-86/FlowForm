@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # FlowForm — Architecture-Aware Code Quality Analysis
 
+> Historical design notes. Use the [FlowCheck guide](../../../tools/flowcheck/README.md) for supported rules, providers and commands.
+
 ## 1. Objective
 
 Develop a deterministic static analysis tool that identifies the underlying causes of poor engineering quality within the FlowForm codebase.

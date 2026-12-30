@@ -34,7 +34,7 @@ apiClient + middleware
   - permissionMiddleware can deny locally from cached permissions
         |
         v
-Flask API
+Litestar API under /api/v1
 ```
 
 ## Files In This Folder

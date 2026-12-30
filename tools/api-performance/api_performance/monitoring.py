@@ -13,11 +13,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
 from litestar import get
-from sqlalchemy import insert, select, text
 
-from app.models.orm import Project, Survey
+from app.database.native import DbConnection, NativeDatabase
 
 RESULTS = Path("/results")
 TAG = "run"
@@ -57,49 +55,38 @@ def cgroup():
     return result
 
 
-def patch_pool(name, engine):
-    pool = engine.sync_engine.pool
-    original_get = pool._do_get
-    original_return = pool._do_return_conn
+POOLS = {}
 
-    def get_connection():
+
+class MeasuredDatabase(NativeDatabase):
+    @asynccontextmanager
+    async def resources(self):
+        async with super().resources():
+            name = self.database.url.get_secret_value().path.removeprefix("/new_")
+            POOLS[name] = {"class": type(self.pool).__name__, "size": self.pool.get_max_size()}
+            yield
+
+    @asynccontextmanager
+    async def acquire(self, *, stateless=False):
+        name = self.database.url.get_secret_value().path.removeprefix("/new_")
         began = time.perf_counter()
-        try:
-            connection = original_get()
-            connection.info["_utilisation_checkout"] = time.perf_counter()
+        async with super().acquire(stateless=stateless) as conn:
+            record(name + ".pool_queue_or_connect", began)
+            started = time.perf_counter()
             POOL_ACTIVE[name] += 1
             PEAKS[name] = max(PEAKS[name], POOL_ACTIVE[name])
-            return connection
-        finally:
-            record(name + ".pool_queue_or_connect", began)
 
-    def return_connection(connection):
-        started = connection.info.pop("_utilisation_checkout", None)
-        if started is not None:
-            record(name + ".connection_held", started)
-            POOL_ACTIVE[name] -= 1
-        return original_return(connection)
+            def log(query):
+                command = query.query.strip().rstrip(";").lower()
+                label = command if command in {"commit", "rollback"} else "sql_execute"
+                METRICS[name + "." + label].append(query.elapsed * 1000)
 
-    pool._do_get = get_connection
-    pool._do_return_conn = return_connection
-    dialect = engine.sync_engine.dialect
-    for method, label in (
-        ("do_ping", "ping"),
-        ("do_execute", "sql_execute"),
-        ("do_executemany", "sql_executemany"),
-        ("do_commit", "commit"),
-        ("do_rollback", "rollback"),
-    ):
-        original = getattr(dialect, method)
-
-        def timed(*args, _original=original, _label=label, **kwargs):
-            began = time.perf_counter()
             try:
-                return _original(*args, **kwargs)
+                with conn.query_logger(log):
+                    yield conn
             finally:
-                record(name + "." + _label, began)
-
-        setattr(dialect, method, timed)
+                record(name + ".connection_held", started)
+                POOL_ACTIVE[name] -= 1
 
 
 class Observed:
@@ -122,17 +109,6 @@ class Observed:
 @asynccontextmanager
 async def monitor(app):
     pid = os.getpid()
-    plugins = app.plugins.get(SQLAlchemyPlugin)
-    engines = {name: config.get_engine() for name, config in zip(("core", "response"), plugins.config, strict=True)}
-    pools = {
-        name: {
-            "class": type(engine.sync_engine.pool).__name__,
-            "size": engine.sync_engine.pool.size(),
-            "max_overflow": engine.sync_engine.pool._max_overflow,
-            "pre_ping": engine.sync_engine.pool._pre_ping,
-        }
-        for name, engine in engines.items()
-    }
     runtime = {
         "pid": pid,
         "parent": os.getppid(),
@@ -140,15 +116,13 @@ async def monitor(app):
         "gil": sys._is_gil_enabled(),
         "event_loop": type(asyncio.get_running_loop()).__module__ + "." + type(asyncio.get_running_loop()).__name__,
         "affinity": sorted(os.sched_getaffinity(0)),
-        "pools": pools,
+        "pools": POOLS,
         "cgroup": cgroup(),
         "gc_enabled": gc.isenabled(),
         "gc_thresholds": gc.get_threshold(),
         "build": sysconfig.get_config_var("CONFIG_ARGS"),
     }
     (RESULTS / f"runtime-{pid}.json").write_text(json.dumps(runtime, indent=2))
-    for name, engine in engines.items():
-        patch_pool(name, engine)
     gc_start: list[float | None] = [None]
 
     def on_gc(phase, info):
@@ -246,24 +220,17 @@ def allocation_window(pid):
 
 
 def instrument(app):
-    engine = app.plugins.get(SQLAlchemyPlugin).config[0].get_engine()
-
     @get("/__diag/select1", opt={"exclude_from_auth": True})
-    async def select1() -> dict:
-        async with engine.connect() as connection:
-            result = await connection.scalar(text("SELECT 1"))
-        return {"value": result}
+    async def select1(core_conn: DbConnection) -> dict:
+        return {"value": await core_conn.fetchval("SELECT 1")}
 
     @get("/__diag/lookup", opt={"exclude_from_auth": True})
-    async def lookup() -> dict:
-        async with engine.connect() as connection:
-            row = (await connection.execute(select(Survey.id, Survey.title).where(Survey.id == 1))).one()
-        return {"id": row.id, "title": row.title}
+    async def lookup(core_conn: DbConnection) -> dict:
+        return dict(await core_conn.fetchrow("SELECT id, title FROM surveys WHERE id = 1"))
 
     @get("/__diag/insert", opt={"exclude_from_auth": True})
-    async def insert_row() -> dict:
-        async with engine.begin() as connection:
-            identity = await connection.scalar(insert(Project).values(name="performance", slug=os.urandom(16).hex()).returning(Project.id))
+    async def insert_row(core_conn: DbConnection) -> dict:
+        identity = await core_conn.fetchval("INSERT INTO projects (name, slug) VALUES ('performance', $1) RETURNING id", os.urandom(16).hex())
         return {"id": identity}
 
     for handler in (select1, lookup, insert_row):

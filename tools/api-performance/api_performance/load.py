@@ -2,31 +2,17 @@
 
 import asyncio
 import json
-import math
 import multiprocessing
 import queue
 import time
 from collections import Counter
 from pathlib import Path
-from statistics import mean, median
 
 import httpx
 
+from .support import stats
+
 OUTPUT = Path("/results")
-
-
-def stats(values: list[float]) -> dict:
-    if not values:
-        return {"n": 0}
-    ordered = sorted(values)
-    return {
-        "n": len(values),
-        "mean_ms": mean(values),
-        "median_ms": median(values),
-        **{f"p{p}_ms": ordered[math.ceil(len(values) * p / 100) - 1] for p in (95, 99)},
-        "min_ms": ordered[0],
-        "max_ms": ordered[-1],
-    }
 
 
 class Driver:
@@ -46,17 +32,17 @@ class Driver:
         return response, elapsed
 
     async def resolve(self):
-        return await self.request("POST", "/respondent/links/resolve", {"invitation": self.seed["invitation"]})
+        return await self.request("POST", "/api/v1/respondent/links/resolve", {"invitation": self.seed["invitation"]})
 
     async def start(self, resolved):
-        response, elapsed = await self.request("POST", "/respondent/submission-sessions", {"access_token": resolved.json()["access"]["token"]})
+        response, elapsed = await self.request("POST", "/api/v1/respondent/submission-sessions", {"access_token": resolved.json()["access"]["token"]})
         return {"token": response.json()["submission_token"], "revision": 0}, elapsed
 
     async def save(self, session):
         session["revision"] += 1
         return await self.request(
             "PUT",
-            "/respondent/submission-sessions/current/snapshot",
+            "/api/v1/respondent/submission-sessions/current/snapshot",
             {
                 "submission_token": session["token"],
                 "revision": str(session["revision"]),
@@ -66,7 +52,7 @@ class Driver:
 
     async def operation(self, name: str, prepared):
         if name in ("http", "select1", "lookup", "insert"):
-            path = "/health/live" if name == "http" else "/__diag/" + name
+            path = "/api/v1/health/live" if name == "http" else "/__diag/" + name
             _, elapsed = await self.request("GET", path)
             return [(name, elapsed)]
         if name == "resolve":

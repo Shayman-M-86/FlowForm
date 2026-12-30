@@ -148,9 +148,9 @@ The Proxmox hybrid deployment has separate configuration under `infra/deployment
 Copy each `.*.env.example` in `infra/env/dev/` beside itself without the `.example` suffix.
 Do the same for `infra/containers/runtime/development/compose/.env.example`. Keep existing
 local files. The standalone API example in `backend/.env.example` is for running outside Compose.
-Fill in the dev domain, audience and encryption
-key ARNs. Set the separate linkage KMS key ARN in the Compose environment or
-export it in the shell. The old linkage secret cannot act as a KMS key.
+Set the dev domain, audience and both distinct KMS key ARNs in
+`infra/env/dev/.backend.env`. Move `FLOWFORM_ENCRYPTION_LINKAGE_KMS_KEY_ARN`
+there if you previously set it in Compose’s `.env` or exported it in your shell.
 Copy `frontend/apps/studio-app/.env.example` to `.env.local` in that directory.
 Set the SPA client ID, domain and API audience. Use the same domain and
 audience as the backend. Existing dev configurations need the new
@@ -164,7 +164,7 @@ Keep that value for the stop and restart commands.
 export AWS_PROFILE=flowform-dev
 aws login --profile flowform-dev
 scripts/dev/start-dev-stack.sh --keep-data
-curl -fsS http://localhost:5000/health/ready
+curl -fsS http://localhost:5000/api/v1/health/ready
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend dev:studio
 ```
@@ -193,11 +193,11 @@ publish. Under Access, use a public slug or copy a signed invitation. Open it
 in a new browser context, start the survey, enter answers and submit. Verify
 the completed session in Responses and open its saved snapshot. API logs
 are available through the backend Compose service. Check liveness and readiness
-at `/health/live` and `/health/ready`. Tracing is opt-in through
+at `/api/v1/health/live` and `/api/v1/health/ready`. Tracing is opt-in through
 `FLOWFORM_TRACING_ENABLED` and the existing OTLP exporter settings.
 
-Run `bash scripts/ci/sync-openapi.sh --check` for drift or omit `--check` to
-regenerate. Use `bash backend/scripts/run-tests.sh --ai` and
+Run `just contracts` to check API and frontend artifacts, `just generate` to regenerate them,
+and `just schema-check` to verify database snapshots. Use `bash backend/scripts/run-tests.sh --ai` and
 `pnpm --dir frontend/apps/studio-app exec vitest run`. Set
 `FLOWFORM_TEST_POSTGRES_URL` only for an isolated disposable test database.
 A successful local run provides no deployment approval.

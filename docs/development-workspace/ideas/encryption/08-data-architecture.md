@@ -14,10 +14,12 @@ related_docs: ["Engineering ideas"]
 
 # 8. Data architecture
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: validation](07-answer-validation.md) · [Next: responsibilities](09-component-responsibilities.md)
 
 **Status: revised target records. ORM/schema changes are the next separate step.**
-The current [schema](../../../../backend/app/models/orm/SCHEMA.md),
+The current [schema](../../../../backend/app/models/orm/),
 [session mapping](../../../../backend/app/models/orm/submission_session.py),
 [survey-key mapping](../../../../backend/app/models/orm/survey_key.py) and
 answer mapping (`../../../app/models/orm/encrypted_answer.py`) still represent

@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 10. Execution lifecycle
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: responsibilities](09-component-responsibilities.md) · [Next: key lifecycle](11-key-lifecycle.md)
 
 **Status: revised sequencing; exact wire formats and completion policy remain draft.**

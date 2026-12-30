@@ -32,7 +32,7 @@ export async function bootstrapCurrentUser(
   accessToken: string,
 ): Promise<ProfileResponse> {
   try {
-    const { data, error } = await apiClient.GET('/account/profile', {
+    const { data, error } = await apiClient.GET('/api/v1/account/profile', {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     if (error) throw error

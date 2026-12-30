@@ -98,11 +98,7 @@ def _returning(instance: object) -> Callable[[], object]:
 
 @asynccontextmanager
 async def http_lifespan(app: Litestar, *, http: httpx.AsyncClient) -> AsyncGenerator[None]:
-    """Own the shared HTTP client's lifetime: open at startup, close on shutdown.
-
-    Failures propagate and stop startup. Database engines are owned by the
-    SQLAlchemy plugin, which runs its own lifespan.
-    """
+    """Own the shared HTTP client's lifetime: open at startup, close on shutdown."""
     async with http:
         yield
 

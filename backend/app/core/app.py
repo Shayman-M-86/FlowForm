@@ -21,7 +21,6 @@ naming (logging, CORS, OpenAPI) and the HTTP client's lifecycle live in
 from functools import partial
 
 import httpx
-from advanced_alchemy.extensions.litestar import SQLAlchemyPlugin
 from litestar import Litestar
 from litestar.datastructures import State
 from litestar.di import Provide
@@ -46,10 +45,10 @@ from app.capabilities.survey_access.tokens import SurveyAccess
 from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
-from app.database.config import database_configs
 from app.database.native import NativeDatabase
 from app.features.account.services.account import AccountService
 from app.features.account.services.invitations import AccountInvitationService
+from app.features.health.service import ReadinessService
 from app.features.projects.services.invitations import InvitationService
 from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
@@ -79,10 +78,9 @@ def create_app(settings: Settings | None = None) -> Litestar:
         else None
     )
     openai_lifespans = [openai] if openai is not None else []
-    core_db, response_db = database_configs(settings)
     core_pg = NativeDatabase(settings.database.core)
     response_pg = NativeDatabase(settings.database.response)
-    telemetry_plugins, telemetry_lifespans = configure_observability(settings, [core_db.get_engine(), response_db.get_engine()])
+    telemetry_plugins, telemetry_lifespans = configure_observability(settings)
     auth0_management = create_auth0_management(settings, http)  # refuses every operation when unconfigured
     kms = KMS(settings.flowform.aws.region, settings.flowform.encryption.kms_key_arn is not None)
 
@@ -116,6 +114,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
 
     # ── 5. Feature services ─────────────────────────────────────────────────────
     # One instance per FeatureService subclass.
+    readiness_service = ReadinessService(core_pg, response_pg)
     invitation_service = InvitationService(email, str(settings.flowform.server.site_url))
     respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
     survey_publish_service = SurveyPublishService(survey_keys)
@@ -138,6 +137,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             "response_conn": Provide(response_pg.provide),
             "key_cache": Provide(provide_key_cache, sync_to_thread=False),
             **provide_services(
+                readiness_service,
                 invitation_service,
                 survey_publish_service,
                 survey_link_service,
@@ -155,7 +155,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
             DefineMiddleware(Auth0AuthenticationMiddleware, settings=settings, async_client=http),
         ],
         plugins=[
-            SQLAlchemyPlugin(config=[core_db, response_db]),
             PydanticPlugin(prefer_alias=True),
             RouteDocumentation(),
             *telemetry_plugins,

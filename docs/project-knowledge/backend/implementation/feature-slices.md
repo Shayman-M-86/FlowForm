@@ -5,16 +5,15 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-07-30
+last_edited: 2026-12-30
 tags: [backend]
 related_code:
   - "../../../../backend/openapi.yaml"
   - "../../../../scripts/ci/sync-openapi.sh"
 change_triggers:
-  - "../../../../backend/app/api/v1/"
-  - "../../../../backend/app/schema/api/"
-  - "../../../../backend/app/services/"
-  - "../../../../backend/app/repositories/"
+  - "../../../../backend/app/api/routers.py"
+  - "../../../../backend/app/features/"
+  - "../../../../backend/app/models/"
 related_docs:
   - "Backend implementation documentation"
   - "Backend code organization"
@@ -23,23 +22,18 @@ related_docs:
 
 # Backend feature slices
 
-This draft gives a repeatable boundary-oriented shape for a backend feature:
+Start with the owning module under `backend/app/features/`. Keep its request
+and response types beside its routes. Register the router in `app/api/routers.py`
+under the shared `/api/v1` prefix. Declare guards and dependencies on the route.
 
-```text
-API schema -> route -> service/domain policy -> repository -> ORM or SQL schema
-```
+A service coordinates policy and transactions. A simple forwarding method is
+valid when it preserves the route-to-service boundary. Inject shared services
+through `provide_services` in `app/core/factory_functions.py`. Pass request
+connections to methods. Keep SQL in the [repository](repository-statements.md).
 
-Start by locating the owning blueprint and the relevant persistence store.
-Define the request/response contract, keep the route thin, introduce or extend
-a service when the operation coordinates policy, permissions, encryption, or
-multiple repositories, and put database work behind focused repository methods.
-If the public contract changes, regenerate the OpenAPI-derived artifacts rather
-than editing generated files.
-
-Tests should match the changed boundary: route/contract behaviour for HTTP work,
-unit coverage for policy, integration coverage for persistence, and regenerated
-contract checks for API changes. Exact commands and current test ownership remain
-subject to the testing/reference branch.
+Run the affected tests with `just test`. For HTTP changes run `just generate`
+and `just contracts`. For ORM metadata changes run `just schema` and
+`just schema-check`. Review route and dependency changes with `just flowcheck diff`.
 
 ## Related documents
 

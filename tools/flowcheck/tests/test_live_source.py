@@ -47,16 +47,16 @@ def test_live_composition_preserves_route_guarantees_and_query_effects(tmp_path)
     project = Project(tmp_path)
     try:
         model = System(project)
-        survey = model.endpoints["GET /projects/{project_id}/surveys/{survey_id}"]
+        survey = model.endpoints["GET /api/v1/projects/{project_id}/surveys/{survey_id}"]
         assert set(model.established(survey)) == {"authenticated", "authorized", "user_authenticated"}
-        for operation in ("POST /projects", "GET /projects", "GET /projects/{project_id}", "GET /projects/{project_id}/my-permissions"):
+        for operation in ("POST /api/v1/projects", "GET /api/v1/projects", "GET /api/v1/projects/{project_id}", "GET /api/v1/projects/{project_id}/my-permissions"):
             assert set(model.established(model.endpoints[operation])) == {"authenticated", "user_authenticated"}
-        listing = model.endpoints["GET /projects"]
+        listing = model.endpoints["GET /api/v1/projects"]
         assert set(model.effects(listing)) == {"read:projects", "read:project_memberships"}
-        members = model.endpoints["GET /projects/{project_id}/members"]
+        members = model.endpoints["GET /api/v1/projects/{project_id}/members"]
         assert set(model.effects(members)) == {"read:project_memberships", "read:users", "read:project_roles"}
-        account = model.endpoints["PATCH /account/profile"]
+        account = model.endpoints["PATCH /api/v1/account/profile"]
         assert "write:users" in model.effects(account)
-        assert set(model.effects(model.endpoints["GET /health/ready"])) == {"read:database"}
+        assert set(model.effects(model.endpoints["GET /api/v1/health/ready"])) == {"read:database"}
     finally:
         project.close()

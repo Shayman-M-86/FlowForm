@@ -72,7 +72,7 @@ def test_complexity_scores_behaviours_and_functions():
     assert reach["app.core.app.create_app"]["functions"] == startup["functions"]
 
 
-SURVEY_ROUTE = "GET /projects/{project_id:int}/surveys/{survey_id:int}"
+SURVEY_ROUTE = "GET /api/v1/projects/{project_id:int}/surveys/{survey_id:int}"
 
 
 def test_reviewed_contracts_count_as_one_unit_each():
@@ -448,7 +448,7 @@ def test_paths_count_branches_and_raises_not_every_exception():
 def test_route_reading_measures_ignore_hand_offs():
     result = measurements(system_repository(), "hotspots")
     rows = {row["name"]: row for row in result["behaviours"]}
-    create = rows["POST /projects"]
+    create = rows["POST /api/v1/projects"]
     # The service and its private repository form one working boundary.
     assert create["metrics"]["indirection"] == 1
     assert create["raw_indirection"] == 2

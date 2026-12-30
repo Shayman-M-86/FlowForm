@@ -368,7 +368,7 @@ def test_provider_outage_does_not_execute_handlers(configured_client, key, monke
     auth = {"Authorization": "Bearer " + access_token(key)}
     for response in (
         client.get(f"/probe/projects/{next_id()}/surveys/{next_id()}", headers=auth),
-        client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=auth),
+        client.post("/api/v1/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=auth),
     ):
         assert response.status_code == 503
         assert HEADER not in response.headers
@@ -383,7 +383,7 @@ def test_survey_route_is_guarded(configured_client, key, monkeypatch):
         return {"id": survey_id, "project_id": project_id}
 
     monkeypatch.setattr("app.features.surveys.services.surveys.get_survey", get_survey)
-    path = f"/projects/{project_id}/surveys/{survey_id}"
+    path = f"/api/v1/projects/{project_id}/surveys/{survey_id}"
     headers = {"Authorization": "Bearer " + access_token(key)}
     assert client.get(path).status_code == 401
 
@@ -479,15 +479,15 @@ def test_provisioning_returns_the_user_id_for_the_action(configured_client, key,
     body = {"auth0_user_id": "auth0|new", "email": "new@x.io", "email_verified": True}
     machine = {"Authorization": "Bearer " + machine_token(key)}
 
-    first = client.post("/users/provision", json=body, headers=machine)
+    first = client.post("/api/v1/users/provision", json=body, headers=machine)
     assert first.status_code == 200
     assert first.json() == {"user_id": str(users["auth0|new"])}
     # Repeated sign-ins, or a retried Action, get the same user.
-    assert client.post("/users/provision", json=body, headers=machine).json() == first.json()
+    assert client.post("/api/v1/users/provision", json=body, headers=machine).json() == first.json()
     assert len(users) == 1
 
-    assert client.post("/users/provision", json=body, headers={"Authorization": "Bearer " + access_token(key)}).status_code == 403
-    assert client.post("/users/provision", json={**body, "email": "not-an-email"}, headers=machine).status_code == 400
+    assert client.post("/api/v1/users/provision", json=body, headers={"Authorization": "Bearer " + access_token(key)}).status_code == 403
+    assert client.post("/api/v1/users/provision", json={**body, "email": "not-an-email"}, headers=machine).status_code == 400
     assert len(users) == 1
 
 
@@ -509,5 +509,5 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
         (machine_token(key), 403),
     ]:
         headers = {} if token is None else {"Authorization": "Bearer " + token}
-        assert client.post("/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers).status_code == expected
+        assert client.post("/api/v1/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers).status_code == expected
     assert reached == [None, ACTOR]

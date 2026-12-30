@@ -968,7 +968,7 @@ QUESTIONS: dict[str, dict[str, Any]] = {
     "behaviour": {
         "run": behaviours,
         "help": "the behaviours (routes, lifespans, failure handling), or what one runs",
-        "examples": ["behaviour", "behaviour failure", 'behaviour "GET /health/ready"'],
+        "examples": ["behaviour", "behaviour failure", 'behaviour "GET /api/v1/health/ready"'],
     },
     "metrics": {
         "run": metrics,

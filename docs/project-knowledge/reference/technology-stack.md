@@ -5,7 +5,7 @@ document_type: reference
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend, frontend, infrastructure, tooling]
 related_code:
   - "../../../backend/pyproject.toml"
@@ -32,7 +32,7 @@ constraints, action versions, and image selections.
 ## Core application
 
 Python and Litestar provide the backend API. Typed configuration, validation,
-database access, migrations, OpenAPI generation, authentication, encryption,
+asyncpg access, SQLAlchemy schema metadata, OpenAPI generation, authentication, encryption,
 and telemetry are maintained alongside it. PostgreSQL supplies the core and
 response-data stores; AWS services support selected identity, key-management,
 email, and deployment concerns.
@@ -48,9 +48,8 @@ hand-maintained.
 ## Infrastructure
 
 Container composition supports development, runtime, and rehearsal contexts.
-Caddy and related network services supply edge concerns. AWS deployment uses
-CDK and managed cloud services; machine-image and Proxmox tooling support the
-other supported deployment paths. Telemetry flows through OpenTelemetry and
+Caddy and related network services supply edge concerns. Hybrid deployment hosts runtimes and databases on Proxmox. AWS supplies
+supporting services. AWS-only runtime provisioning awaits retirement. Telemetry flows through OpenTelemetry and
 the configured logging, metrics, and tracing pipeline.
 
 ## Automation and development tooling

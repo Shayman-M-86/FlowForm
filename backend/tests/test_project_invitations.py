@@ -25,7 +25,7 @@ from app.features.projects.errors import (
 from app.features.projects.schemas import InvitationResponse, SendInvitationRequest
 from app.features.projects.services.invitations import InvitationService
 from app.models.schema.types import InvitationId, ProjectId, ProjectRoleId, UserId
-from tests.conftest import Transaction, session
+from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
@@ -69,7 +69,7 @@ def client(feature_client, invitation_service):
     return feature_client
 
 
-def request(client, method, path="/projects/1/invitations", body=None):
+def request(client, method, path="/api/v1/projects/1/invitations", body=None):
     return client.request(method, path, headers=HEADERS, json=body)
 
 
@@ -77,7 +77,7 @@ def test_invitation_routes_reach_the_service_with_the_acting_user(client, invita
     assert request(client, "GET").json() == [msgspec.to_builtins(INVITATION)]
     sent = request(client, "POST", body={"email": "new@example.com", "role_id": 7})
     assert (sent.status_code, sent.json()) == (201, msgspec.to_builtins(INVITATION))
-    assert request(client, "DELETE", "/projects/1/invitations/5").status_code == 204
+    assert request(client, "DELETE", "/api/v1/projects/1/invitations/5").status_code == 204
     assert invitation_service == [
         ("list", 1),
         ("send", ACTOR, 1, {"email": "new@example.com", "role_id": 7}),
@@ -87,18 +87,18 @@ def test_invitation_routes_reach_the_service_with_the_acting_user(client, invita
 
 def test_invitation_operations_require_a_user_manage_members_and_valid_input(client, invitation_service, granted):
     operations = [
-        ("GET", "/projects/1/invitations", None),
-        ("POST", "/projects/1/invitations", {"email": "new@example.com"}),
-        ("DELETE", "/projects/1/invitations/5", None),
+        ("GET", "/api/v1/projects/1/invitations", None),
+        ("POST", "/api/v1/projects/1/invitations", {"email": "new@example.com"}),
+        ("DELETE", "/api/v1/projects/1/invitations/5", None),
     ]
     for method, path, body in operations:
         assert client.request(method, path, json=body).status_code == 401
         assert client.request(method, path, headers={"Authorization": "Bearer machine"}, json=body).status_code == 403
     for method, path, body in [
-        ("POST", "/projects/1/invitations", {}),
-        ("POST", "/projects/1/invitations", {"email": "not-an-email"}),
-        ("POST", "/projects/1/invitations", {"email": "new@example.com", "status": "accepted"}),
-        ("DELETE", "/projects/1/invitations/0", None),
+        ("POST", "/api/v1/projects/1/invitations", {}),
+        ("POST", "/api/v1/projects/1/invitations", {"email": "not-an-email"}),
+        ("POST", "/api/v1/projects/1/invitations", {"email": "new@example.com", "status": "accepted"}),
+        ("DELETE", "/api/v1/projects/1/invitations/0", None),
     ]:
         assert request(client, method, path, body).status_code == 400, (method, path, body)
     granted.discard("project:manage_members")
@@ -125,7 +125,7 @@ def test_invitation_failures_map_to_problem_responses(client, monkeypatch):
 
         operation = {"POST": "send_invitation", "DELETE": "revoke_invitation"}[method]
         monkeypatch.setattr(InvitationService, operation, fail)
-        path = "/projects/1/invitations" + ("/5" if method == "DELETE" else "")
+        path = "/api/v1/projects/1/invitations" + ("/5" if method == "DELETE" else "")
         response = request(client, method, path, {"email": "new@example.com"} if method == "POST" else None)
         assert (response.status_code, response.json()["detail"]) == (status, error.detail)
 
@@ -185,11 +185,11 @@ def invitation_repository(monkeypatch):
 
 def send(invitations, transaction, role_id=None):
     data = SendInvitationRequest(email="new@example.com", role_id=role_id)
-    return asyncio.run(invitations.send_invitation(session(transaction), ACTOR, ProjectId(1), data))
+    return asyncio.run(invitations.send_invitation(connection(transaction), ACTOR, ProjectId(1), data))
 
 
 def revoke(invitations, transaction):
-    return asyncio.run(invitations.revoke_invitation(session(transaction), ProjectId(1), InvitationId(5)))
+    return asyncio.run(invitations.revoke_invitation(connection(transaction), ProjectId(1), InvitationId(5)))
 
 
 def test_an_inserted_invitation_is_emailed_with_its_token(invitations, invitation_repository, email, transaction):

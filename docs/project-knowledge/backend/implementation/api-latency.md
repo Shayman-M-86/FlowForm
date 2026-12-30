@@ -7,25 +7,32 @@ authority: canonical
 verified_evidence_digest: null
 last_edited: 2026-12-30
 tags: [backend]
-related_code: ["../../../../backend/tests/test_api_latency.py"]
+related_code: ["../../../../tools/api-performance/api_performance/latency.py"]
 change_triggers: []
 related_docs: ["Backend implementation documentation"]
 ---
 
 # API latency
 
-`tests/test_api_latency.py` measures the whole survey lifecycle over real HTTP
-against a disposable Docker PostgreSQL. It is opt-in: the ordinary test suite
-skips it and never starts Docker.
+Use `just profile-api latency` for sequential HTTP requests against a local
+API and disposable Docker PostgreSQL. Use [load mode](api-performance.md)
+for concurrent throughput. Both modes apply the generated SQL snapshots.
 
-```bash
-FLOWFORM_RUN_API_LATENCY=1 uv run pytest -q -s --disable-warnings tests/test_api_latency.py
+```sh
+just profile-api latency
+just profile-api latency --operations project-get,resolve,save --samples 40
+just profile-api latency --operations decrypt --profile --sql
+just profile-api latency --help
 ```
 
-It prints a table and writes `.artifacts/api-latency.json`. The container and its
-volumes are removed on exit; no `.env` or existing database is used. If `docker`
-is not on `PATH` (WSL without Docker Desktop integration), set `FLOWFORM_DOCKER`
-to Docker Desktop's `docker.exe`.
+Select one or more named operations with `--operations`. The runner prepares
+required resources, skips unrelated endpoints and reports only the selected
+operations. For example, `save` measures replacing an existing snapshot.
+Use `save-insert` for the initial write. The help lists all supported operations.
+
+Results are printed and written to `latency.json` in a new directory under
+`backend/.artifacts/`. Paths passed to `--output` are relative to `backend/`.
+The runner removes its disposable database container on exit.
 
 ## What it measures
 
@@ -38,18 +45,18 @@ warmups and recorded samples:
 4. Links: create, list, read the url, update.
 5. Respondents: resolve the link (from the url's invitation), start from the
    access token, save a snapshot (insert, then replace), complete.
-6. Results: list sessions, read one decrypted response, export 25 sessions
+6. Results: list sessions, read one decrypted response, export up to 25 sessions
    without and with decrypted answers; list subjects.
 
-Each scenario records median, p95, min and max latency, core and response SQL
-statements, transactions, response size, and the SQL text of one request. A
+Each scenario records response size and latency statistics. The optional SQL
+replay records the first measured request’s statements and transaction counts. A
 health request with no database gives the fixed HTTP cost.
 
 Timing runs from building the request to receiving the body: HTTP, middleware,
 validation, signing, encryption, database work and commit. Requests are
 sequential: this is latency, not throughput. Repositories, transactions, JWTs and
-hybrid encryption are real. KMS is local AES-GCM wrapping; Auth0 is the
-`mock_user_auth` fixture. **No AWS, Auth0 or remote-database latency is
+hybrid encryption are real. KMS is local AES-GCM wrapping; Auth0 is a
+local identity stub. **No AWS, Auth0 or remote-database latency is
 included**: every round trip measured here costs more against a hosted database.
 
 The client sends back each permission token the API returns, as the frontend
@@ -58,17 +65,15 @@ should, so guarded editor requests use the cached grant. Results routes are
 
 ## Controls
 
-| Environment variable | Default |
-| --- | --- |
-| `FLOWFORM_RUN_API_LATENCY` | Unset; set `1` to run |
-| `FLOWFORM_API_LATENCY_SAMPLES` | `20` per scenario |
-| `FLOWFORM_API_LATENCY_WARMUP` | `3` per scenario |
-| `FLOWFORM_API_LATENCY_FIELDS` | `50` fields in the survey |
-| `FLOWFORM_API_LATENCY_PERMISSION_CACHE` | `1`; `0` never sends permission tokens back |
-| `FLOWFORM_API_LATENCY_PROFILE` | Unset; `1` adds a cProfile per scenario to the report (slower) |
-| `FLOWFORM_API_LATENCY_REPORT` | `.artifacts/api-latency.json` |
-| `FLOWFORM_API_LATENCY_POSTGRES_IMAGE` | `postgres:17` |
-| `FLOWFORM_DOCKER` | Auto-detected Docker executable |
+Each selected operation defaults to 20 samples after 3 warmups. Set
+`--samples`, `--warmup`, `--fields` (default 50) and `--survey mixed|text`
+(default mixed). Use `--no-permission-cache` to omit cached grants.
+Select the disposable image with `--postgres-image` (default `postgres:17`)
+and the Docker executable with `--docker` or `FLOWFORM_DOCKER`.
+
+`--profile` adds cProfile hotspots per selected operation. `--sql` adds SQL
+diagnostics. Both use a separate replay after baseline timings are saved.
+Replay requests may see warmer caches or more data than the original pass.
 
 ## Results, 9 December 2026
 

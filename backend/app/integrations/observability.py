@@ -6,7 +6,7 @@ URLs, log messages and exceptions without an application privacy filter.
 """
 
 import logging
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from functools import partial
 
@@ -19,9 +19,9 @@ from opentelemetry._logs import set_logger_provider
 from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.asyncpg import AsyncPGInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
-from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
@@ -29,7 +29,6 @@ from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.settings import Settings
 
@@ -46,7 +45,6 @@ def span_details(scope: Scope) -> tuple[str, dict[str, str]]:
 async def telemetry(
     app: Litestar,
     *,
-    engines: Sequence[AsyncEngine],
     traces: TracerProvider,
     meters: MeterProvider,
     logs: LoggerProvider,
@@ -56,15 +54,8 @@ async def telemetry(
         releases.callback(traces.shutdown)
         releases.callback(meters.shutdown)
         releases.callback(logs.shutdown)
-        # The instrumentor still declares SQLAlchemy < 2.1. Integration
-        # tests cover this application's queries on the locked 2.1 release.
-        SQLAlchemyInstrumentor().instrument(
-            engines=[engine.sync_engine for engine in engines],
-            tracer_provider=traces,
-            meter_provider=meters,
-            skip_dep_check=True,
-        )
-        releases.callback(SQLAlchemyInstrumentor().uninstrument)
+        AsyncPGInstrumentor().instrument(tracer_provider=traces)
+        releases.callback(AsyncPGInstrumentor().uninstrument)
         HTTPXClientInstrumentor().instrument(tracer_provider=traces, meter_provider=meters)
         releases.callback(HTTPXClientInstrumentor().uninstrument)
         # The official handler captures the emitting span's context itself.
@@ -75,7 +66,6 @@ async def telemetry(
 
 def configure_observability(
     settings: Settings,
-    engines: Sequence[AsyncEngine],
 ) -> tuple[
     list[OpenTelemetryPlugin],
     list[Callable[[Litestar], AbstractAsyncContextManager[None]]],
@@ -105,9 +95,9 @@ def configure_observability(
             meter_provider=meters,
             scope_span_details_extractor=span_details,
             scopes={ScopeType.HTTP},
-            exclude=[r"^/health(?:/|$)", r"^/metrics(?:/|$)"],
+            exclude=[r"^/api/v1/health(?:/|$)", r"^/metrics(?:/|$)"],
             exclude_spans=["receive", "send"],
         )
     )
-    lifespan = partial(telemetry, engines=engines, traces=traces, meters=meters, logs=logs)
+    lifespan = partial(telemetry, traces=traces, meters=meters, logs=logs)
     return [plugin], [lifespan]

@@ -120,11 +120,14 @@ cmd_verify_main() {
     bad "proxy LAN certificate did not validate against the committed rehearsal CA"
   fi
 
-  # 1. Health 200 via the proxy LAN, verified TLS.
-  if ! code="$(curl_lan -o /dev/null -w '%{http_code}' "https://${API_DOMAIN}/api/v1/system/health/ready")"; then
-    code=000
-  fi
-  [[ "${code}" == "200" ]] && ok "health 200 via proxy" || bad "health expected 200, got ${code}"
+  # Test process health separately from database readiness, both over verified TLS.
+  local probe
+  for probe in live ready; do
+    if ! code="$(curl_lan -o /dev/null -w '%{http_code}' "https://${API_DOMAIN}/api/v1/health/${probe}")"; then
+      code=000
+    fi
+    [[ "${code}" == "200" ]] && ok "health/${probe} 200 via proxy" || bad "health/${probe} expected 200, got ${code}"
+  done
 
   # Trace timelines and JWT validation require both hosts to share a trustworthy
   # clock. The proxy synchronizes externally and serves NTP only on vmbr10; the
@@ -151,9 +154,9 @@ cmd_verify_main() {
   fi
 
   # 2. Fake JWT → 401 (not 500): JWKS fetched through Squid, kid mismatch.
-  if ! code="$(curl_lan -o /dev/null -w '%{http_code}' -X POST \
+  if ! code="$(curl_lan -o /dev/null -w '%{http_code}' -X GET \
     -H "Authorization: Bearer $(fake_jwt)" \
-    "https://${API_DOMAIN}/api/v1/account/bootstrap-user")"; then
+    "https://${API_DOMAIN}/api/v1/account/profile")"; then
     code=000
   fi
   [[ "${code}" == "401" ]] && ok "fake JWT → 401 (JWKS via Squid)" || bad "fake JWT expected 401, got ${code}"

@@ -5,7 +5,7 @@ document_type: architecture
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2026-12-30
 tags: [backend, frontend, security]
 related_code:
   - "../../../backend/app/features/surveys/services/surveys.py"
@@ -24,7 +24,7 @@ related_docs:
 
 # Data flows
 
-Studio sends an Auth0 access token to the Litestar API. The profile comes from `GET /account/profile`. Permissions guard project and survey operations. A published document supplies respondent access, which starts a submission session. Each decimal revision replaces the encrypted response snapshot. Completion and session metadata belong to core, while the separate response store holds the encrypted answers. Studio lists sessions and reads individual responses subject to the submission permission.
+Studio sends an Auth0 access token to the Litestar API. The profile comes from `GET /api/v1/account/profile`. Permissions guard project and survey operations. A published document supplies respondent access, which starts a submission session. Each decimal revision replaces the encrypted response snapshot. Completion and session metadata belong to core, while the separate response store holds the encrypted answers. Studio lists sessions and reads individual responses subject to the submission permission.
 
 ## Related documents
 

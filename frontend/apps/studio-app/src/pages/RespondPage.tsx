@@ -29,13 +29,13 @@ export function RespondPage({ token, publicSlug }: Source) {
     let cancelled = false
     async function resolve() {
       const result = token
-        ? await respondentClient.POST('/respondent/links/resolve', { body: { invitation: token } })
-        : await respondentClient.POST('/respondent/public-surveys/resolve', { body: { public_slug: publicSlug! } })
+        ? await respondentClient.POST('/api/v1/respondent/links/resolve', { body: { invitation: token } })
+        : await respondentClient.POST('/api/v1/respondent/public-surveys/resolve', { body: { public_slug: publicSlug! } })
       if (cancelled) return
       if (token && (result.response.status === 401 || (result.response.status === 409 && result.error?.detail?.includes('Associate your account')))) {
         if (!isAuthenticated) { setRequireLogin(true); return }
         setRequiresToken(true)
-        const retry = await authenticated.POST('/respondent/links/resolve', { body: { invitation: token } })
+        const retry = await authenticated.POST('/api/v1/respondent/links/resolve', { body: { invitation: token } })
         if (cancelled) return
         if (retry.response.status === 409 && retry.error?.detail?.includes('Associate your account')) { setAssociate(true); return }
         if (retry.error) throw Error(retry.error.detail)
@@ -60,7 +60,7 @@ export function RespondPage({ token, publicSlug }: Source) {
     setError('')
     try {
       const client = requiresToken ? authenticated : respondentClient
-      const { data, error } = await client.POST('/respondent/submission-sessions', { body: { access_token: resolved.access.token } })
+      const { data, error } = await client.POST('/api/v1/respondent/submission-sessions', { body: { access_token: resolved.access.token } })
       if (error) throw Error(error.detail)
       setSession(data)
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to start the survey.') }
@@ -71,7 +71,7 @@ export function RespondPage({ token, publicSlug }: Source) {
     if (!token || busy) return
     setBusy(true)
     try {
-      const { error } = await authenticated.POST('/respondent/links/associate', { body: { invitation: token } })
+      const { error } = await authenticated.POST('/api/v1/respondent/links/associate', { body: { invitation: token } })
       if (error) throw Error(error.detail)
       window.location.reload()
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to associate this invitation.'); setBusy(false) }
@@ -105,14 +105,14 @@ function Run({ survey, session }: { survey: SurveyDefinition; session: StartSess
     setSavedAt(null)
     const number = String(++revision.current)
     queue.current = queue.current.then(async () => {
-      const { data, error } = await respondentClient.PUT('/respondent/submission-sessions/current/snapshot', {
+      const { data, error } = await respondentClient.PUT('/api/v1/respondent/submission-sessions/current/snapshot', {
         body: { revision: number, submission_token: session.submission_token, answers: snapshot(survey, current) },
       })
       if (error) throw Error(error.detail)
       setSavedAt(Date.now())
       setFailure('')
       if (!final) return
-      const result = await respondentClient.POST('/respondent/submission-sessions/current/complete', {
+      const result = await respondentClient.POST('/api/v1/respondent/submission-sessions/current/complete', {
         body: { completion_token: session.completion_token, revision: data.revision },
       })
       if (result.error) throw Error(result.error.detail)

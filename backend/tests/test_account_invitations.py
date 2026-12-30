@@ -52,30 +52,30 @@ def calls(monkeypatch):
 
 
 def test_routes_reach_the_service_as_the_acting_user_and_the_preview_is_public(feature_client, calls):
-    assert feature_client.get("/account/invitations", headers=HEADERS).json() == []
-    accepted = feature_client.post("/account/invitations/7/accept", headers=HEADERS)
+    assert feature_client.get("/api/v1/account/invitations", headers=HEADERS).json() == []
+    accepted = feature_client.post("/api/v1/account/invitations/7/accept", headers=HEADERS)
     assert (accepted.status_code, accepted.json()) == (200, msgspec.to_builtins(MEMBERSHIP))
-    assert feature_client.post("/account/invitations/7/decline", headers=HEADERS).status_code == 204
-    assert feature_client.post(f"/account/invitations/resolve/{TOKEN}/accept", headers=HEADERS).status_code == 200
-    preview = feature_client.get(f"/account/invitations/resolve/{TOKEN}")
+    assert feature_client.post("/api/v1/account/invitations/7/decline", headers=HEADERS).status_code == 204
+    assert feature_client.post(f"/api/v1/account/invitations/resolve/{TOKEN}/accept", headers=HEADERS).status_code == 200
+    preview = feature_client.get(f"/api/v1/account/invitations/resolve/{TOKEN}")
     assert (preview.status_code, preview.json()) == (200, msgspec.to_builtins(PREVIEW))
     assert calls == [("list", ACTOR), ("accept", ACTOR, 7), ("decline", ACTOR, 7), ("accept by token", ACTOR, TOKEN), ("preview", TOKEN)]
 
 
 def test_users_and_valid_input_are_required_before_the_service(feature_client, calls):
     for method, path in [
-        ("GET", "/account/invitations"),
-        ("POST", "/account/invitations/7/accept"),
-        ("POST", "/account/invitations/7/decline"),
-        ("POST", f"/account/invitations/resolve/{TOKEN}/accept"),
+        ("GET", "/api/v1/account/invitations"),
+        ("POST", "/api/v1/account/invitations/7/accept"),
+        ("POST", "/api/v1/account/invitations/7/decline"),
+        ("POST", f"/api/v1/account/invitations/resolve/{TOKEN}/accept"),
     ]:
         assert feature_client.request(method, path).status_code == 401, path
         assert feature_client.request(method, path, headers={"Authorization": "Bearer machine"}).status_code == 403, path
     for method, path in [
-        ("POST", "/account/invitations/0/accept"),
-        ("POST", "/account/invitations/-1/decline"),
-        ("POST", "/account/invitations/resolve/not%20a%20token/accept"),
-        ("GET", f"/account/invitations/resolve/{'A' * 65}"),
+        ("POST", "/api/v1/account/invitations/0/accept"),
+        ("POST", "/api/v1/account/invitations/-1/decline"),
+        ("POST", "/api/v1/account/invitations/resolve/not%20a%20token/accept"),
+        ("GET", f"/api/v1/account/invitations/resolve/{'A' * 65}"),
     ]:
         assert feature_client.request(method, path, headers=HEADERS).status_code == 400, path
     assert calls == []
@@ -88,5 +88,5 @@ def test_failures_map_to_problem_responses(feature_client, monkeypatch):
             raise error
 
         monkeypatch.setattr(AccountInvitationService, "accept_invitation", fail)
-        response = feature_client.post("/account/invitations/7/accept", headers=HEADERS)
+        response = feature_client.post("/api/v1/account/invitations/7/accept", headers=HEADERS)
         assert (response.status_code, response.json()["detail"]) == (status, error.detail)

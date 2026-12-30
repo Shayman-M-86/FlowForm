@@ -17,7 +17,9 @@ For each selected database supply `DATABASE_CORE_NAME`, `DATABASE_CORE_APP_USER`
 `DATABASE_CORE_APP_PASSWORD_FILE`, or the corresponding `DATABASE_RESPONSE_*` variables.
 The templates assign objects to `flowform_owner` and grant the runtime roles access.
 
-## AWS
+## Legacy AWS bootstrap
+
+Retained for retirement. Hybrid runs PostgreSQL on Proxmox.
 
 The [CDK bootstrap stack](../../deployment/aws/cdk/flowform_infra/stacks/database_bootstrap_stack.py)
 packages the same snapshots alongside the RDS role, grant and verification scripts in `aws/`.

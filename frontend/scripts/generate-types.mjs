@@ -7,7 +7,7 @@
  *   packages/schema/src/generated/constraints.gen.ts
  *     — TypeScript interfaces + *Constraints objects (runtime constraint metadata for UI)
  *
- * The openapi-typescript schema (schema.ts) is generated separately via openapi:types.
+ * The openapi-typescript schema (schema.ts) is generated separately by just generate.
  * The local node builder and paste import use the snapshot in
  * packages/schema/legacy-builder-schemas.yaml.
  *
@@ -35,7 +35,7 @@ const aiImportPromptPath = resolve(
   "../packages/builder/src/components/Utils/ai-import/surveyNodePrompt.ts",
 );
 
-mkdirSync(schemaPackageDir, { recursive: true });
+const check = process.argv.includes("--check");
 
 const spec = yaml.load(readFileSync(specPath, "utf8"));
 const allSchemas = spec.components?.schemas ?? {};
@@ -123,7 +123,6 @@ for (const category of ["subtype", "request", "response"]) {
 
 const builderTypesFile = `${schemaPackageDir}/builder.gen.ts`;
 const builderTypesChanged = writeGeneratedFile(builderTypesFile, interfaceLines.join("\n"));
-console.log(`Generated ${builderTypesFile}`);
 
 // ─── packages/schema/src/generated/builder-zod.gen.ts ────────────────────────
 // Zod schemas for all builder-scoped schemas (same set as builder.gen.ts).
@@ -173,7 +172,6 @@ for (const category of ["subtype", "request", "response"]) {
 
 const builderZodFile = `${schemaPackageDir}/builder-zod.gen.ts`;
 const builderZodChanged = writeGeneratedFile(builderZodFile, zodLines.join("\n"));
-console.log(`Generated ${builderZodFile}`);
 
 // Full input contract for copied AI prompts, including every nested variant.
 // Keep the local builder constraints and make all references self-contained.
@@ -200,7 +198,6 @@ const importSchemaChanged = writeGeneratedFile(
   `// This file is auto-generated — do not edit manually\n` +
     `export const surveyNodeImportJsonSchema = ${importSchemaJson} as const;\n`,
 );
-console.log(`Generated ${importSchemaFile}`);
 
 // ─── packages/schema/src/generated/constraints.gen.ts ────────────────────────
 // ─── packages/schema/src/generated/builder-constraints.gen.ts ────────────────
@@ -239,14 +236,12 @@ function buildConstraintFileLines(entries) {
 
 const constraintsFile = `${schemaPackageDir}/constraints.gen.ts`;
 writeGeneratedFile(constraintsFile, buildConstraintFileLines(sorted).join("\n"));
-console.log(`Generated ${constraintsFile}`);
 
 const builderConstraintsFile = `${schemaPackageDir}/builder-constraints.gen.ts`;
 const builderConstraintsChanged = writeGeneratedFile(
   builderConstraintsFile,
   buildConstraintFileLines(builderSorted).join("\n"),
 );
-console.log(`Generated ${builderConstraintsFile}`);
 
 if (builderTypesChanged || builderZodChanged || builderConstraintsChanged || importSchemaChanged) {
   warnAiImportPromptReview({
@@ -317,14 +312,21 @@ rbacLines.push("");
 
 const rbacFile = `${generatedRoot}/rbac.gen.ts`;
 writeGeneratedFile(rbacFile, rbacLines.join("\n"));
-console.log(`Generated ${rbacFile}`);
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function writeGeneratedFile(path, content) {
   const previous = existsSync(path) ? readFileSync(path, "utf8") : null;
-  writeFileSync(path, content);
-  return previous !== content;
+  if (previous === content) return false;
+  if (check) {
+    console.error(`${path} is missing or out of date. Run just generate.`);
+    process.exitCode = 1;
+  } else {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    console.log(`Generated ${path}`);
+  }
+  return true;
 }
 
 function warnAiImportPromptReview(changes) {

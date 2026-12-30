@@ -29,7 +29,7 @@ describe('bootstrapCurrentUser', () => {
     getProfile.mockResolvedValue({ data: response, error: undefined, response: new Response() })
 
     await expect(bootstrapCurrentUser('access-token')).resolves.toBe(response)
-    expect(getProfile).toHaveBeenCalledWith('/account/profile', { headers: { Authorization: 'Bearer access-token' } })
+    expect(getProfile).toHaveBeenCalledWith('/api/v1/account/profile', { headers: { Authorization: 'Bearer access-token' } })
   })
 
   it('throws a backend unavailable error when the backend does not respond', async () => {

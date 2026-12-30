@@ -1,8 +1,8 @@
 from litestar import Router, get
 
-from app.database.sessions import DbSession
+from app.api.services import Service
 from app.features.health.schemas import HealthStatusResponse
-from app.features.health.service import check_databases
+from app.features.health.service import ReadinessService
 
 ROUTE = "/health"
 
@@ -14,12 +14,9 @@ def liveness() -> HealthStatusResponse:
 
 
 @get(ROUTE + "/ready")
-async def readiness(
-    core_session: DbSession,
-    response_session: DbSession,
-) -> HealthStatusResponse:
+async def readiness(readiness_service: Service[ReadinessService]) -> HealthStatusResponse:
     """Check connectivity to both databases."""
-    await check_databases(core_session, response_session)
+    await readiness_service.check()
     return HealthStatusResponse(status="ready")
 
 

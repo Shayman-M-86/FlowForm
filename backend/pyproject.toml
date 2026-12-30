@@ -5,8 +5,6 @@ description = "FlowForm's Litestar API"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "advanced-alchemy<2",
-    "aiosqlite>=0.22.1",
     "asyncpg>=0.32.0",
     "auth0-api-python>=1.0.0b11",
     "httpx>=0.28,<1",
@@ -19,7 +17,7 @@ dependencies = [
     "opentelemetry-sdk>=1.45.2",
     "opentelemetry-exporter-otlp-proto-grpc>=1.45.2",
     "opentelemetry-instrumentation-asgi>=0.66b2",
-    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
+    "opentelemetry-instrumentation-asyncpg>=0.66b2",
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-logging>=0.66b2",
     "flowform-cache",
@@ -35,6 +33,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.22.1",
     "pyyaml>=6,<7",
     "opentelemetry-test-utils>=0.66b2",
     "pyrefly>=1.5,<2",
@@ -44,7 +43,6 @@ dev = [
     "types-networkx>=3.4",
     "vulture>=2.16,<3",
     "types-pyyaml>=6,<7",
-    "python-dotenv>=1,<2",
     "jsonschema>=4,<5",
     "types-jsonschema>=4,<5",
     "pytest-cov>=7.1.0",
@@ -63,17 +61,15 @@ security = [
 #   uv run ruff check .                    lint
 #   uv run ruff format --check .           formatting
 #   uv run pyrefly check                   type checking
-#   flowcheck diff                         engineering quality (R1-R9); see ../tools/flowcheck/bin/flowcheck
+#   just flowcheck diff                    engineering quality (R1-R9)
 #   uv run python -m pytest                tests
 #
 # Occasionally, by hand (not part of FlowCheck or the checks above):
 #
 #   uv run vulture                         unused code in app/
 #
-# FlowCheck reports only its own rules plus an explicit allowlist of Ruff,
-# Pyrefly and Pyright diagnostics mapped to root causes (`flowcheck rules`
-# lists them). Pyright runs only inside FlowCheck, for the redundancy checks
-# Pyrefly has no equivalent for, so it has no configuration here.
+# Pyrefly owns backend type checking. See `just flowcheck rules` for
+# diagnostics supported by the analyser's optional providers.
 
 [tool.ruff]
 line-length = 150
@@ -85,7 +81,7 @@ line-length = 150
 # B018: an expression statement that does nothing (almost always a mistake).
 #
 # Mandatory modernisation for Python 3.15 (FlowCheck's contextual suggestions,
-# which need review, are `flowcheck suggest`):
+# which need review, are `just flowcheck suggest`):
 # UP: pyupgrade, every rule: builtin generics, `X | None`, PEP 695 type
 #     parameters and aliases, `super()`, UTC, StrEnum, f-strings, ...
 # DTZ003/DTZ004: no naive `utcnow()` / `utcfromtimestamp()`.
@@ -109,7 +105,7 @@ select = [
 "tests/**" = ["S101", "S105", "S106"]
 "packages/*/tests/**" = ["S101", "S105", "S106", "S603"]
 ".claude/hooks/test_*.py" = ["S101", "S603"]
-# FlowCheck is a developer tool that runs fixed commands (git, Ruff, Pyrefly, Pyright).
+# FlowCheck is a developer tool that runs fixed commands (git and configured providers).
 "../tools/flowcheck/src/**" = ["S603", "S607"]
 
 [tool.pyrefly]
@@ -139,7 +135,7 @@ ignore_names = [
 [tool.flowcheck.hotspots]
 # A function or file at or over its limit in this many categories is a hotspot
 # (FF-C-002, FF-C-003). Limits default to hotspots.LIMITS; override any here,
-# e.g. functions = { cognitive = 12 }. `flowcheck hotspots` shows every value.
+# e.g. functions = { cognitive = 12 }. `just flowcheck hotspots` shows every value.
 categories = 3
 # A service that opens a transaction and guards its preconditions reaches
 # shape 13-14; reach above 10 is normal for one that calls into the encryption
@@ -163,16 +159,16 @@ files = { cross_domain = 8, imports = 14, distance = 8 }
 behaviours = { function_score = 16, indirection = 5 }
 
 [tool.flowcheck.hotspots.unlimited]
-# Measurements not graded for these files (still shown by `flowcheck hotspots`).
+# Measurements not graded for these files (still shown by `just flowcheck hotspots`).
 # The shared enums are vocabulary every layer imports: many consumers is their purpose.
 "app/models/schema/enums.py" = ["consumers"]
 # Every errors.py extends the error categories: its consumers grow with the features by design.
 "app/core/errors.py" = ["consumers"]
 # Four small, stable helpers (base64url, require, token_hash) with no other home.
 "app/helpers.py" = ["consumers"]
-# Every feature router registers the guards and annotates its database session: their consumers grow with the features.
+# Every feature router registers the guards and annotates its database connection: their consumers grow with the features.
 "app/api/guards/__init__.py" = ["consumers"]
-"app/database/sessions.py" = ["consumers"]
+"app/database/native.py" = ["consumers"]
 # The composition root constructs and wires every layer: importing them all is its job.
 "app/core/app.py" = ["imports", "cross_domain"]
 # Session issuance and completion coordinate access, encryption, pinned schemas
@@ -200,7 +196,6 @@ ignore = ["FF-R5-006"]
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
-    "submission_latency: opt-in real HTTP and Docker PostgreSQL latency measurements",
     "live_source: verifies a selected slice of the current application source",
     "inferred_types: integration with real Pyrefly inferred types and process lifecycle",
 ]

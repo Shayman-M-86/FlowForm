@@ -1,5 +1,5 @@
--- Additive update from the current pre-endpoint session scaffold, PostgreSQL.
--- Review and apply explicitly; never run automatically during API startup.
+-- ARCHIVED design experiment. Do not execute for installation or upgrades.
+-- Fresh installations load backend/schema/core.sql and response.sql.
 BEGIN;
 LOCK TABLE submission_sessions IN ACCESS EXCLUSIVE MODE;
 DO $$

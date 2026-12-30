@@ -37,8 +37,8 @@ Useful calls:
 
 ```text
 find_endpoints("member")
-describe_endpoint(operation_id: "listMembers")
-describe_schema("ProjectMemberResponses")
+describe_endpoint(method="GET", path="/api/v1/projects/{project_id}/members")
+describe_schema("MemberResponse")
 ```
 
 Check:
@@ -82,55 +82,12 @@ On backend `403` responses:
 - Also invalidates the survey permission query when the matched route contains a `survey_id`.
 - Gates those invalidations with `flowform.perm-cooldowns`, currently 60 seconds per serialized permission query key.
 
-## Query Hook Template
+## Writing a hook
 
-Use `usePolicyQuery()` for server-state queries in this folder.
-
-```ts
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiClient } from '@/api/client'
-import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
-import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
-import type { components } from '@/api/generated/schema'
-
-export type DomainOut = components['schemas']['DomainResponses']
-
-const domainKeys = {
-  list: (projectId: number) => ['domain', 'project', projectId] as const,
-}
-
-export function useDomainList(projectId: number | null) {
-  return usePolicyQuery({
-    queryKey: domainKeys.list(projectId ?? 0),
-    enabled: projectId != null && projectId > 0,
-    queryFn: async () => {
-      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/domain', {
-        params: { path: { project_id: projectId! } },
-      })
-      if (error) throw error
-      return data
-    },
-    policy: QUERY_POLICIES.projectMembers,
-  })
-}
-
-export function useCreateDomain(projectId: number) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: components['schemas']['CreateDomainRequest']) => {
-      const { data, error } = await apiClient.POST('/api/v1/projects/{project_id}/domain', {
-        params: { path: { project_id: projectId } },
-        body,
-      })
-      if (error) throw error
-      return data
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: domainKeys.list(projectId) })
-    },
-  })
-}
-```
+Use [surveys.ts](surveys.ts) for the project-scoped list and mutation pattern.
+Pass `project_id` through `params.path` for `/api/v1/projects/{project_id}/surveys`.
+Use [me.ts](me.ts) for account calls such as `GET /api/v1/account/profile`.
+Keep the query key scoped to the resource and invalidate affected lists after writes.
 
 ## Query Policies
 

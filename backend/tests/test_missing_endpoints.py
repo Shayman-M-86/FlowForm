@@ -44,7 +44,7 @@ from tests.settings_values import make_settings
 
 ACTOR = str(UUID(int=101))
 HEADERS = {"Authorization": f"Bearer {ACTOR}"}
-BASE = "/projects/1/surveys/5/submissions"
+BASE = "/api/v1/projects/1/surveys/5/submissions"
 FIELD = SurveyFieldKey(21)
 CONTENT = {
     "title": "Feedback",
@@ -129,11 +129,11 @@ def test_result_routes_need_submission_view_and_valid_input(feature_client, monk
 def test_public_directory_is_anonymous_and_paged(feature_client, monkeypatch):
     listing = AsyncMock(return_value={"items": [], "total": 0, "page": 2, "page_size": 10})
     monkeypatch.setattr("app.features.respondent.services.resolution.list_public_surveys", listing)
-    result = feature_client.get("/respondent/surveys?page=2&page_size=10")
+    result = feature_client.get("/api/v1/respondent/surveys?page=2&page_size=10")
     assert result.status_code == 200 and result.json()["page"] == 2
     assert listing.call_args.args[1:] == (2, 10)
     for query in ["page=0", "page_size=101", "page_size=0"]:
-        assert feature_client.get("/respondent/surveys?" + query).status_code == 400
+        assert feature_client.get("/api/v1/respondent/surveys?" + query).status_code == 400
 
 
 def test_public_directory_queries_only_public_surveys():
@@ -150,7 +150,7 @@ def test_public_directory_queries_only_public_surveys():
 
 
 def test_ai_route(feature_client, monkeypatch):
-    path = "/surveys/ai-import"
+    path = "/api/v1/surveys/ai-import"
     assert feature_client.post(path, headers=HEADERS, json={"prompt": "Feedback"}).status_code == 503, "unconfigured"
     for prompt in [" ", "x" * 4001]:
         assert feature_client.post(path, headers=HEADERS, json={"prompt": prompt}).status_code == 400
@@ -190,7 +190,7 @@ def test_configured_openai_client_lifecycle(mock_user_auth, monkeypatch):
     provider = AsyncOpenAI(api_key="test-key")
     monkeypatch.setattr("app.core.app.AsyncOpenAI", lambda **kwargs: provider)
     with TestClient(create_app(make_settings(openai={"api_key": "test-key"}))) as client:
-        assert client.get("/health/live").status_code == 200
+        assert client.get("/api/v1/health/live").status_code == 200
         assert not provider.is_closed()
     assert provider.is_closed()
 

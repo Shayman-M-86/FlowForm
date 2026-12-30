@@ -41,7 +41,7 @@ test('legacy numeric metadata is provisioned and replaced with the database UUID
   ]);
   await s.run();
   assert.deepEqual(s.updates, [['user_id', uuid]]);
-  assert.equal(s.calls[1].url, 'https://api.invalid/users/provision');
+  assert.equal(s.calls[1].url, 'https://api.invalid/api/v1/users/provision');
   assert.equal(s.calls[1].init.headers.Authorization, 'Bearer machine-token');
   assert.equal(JSON.parse(s.calls[1].init.body).auth0_user_id, 'auth0|example');
   assert.equal(s.denied.length, 0);

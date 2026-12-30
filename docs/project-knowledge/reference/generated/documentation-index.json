@@ -1,7 +1,7 @@
 {
   "schema": "flowform.docsys.index/1",
   "generated_by": "tools/docs/docsys/index.py",
-  "repo_head": "588f15781b69c5a48d80543f02b12996f4cfa228",
+  "repo_head": "d5ff0b954b021c2a70820fd7a2ff673c2dbabc4e",
   "document_count": 110,
   "documents": [
     {
@@ -1605,7 +1605,7 @@
         "frontend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Declarative data and typing migration",
@@ -1618,7 +1618,7 @@
         "Verify incrementally and report the boundary"
       ],
       "related_code": [
-        "../../../backend/app/models/orm/SCHEMA.md",
+        "../../../backend/app/models/orm/base.py",
         "../../../backend/app/models/orm/base.py",
         "../../../backend/app/models/schema/types.py",
         "../../../backend/app/api/openapi.py"
@@ -1626,7 +1626,7 @@
       "change_triggers": [],
       "exclusions": [],
       "related_code_resolved": [
-        "backend/app/models/orm/SCHEMA.md",
+        "backend/app/models/orm/base.py",
         "backend/app/models/orm/base.py",
         "backend/app/models/schema/types.py",
         "backend/app/api/openapi.py"
@@ -1788,12 +1788,7 @@
       "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
-        "Preparing the API for the FlowForm repository",
-        "Runtime and database connections",
-        "Fresh database installation",
-        "Configuration and signing material",
-        "Logs and observability",
-        "Auth0, cleanup and frontend integration"
+        "Preparing the API for the FlowForm repository"
       ],
       "related_code": [],
       "change_triggers": [],
@@ -1847,7 +1842,7 @@
         "Current integration direction",
         "Earlier Flask V2 data definitions",
         "Active migrations",
-        "Backend migration notes",
+        "Completed backend import",
         "Related documents"
       ],
       "related_code": [],
@@ -2849,7 +2844,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Data flows",
@@ -2926,12 +2921,12 @@
         "Earlier respondent-path work, 8 December 2026"
       ],
       "related_code": [
-        "../../../../backend/tests/test_api_latency.py"
+        "../../../../tools/api-performance/api_performance/latency.py"
       ],
       "change_triggers": [],
       "exclusions": [],
       "related_code_resolved": [
-        "backend/tests/test_api_latency.py"
+        "tools/api-performance/api_performance/latency.py"
       ],
       "change_triggers_resolved": [],
       "exclusions_resolved": [],
@@ -3057,10 +3052,13 @@
         "configuration"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Backend configuration patterns",
+        "Configuration and signing material",
+        "Logs and observability",
+        "Deployment checks",
         "Related documents"
       ],
       "related_code": [
@@ -3115,7 +3113,7 @@
         "backend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Backend code organization",
@@ -3205,7 +3203,7 @@
         ": the acting user's account, invitations and provisioning",
         ": configuration",
         ": common error base",
-        ": engines and sessions",
+        "and native PostgreSQL connections",
         ": table mappings",
         ": local JWT mechanics",
         ": shared field types and vocabularies",
@@ -3213,9 +3211,7 @@
         "Fresh database snapshots",
         ": Auth0 Management API",
         ": Auth0 token verification client",
-        ": logs and traces, correlated",
-        "Not built yet",
-        "Drift from"
+        ": logs and traces, correlated"
       ],
       "related_code": [
         "../../../../backend/app/core/app.py"
@@ -3254,7 +3250,7 @@
         "backend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Backend feature slices",
@@ -3265,10 +3261,9 @@
         "../../../../scripts/ci/sync-openapi.sh"
       ],
       "change_triggers": [
-        "../../../../backend/app/api/v1/",
-        "../../../../backend/app/schema/api/",
-        "../../../../backend/app/services/",
-        "../../../../backend/app/repositories/"
+        "../../../../backend/app/api/routers.py",
+        "../../../../backend/app/features/",
+        "../../../../backend/app/models/"
       ],
       "exclusions": [],
       "related_code_resolved": [
@@ -3276,10 +3271,9 @@
         "scripts/ci/sync-openapi.sh"
       ],
       "change_triggers_resolved": [
-        "backend/app/api/v1/",
-        "backend/app/schema/api/",
-        "backend/app/services/",
-        "backend/app/repositories/"
+        "backend/app/api/routers.py",
+        "backend/app/features/",
+        "backend/app/models/"
       ],
       "exclusions_resolved": [],
       "related_docs": [
@@ -3404,7 +3398,7 @@
         "Native PostgreSQL repositories",
         "Concurrent writes",
         "Verification",
-        "Historical SQLAlchemy preconstruction benchmark"
+        "Historical measurements"
       ],
       "related_code": [
         "../../../../backend/tests/test_preconstructed_statements.py"
@@ -3447,7 +3441,6 @@
       "code_confidence": "medium",
       "headings": [
         "Submission sessions, snapshots and results",
-        "Implementation plan and outcome",
         "HTTP contract",
         "Authority and limits",
         "Configuration and rollout"
@@ -3728,7 +3721,7 @@
         "backend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Submissions",
@@ -3870,7 +3863,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Data knowledge",
@@ -3878,15 +3871,15 @@
       ],
       "related_code": [],
       "change_triggers": [
-        "../../../backend/app/db/",
-        "../../../backend/app/schema/orm/",
+        "../../../backend/app/database/",
+        "../../../backend/app/models/orm/",
         "../../../infra/database/"
       ],
       "exclusions": [],
       "related_code_resolved": [],
       "change_triggers_resolved": [
-        "backend/app/db/",
-        "backend/app/schema/orm/",
+        "backend/app/database/",
+        "backend/app/models/orm/",
         "infra/database/"
       ],
       "exclusions_resolved": [],
@@ -3929,7 +3922,7 @@
         "backend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Database migrations",
@@ -3943,8 +3936,8 @@
       "change_triggers": [
         "../../../infra/database/init/",
         "../../../scripts/dev/sample-data/sample.py",
-        "../../../backend/app/schema/orm/",
-        "../../../backend/app/db/error_handling/"
+        "../../../backend/app/models/orm/",
+        "../../../backend/app/database/integrity.py"
       ],
       "exclusions": [],
       "related_code_resolved": [
@@ -3953,8 +3946,8 @@
       "change_triggers_resolved": [
         "infra/database/init/",
         "scripts/dev/sample-data/sample.py",
-        "backend/app/schema/orm/",
-        "backend/app/db/error_handling/"
+        "backend/app/models/orm/",
+        "backend/app/database/integrity.py"
       ],
       "exclusions_resolved": [],
       "related_docs": [
@@ -3992,7 +3985,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Responses and encryption",
@@ -4141,7 +4134,7 @@
         "ci-cd"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Continuous integration",
@@ -4154,7 +4147,7 @@
         "../../../.github/workflows/ci.yml",
         "../../../backend/scripts/run_backend_security.sh",
         "../../../backend/scripts/run-tests.sh",
-        "../../../scripts/ci/check-openapi-contracts.sh"
+        "../../../scripts/ci/sync-openapi.sh"
       ],
       "change_triggers": [
         "../../../tools/docs/"
@@ -4164,7 +4157,7 @@
         ".github/workflows/ci.yml",
         "backend/scripts/run_backend_security.sh",
         "backend/scripts/run-tests.sh",
-        "scripts/ci/check-openapi-contracts.sh"
+        "scripts/ci/sync-openapi.sh"
       ],
       "change_triggers_resolved": [
         "tools/docs/"
@@ -4482,7 +4475,7 @@
         "tooling"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Local development",
@@ -4556,7 +4549,7 @@
         "tooling"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Testing workflow",
@@ -5367,7 +5360,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Respondent access and continuity",
@@ -5685,7 +5678,7 @@
         "tooling"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Generated files",
@@ -5748,7 +5741,7 @@
         "backend"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "API routes",
@@ -5797,7 +5790,7 @@
         "ci-cd"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "CI workflows",
@@ -5915,7 +5908,7 @@
         "meta"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Generated reference documentation",
@@ -5971,7 +5964,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Glossary",
@@ -5979,18 +5972,18 @@
       ],
       "related_code": [],
       "change_triggers": [
-        "../../../backend/app/schema/orm/core/",
-        "../../../backend/app/schema/orm/response/",
-        "../../../backend/app/services/public_submissions/",
+        "../../../backend/app/models/orm/",
+        "../../../backend/app/models/orm/encrypted_response.py",
+        "../../../backend/app/features/respondent/",
         "../../../frontend/apps/studio-app/",
         "../../../frontend/apps/public-site/"
       ],
       "exclusions": [],
       "related_code_resolved": [],
       "change_triggers_resolved": [
-        "backend/app/schema/orm/core/",
-        "backend/app/schema/orm/response/",
-        "backend/app/services/public_submissions/",
+        "backend/app/models/orm/",
+        "backend/app/models/orm/encrypted_response.py",
+        "backend/app/features/respondent/",
         "frontend/apps/studio-app/",
         "frontend/apps/public-site/"
       ],
@@ -6187,7 +6180,7 @@
         "tooling"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Technology stack",
@@ -6260,7 +6253,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-12-29",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Identity and authentication",
@@ -6328,7 +6321,7 @@
         "security"
       ],
       "verified_evidence_digest": null,
-      "last_edited": "2026-07-30",
+      "last_edited": "2026-12-30",
       "code_confidence": "medium",
       "headings": [
         "Security knowledge",
@@ -6338,7 +6331,7 @@
       "change_triggers": [
         "../../../backend/app/middleware/auth/",
         "../../../backend/app/crypto/",
-        "../../../backend/app/services/access/",
+        "../../../backend/app/api/guards/",
         "../../../infra/containers/"
       ],
       "exclusions": [],
@@ -6346,7 +6339,7 @@
       "change_triggers_resolved": [
         "backend/app/middleware/auth/",
         "backend/app/crypto/",
-        "backend/app/services/access/",
+        "backend/app/api/guards/",
         "infra/containers/"
       ],
       "exclusions_resolved": [],

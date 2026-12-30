@@ -75,7 +75,7 @@ function Editor({ projectId, surveyId, version, revision, projectName, title, co
     setSaving(true)
     setMessage('')
     try {
-      const { data, error } = await apiClient.PUT('/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content', {
+      const { data, error } = await apiClient.PUT('/api/v1/projects/{project_id}/surveys/{survey_id}/versions/{version_number}/content', {
         params: { path: { project_id: projectId, survey_id: surveyId, version_number: version } },
         body: { content: serialize(survey), expected_revision: savedRevision },
       })

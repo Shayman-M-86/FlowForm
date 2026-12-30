@@ -55,7 +55,7 @@ def utilisation(output: Path, stage: dict) -> dict:
 
 
 def comparison(current: dict, previous: dict) -> dict:
-    keys = ("fields", "concurrency", "workers", "client_processes", "cpus", "memory", "operations")
+    keys = ("survey", "fields", "concurrency", "workers", "client_processes", "cpus", "memory", "operations")
     mismatches = [key for key in keys if current["manifest"]["options"].get(key) != previous["manifest"]["options"].get(key)]
     changes = {}
     for operation, rows in current["baselines"].items():

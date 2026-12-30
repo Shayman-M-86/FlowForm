@@ -476,7 +476,7 @@ compose_up() {
   # Local, same-host liveness probe of the backend's real HTTP health route.
   # Boot-race-resilient (INFO while waiting, ERROR only on final timeout).
   # Cross-VM checks (app via Squid, DB reachability) stay in `rehearsal verify`.
-  wait_for_http "http://${APP_PRIVATE_IP}:5000/api/v1/system/health" \
+  wait_for_http "http://${APP_PRIVATE_IP}:5000/api/v1/health/ready" \
     "${BOOTSTRAP_HTTP_PROBE_ATTEMPTS:-30}" "${BOOTSTRAP_HTTP_PROBE_DELAY_SECONDS:-2}" \
     "backend health endpoint"
 }

@@ -285,7 +285,7 @@ def test_result_without_snapshot_does_not_open_private_keys(issued, monkeypatch,
 def test_start_unconfigured_fails_without_database_work(feature_client):
     access = SurveyAccess(SecretStr("test-only-permission-signing-key-32-bytes"))
     token = access.issue(grant(UUID(int=6), None, False), None)[0]
-    response = feature_client.post("/respondent/submission-sessions", json={"access_token": token})
+    response = feature_client.post("/api/v1/respondent/submission-sessions", json={"access_token": token})
     assert response.status_code == 503
 
 
@@ -329,7 +329,7 @@ def test_start_accepts_large_access_tokens_without_browser_recognition(feature_c
         return issued.response
 
     monkeypatch.setattr(service.SessionService, "start", start)
-    post = lambda: feature_client.post("/respondent/submission-sessions", content=body, headers={"Content-Type": "application/json"})  # noqa: E731
+    post = lambda: feature_client.post("/api/v1/respondent/submission-sessions", content=body, headers={"Content-Type": "application/json"})  # noqa: E731
     response = post()
     assert response.status_code == 201
     assert "set-cookie" not in response.headers
@@ -339,7 +339,7 @@ def test_start_accepts_large_access_tokens_without_browser_recognition(feature_c
 
 
 def test_result_routes_require_current_plaintext_permission(feature_client, granted):
-    path = "/projects/1/surveys/2/submissions"
+    path = "/api/v1/projects/1/surveys/2/submissions"
     assert feature_client.get(path).status_code == 401
     assert feature_client.get(path, headers={"Authorization": "Bearer machine"}).status_code == 403
     assert feature_client.get(path, headers={"Authorization": f"Bearer {UUID(int=1)}"}).status_code == 403

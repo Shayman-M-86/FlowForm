@@ -35,9 +35,7 @@ def run_wrapper(name, cwd, *args):
     )
 
 
-def test_test_wrapper_preserves_selection_and_exit_status_and_refuses_container_mutations(recorded_uv, tmp_path, monkeypatch):
-    assert run_wrapper("run-tests.sh", tmp_path, "--clean-rebuild").returncode == 2
-    assert not recorded_uv.exists()
+def test_test_wrapper_preserves_selection_and_exit_status(recorded_uv, tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_UV_FAIL", "pytest")
     result = run_wrapper("run-tests.sh", tmp_path, "--ai", "-k", "projects", "tests/test_projects.py")
     assert result.returncode == 7

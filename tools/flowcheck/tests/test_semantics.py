@@ -466,7 +466,7 @@ def test_key_cache_injection_exposes_resource_lifetime_separately(app_copy):
 
 def test_custom_auth_exclusion_withholds_identity_and_authorization(app_copy):
     container = app_copy / "app/core/app.py"
-    container.write_text(container.read_text().replace("async_client=http)", "async_client=http, exclude='^/projects')"))
+    container.write_text(container.read_text().replace("async_client=http)", "async_client=http, exclude='^/api/v1/projects')"))
     graph = Project(app_copy).execution()
     survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")
     assert survey.guarantees == ()
@@ -572,6 +572,9 @@ def test_native_authentication_bypasses_do_not_seed_identity(app_copy, bypass):
         )
     else:
         source = app_copy / ROUTES
+        # Schema endpoints live outside the versioned application router.
+        routers = app_copy / "app/api/routers.py"
+        routers.write_text(routers.read_text().replace('path="/api/v1"', 'path=""'))
         source.write_text(source.read_text().replace("/projects/{project_id:int}/surveys", "/schema"))
     graph = Project(app_copy).execution()
     survey = next(entry for entry in graph.entries if entry.symbol == "app.features.surveys.routes.get_survey")

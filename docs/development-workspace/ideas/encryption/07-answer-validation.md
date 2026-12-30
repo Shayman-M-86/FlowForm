@@ -14,6 +14,8 @@ related_docs: ["Engineering ideas"]
 
 # 7. Answer validation
 
+> Design proposal. For implemented behaviour see [submission profile 1](../../../project-knowledge/backend/implementation/submission-profile-v1.md) and [the HTTP contract](../../../project-knowledge/backend/implementation/submission-endpoints.md).
+
 [Overview](encryption-index.md) · [Previous: authorisation](06-submission-authorisation.md) · [Next: data architecture](08-data-architecture.md)
 
 **Status: complete-snapshot validation against definitions inside one JWT is

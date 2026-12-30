@@ -1,24 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Assemble the dev secret files for the development Compose stack into a tmpfs
-# directory. Two sources, by ownership:
-#
-#   1. Shared/persistent values -> AWS Secrets Manager (fetched via your
-#      `aws login` session). Only what genuinely must persist or cannot
-#      be generated lives there:
-#        flowform/nonprod/app-secrets: auth0_mgmt_secret,
-#          and optional openai_api_key (AI import is disabled without it)
-#      (dev and staging share the "nonprod" security scope — separate KMS keys
-#      and one secret set for both; see infra/deployment/aws/cdk security_stack.py)
-#   2. Local PostgreSQL passwords and API signing keys persist in
-#      infra/env/dev/secrets/ alongside the lifetime of the database volumes.
-#
-# This mirrors the EC2 bootstrap flow (see the Secrets and Configuration
-# Bootstrap section in
-# infra/deployment/aws/cdk/docs/implementation-sketch/caddy-ec2-implementation-notes.md);
-# on EC2 the DB passwords come from the database stack/RDS instead.
-#
+# Fetch shared Auth0 and optional OpenAI credentials into tmpfs.
+# Local PostgreSQL passwords and signing keys persist in infra/env/dev/secrets/
+# so existing database volumes remain usable across restarts.
+
 # Usage:
 #   scripts/secrets/fetch-dev-secrets.sh
 #   FLOWFORM_SECRET_DIR="$XDG_RUNTIME_DIR/flowform-secrets" \
@@ -55,24 +41,16 @@ case "${OUT_DIR_REAL}" in
     exit 1
     ;;
 esac
-if [[ "${OUT_DIR_REAL}" == "${RUNTIME_DIR_REAL}" ]]; then
-  echo "error: refusing to use the runtime directory itself for secrets" >&2
-  exit 1
-fi
 OUT_DIR="${OUT_DIR_REAL}"
 if [[ -d "$OUT_DIR" && ! -O "$OUT_DIR" ]]; then
   echo "error: runtime directory is owned by another user. Set FLOWFORM_SECRET_DIR to your own tmpfs directory." >&2
   exit 1
 fi
-# Secrets Manager namespace — dev shares the nonprod security scope with
-# staging.
-SCOPE_NAME=nonprod
-
 command -v aws >/dev/null 2>&1 || { echo "error: aws CLI not found" >&2; exit 1; }
 
-echo "==> Fetching flowform/${SCOPE_NAME}/app-secrets"
+echo "==> Fetching flowform/nonprod/app-secrets"
 APP_JSON="$(aws --profile "${AWS_PROFILE:-flowform-dev}" secretsmanager get-secret-value \
-  --secret-id "flowform/${SCOPE_NAME}/app-secrets" \
+  --secret-id "flowform/nonprod/app-secrets" \
   --query SecretString --output text)"
 
 DB_PASSWORD_NAMES=(DATABASE_CORE_APP_PASSWORD DATABASE_CORE_INIT_PASSWORD
@@ -99,15 +77,20 @@ done
 install -d -m 711 -- "${OUT_DIR}"
 umask 077
 
-write_key() { # $1=json blob  $2=json key  $3=file name
-  python3 -c '
+# Validate the required value before opening either destination. An empty
+# optional key disables AI import and clears any previous runtime copy.
+python3 -c '
 import json, sys
-value = json.load(sys.stdin)[sys.argv[1]]
-if not value:
-    raise SystemExit(f"error: empty value for key {sys.argv[1]!r} — seed it first")
-print(value, end="")
-' "$2" > "${OUT_DIR}/$3" <<< "$1"
-}
+from pathlib import Path
+
+values = json.load(sys.stdin)
+auth0 = values.get("auth0_mgmt_secret")
+if not auth0:
+    raise SystemExit("Missing or empty auth0_mgmt_secret in AWS Secrets Manager")
+directory = Path(sys.argv[1])
+(directory / "FLOWFORM_AUTH0_MGMT_SECRET").write_text(auth0, encoding="utf-8")
+(directory / "FLOWFORM_OPENAI_API_KEY").write_text(values.get("openai_api_key") or "", encoding="utf-8")
+' "$OUT_DIR" <<< "$APP_JSON"
 
 # A fresh local database needs its own permission and submission signing keys.
 # Persist them across --keep-data restarts. Copy the signing material into tmpfs alongside the database passwords.
@@ -115,16 +98,15 @@ signing_dir="${DEV_DIR}/secrets/signing"
 if [[ ! -d "$signing_dir" ]]; then
   (cd "$PROJECT_ROOT/backend" && uv run --locked python -m scripts.generate_signing_keys --directory "$signing_dir" --key-id local)
 fi
-for key in FLOWFORM_PERMISSION_SIGNING_SECRET FLOWFORM_SUBMISSION_SIGNING_PRIVATE_KEY FLOWFORM_SUBMISSION_VERIFICATION_KEYS FLOWFORM_SUBMISSION_SIGNING_KEY_ID; do
+SIGNING_KEYS=(
+  FLOWFORM_PERMISSION_SIGNING_SECRET
+  FLOWFORM_SUBMISSION_SIGNING_PRIVATE_KEY
+  FLOWFORM_SUBMISSION_VERIFICATION_KEYS
+  FLOWFORM_SUBMISSION_SIGNING_KEY_ID
+)
+for key in "${SIGNING_KEYS[@]}"; do
   install -m 600 "$signing_dir/$key" "$OUT_DIR/$key"
 done
-write_key "${APP_JSON}" auth0_mgmt_secret FLOWFORM_AUTH0_MGMT_SECRET
-
-# Optional: an empty file leaves AI import disabled (the backend returns 503).
-python3 -c '
-import json, sys
-print(json.load(sys.stdin).get("openai_api_key") or "", end="")
-' > "${OUT_DIR}/FLOWFORM_OPENAI_API_KEY" <<< "${APP_JSON}"
 
 # 644, not 600: the Postgres containers read these as the non-root
 # postgres user during initdb. They're machine-local throwaways, and the
@@ -138,10 +120,7 @@ done
 # directory to Compose. This prevents containers starting with a partial
 # /run/secrets mount after an interrupted fetch.
 expected=(
-  FLOWFORM_PERMISSION_SIGNING_SECRET
-  FLOWFORM_SUBMISSION_SIGNING_PRIVATE_KEY
-  FLOWFORM_SUBMISSION_VERIFICATION_KEYS
-  FLOWFORM_SUBMISSION_SIGNING_KEY_ID
+  "${SIGNING_KEYS[@]}"
   FLOWFORM_AUTH0_MGMT_SECRET
   "${DB_PASSWORD_NAMES[@]}"
 )

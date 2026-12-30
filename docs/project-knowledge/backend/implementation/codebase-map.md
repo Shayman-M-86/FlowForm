@@ -24,6 +24,8 @@ A living description of the components that exist today: what each owns, what it
 
 Feature entries last verified against the repository: 2026-12-09; other entries: 2026-11-23. Known failing test: `test_provider_outage_does_not_execute_handler` (returns 401, expects 503).
 
+Resource paths below are relative to `/api/v1` unless shown in full.
+
 ## Layout
 
 ```
@@ -37,20 +39,20 @@ app/
 │   └── extensions/  (empty)
 ├── features/        business operations: health, projects (roles, members, invitations, survey access), subjects, surveys (versions, links, AI import), respondent, submissions, account (invitations, provisioning)
 ├── core/            app declaration, settings, resource lifecycle, dependency composition, error base
-├── database/        engine/session config, migrations
+├── database/        asyncpg pools, TLS and permission seeding
 ├── models/          ORM mappings (orm/) and shared Literal vocabularies (schema/)
 ├── integrations/    external provider clients, observability (logs + traces)
 ├── capabilities/    reusable functionality independent of HTTP; email/ ships api.py and worker.py adapters
-├── repositories/    shared queries (empty)
-└── workers/         background workflows (empty)
+├── repositories/    shared queries and response persistence
+└── workers/         background workflows including submission cleanup
 ```
 
 ## Request flow
 
-1. `app/core/app.py`, the composition root, constructs settings, the HTTP client, database configs, telemetry and the permission and machine client guards in dependency order, and declares the Litestar app from them.
+1. `app/core/app.py`, the composition root, constructs settings, the HTTP client, native pools, telemetry and the permission and machine client guards in dependency order, and declares the Litestar app from them.
 2. `Auth0AuthenticationMiddleware` (`api/middleware`) verifies the bearer token and sets `request.user` to the FlowForm user ID from the token's user claim, or None for a machine (client-credentials) token. See [authentication.md](authentication.md). Routes with `opt={"exclude_from_auth": True}` and `/schema` skip it.
 3. Machine-to-machine routers register `require_machine_scope` (`api/guards/machine.py`) instead. User routers register `require_permission` (`api/guards/permissions`), which delegates to the shared `PermissionGuard` in application state. It reads the route's `opt` permission and resource, reuses the permission token if it applies, and otherwise calls `repository.get_grant`.
-4. The route handler delegates to the feature's service, which uses `core_session` or `response_session`.
+4. The route handler delegates to the feature's service, which uses `core_conn` or `response_conn`.
 5. Application errors map to Problem Details responses in `app/api/errors.py`. The `attach_permission_token` hook adds a replacement permission token to 2xx responses.
 
 ---
@@ -63,9 +65,9 @@ app/
 ### `app/core/app.py`: application declaration
 **Responsibility:** Declares the Litestar application.
 **Responsibility:** The composition root: constructs every shared resource once, in five labelled stages (settings, integrations, guards, capabilities, feature services), and declares the app from them.
-**Owns:** `create_app()` (settings, the shared `httpx` client, the core and response database configs, telemetry, the `PermissionGuard` given the permission secret and the plugin's core session maker, the `MachineClientGuard` given the provisioning client ID, middleware, plugins, lifespans, dependencies), wired from the factory functions in `core/factory_functions.py`.
+**Owns:** `create_app()` (settings, the shared `httpx` client, the core and response asyncpg pools, telemetry, the `PermissionGuard` given the permission secret and the core pool's acquire method, the `MachineClientGuard` given the provisioning client ID, middleware, plugins, lifespans, dependencies), wired from the factory functions in `core/factory_functions.py`.
 **Exposes:** The `create_app` factory, which uvicorn runs with `--factory`.
-**Contract:** No network I/O during construction. Auth0 discovery and JWKS are fetched on first use. Database engines are disposed of by the SQLAlchemy plugin.
+**Contract:** No network I/O during construction. Auth0 discovery and JWKS are fetched on first use. Each worker opens and closes native asyncpg pools for core and response data.
 **Does not own:** The route list (`api/routers.py`), business logic.
 
 ### `app/core/factory_functions.py`: application configuration
@@ -102,7 +104,7 @@ app/
 **Does not own:** HTTP and JWKS communication or signature checks, which belong to `integrations/auth0.py` and the Auth0 SDK. Also not permissions.
 **Consumers:** `core/app.py` (runs on every request except excluded ones).
 
-### `app/api/before_send/permission_token.py`: replacement token hook
+### `app/api/guards/permissions/before_send.py`: replacement token hook
 **Responsibility:** Returns a refreshed permission token to the client.
 **Owns:** `attach_permission_token`, a `before_send` hook. It acts on 2xx responses only and sets `Cache-Control: no-store`.
 **Consumers:** `core/app.py` (runs on every response).
@@ -118,7 +120,7 @@ app/
 
 **Consumers:** Feature-owned routers (currently surveys) register `require_permission`, which delegates to the shared guard in `connection.app.state.permission_guard`. `core/app.py` constructs that guard and stores it in application state. `api/before_send/permission_token.py` uses `tokens.HEADER`.
 **Contract:** The guard trusts `get_grant`, so it must return permissions for exactly the requested user, project, and survey, and check that the survey belongs to the project.
-**Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the session factory and open a second pool. A session is opened only on a token miss. A guarded route without `permission`/`resource` fails with 500.
+**Notes:** One shared instance. `__deepcopy__` returns itself because Litestar deep-copies routers on registration, which would otherwise copy the pool owner. A core connection is acquired only on a token miss. A guarded route without `permission`/`resource` fails with 500.
 
 ### `app/api/guards/user.py`: user-only routes
 **Responsibility:** Rejects machine tokens on operations that require a user but no existing resource permission, such as project creation.
@@ -134,13 +136,13 @@ app/
 **Status:** Empty package. Reserved for execution coordination such as concurrent request work.
 
 ### Feature layout
-Features group related areas rather than one folder per resource. A feature with one area has `routes.py`, `service.py` and `repository.py`. A feature with several splits them into `routes/`, `services/` and `repositories/` packages, one module per area, and keeps one `schemas.py` and `errors.py`. Every router sets `path=""`; each route carries its full path, built from the module's `ROUTE` constant declared directly above the first route of its group (`ROUTE = "/projects/{project_id:int}"`, then `@get(ROUTE + "/members")`). `api/routers.py` registers the routers in a fixed order.
+Features group related areas rather than one folder per resource. A feature with one area has `routes.py`, `service.py` and `repository.py`. A feature with several splits them into `routes/`, `services/` and `repositories/` packages, one module per area, and keeps one `schemas.py` and `errors.py`. Feature routers use `path=""`. Each route carries its resource path, built from the module's `ROUTE` constant declared directly above the first route of its group (`ROUTE = "/projects/{project_id:int}"`, then `@get(ROUTE + "/members")`). `api/routers.py` mounts the feature routers under `/api/v1`.
 
 ### `app/features/health/`: liveness and readiness
 **Responsibility:** Infrastructure probes. It is also the reference for a single-area feature.
-**Owns:** `/health/live` (process check). `/health/ready` (queries both databases). `HealthStatusResponse`. `DatabaseUnavailableError`.
+**Owns:** `/api/v1/health/live` checks the process. `/api/v1/health/ready` probes both asyncpg pools with a two-second deadline and caches success or failure for five seconds per worker. `HealthStatusResponse`. `DatabaseUnavailableError`.
 **Exposes:** A `router` that is public (`exclude_from_auth`).
-**Does not own:** Session creation (database config) and the 503 mapping (`api/errors.py`).
+**Does not own:** Connection pools (database layer) and the 503 mapping (`api/errors.py`).
 **Structure:** `routes.py` → `service.py`, with `schemas.py` and `errors.py`. Features without queries have no repository.
 
 ### `app/features/projects/`: projects, their team and survey access
@@ -176,9 +178,11 @@ Features group related areas rather than one folder per resource. A feature with
 ### `app/features/respondent/`: the respondent's side
 **Responsibility:** Resolves a link or a public survey to its published document, lists public surveys, binds an authenticated link to its account, and runs submission sessions and snapshot saves.
 **Owns:** `routes.py` with `resolution_router` (`POST /respondent/links/resolve`, `POST /respondent/public-surveys/resolve`), `catalogue_router` (`GET /respondent/surveys`), `session_router` (`POST /respondent/submission-sessions`, `.../current/complete`) and `snapshot_router` (`PUT /respondent/submission-sessions/current/snapshot`).
-**Structure:** `services/identity.py` (recognition cookie, `token_hash`), `services/resolution.py` (`RespondentLinkService`, `list_public_surveys`), `services/sessions.py` (`SessionService`), `services/snapshots.py` (answer validation and `SnapshotService`, which stores through `app/repositories/responses.py`'s `save_snapshot`); `repositories/resolution.py` and `repositories/sessions.py`.
-**Rules:** Resolution is one joined read. It refuses inactive, expired and used assigned links, general links to private surveys, unpublished/deleted/empty versions, missing response stores and unmatched authenticated accounts. It never consumes a link or starts a submission session. Link and public resolution return the same shape: the survey `{id, title}`, `{version_id, content}` and the survey access token; submission start does not repeat the document; link metadata, credentials and subject email addresses are not echoed.
-**Verification:** Reads the link and resolves the assigned and canonical subjects together, without locks, checks account/email ownership, consolidates an existing subject for the same account, then binds the account. Recognition keeps a valid matching cookie; otherwise it rotates it, merging anonymous continuity only when it does not belong to another account. All database writes share one transaction. A concurrent change to the same subjects is refused by `project_subjects`' constraints, or by the account bind's check that the subject has no account yet. That refusal is a 409 `SubjectChangedError`. Session start claims an assigned link with a conditional update (`used_at IS NULL`). Recognition credentials are stored as SHA-256 hashes; the raw credential is issued only in the Secure, HttpOnly, SameSite=Lax cookie scoped to `/respondent` for one year.
+**Structure:** `services/identity.py` (subject identity), `services/resolution.py` (`RespondentLinkService`, `list_public_surveys`), `services/sessions.py` (`SessionService`), `services/snapshots.py` (answer validation and `SnapshotService`, which stores through `app/repositories/responses.py`'s `save_snapshot`); `repositories/resolution.py` and `repositories/sessions.py`.
+**Access:** Resolution issues a signed grant. Association is explicit through
+`POST /api/v1/respondent/links/associate`. Unauthenticated links ignore incidental login.
+Start creates a session. Only a successful completion counts toward the link limit.
+See [survey access](survey-access-and-identity.md) and [submissions](submission-endpoints.md).
 
 ### `app/features/submissions/`: reading submitted responses
 **Responsibility:** Lists, reads, exports and deletes a survey's submissions.
@@ -206,12 +210,9 @@ Features group related areas rather than one folder per resource. A feature with
 **Responsibility:** `ApplicationError`, the base class for expected application failures.
 **Does not own:** HTTP status mapping (`api/errors.py`).
 
-### `app/database/config.py`: engines and sessions
-**Responsibility:** Configures the two databases and their sessions for Litestar.
-**Owns:** `database_configs()`, which returns the core and response `DatabaseConfig` pair. Dependency keys `core_engine`, `core_session`, `response_engine`, and `response_session`. Engine disposal on shutdown.
-**Exposes:** Named session dependencies for routes.
-**Does not own:** Transaction decisions. Services and workers own those.
-**Contract:** Core and response databases stay separate, and concurrent tasks never share one `AsyncSession`.
+### `app/database/` and native PostgreSQL connections
+
+Each worker manages separate core and response asyncpg pools through `NativeDatabase` in `native.py`. Routes receive `core_conn` or `response_conn`. Services and workers own transactions. The readiness service acquires connections only when its cached result expires. Shared TLS and timeout settings live in `config.py`.
 
 ### `app/models/orm/`: table mappings
 **Responsibility:** SQLAlchemy dataclass mappings (`MappedAsDataclass`). Columns are typed with the shared aliases from `app/models/schema/types.py` and `enums.py`.
@@ -225,22 +226,22 @@ Features group related areas rather than one folder per resource. A feature with
 - `survey_link.py`: `SurveyLink` (assigned to a subject).
 - `project_subject.py`: `ProjectSubject` (one person in a project; a participant while `enrolled_at` is set), `ProjectSubjectToken`.
 
-**Contract:** ORM mappings stay concerned with persistence; the respondent service assembles new session rows, including their protected material. New ORM modules must be imported in `app/models/orm/__init__.py` so Alembic autogeneration sees them. Only constraints SQLAlchemy needs live here; the SQL schema file is the source of truth. Some server defaults (`gen_random_uuid`) are PostgreSQL-only.
+**Contract:** ORM mappings stay concerned with persistence; the respondent service assembles new session rows, including their protected material. Import new mappings in `app/models/orm/__init__.py` so `just schema` includes them in both generated snapshots as appropriate.
 **Gaps:** `ResponseBase` has no tables.
 
 
 ### `app/capabilities/jwt.py`: local JWT mechanics
 `JWTProfile` signs and verifies the four local token profiles: submission, survey access, survey invitation and permission cache. PyJWT verifies signatures, fixed algorithms, issuer, audience and temporal validity; the shared boundary requires expiry and reconstructs one canonical application payload. Dedicated audiences and separate signing keys distinguish token authorities; `typ` is descriptive, and no extra purpose check is needed. Registered metadata stays inside this boundary. Encryption trusts published definitions and authenticated recovery; key parsers and crypto primitives enforce their own formats, and the save path checks each answer against its looked-up definition once. Access grants are constructed directly from trusted resolution results and converted into typed grants only after signature verification; Auth0 retains its SDK verifier.
-Survey access and invitation keys retain their existing HMAC derivation contexts. Invitations expire at the link expiry, or thirty days after issuance when the link has no expiry; respondent resolution also checks current link state. `survey_invitations/welcome.py` owns URL-fragment welcome compression; the survey link service extracts invitation data from ORM rows. Session start checks access-account binding. Submission verification uses configured public keys and returns a typed tuple of protocol, namespace, public key, locator and definitions after validating `SubmissionClaims`; new credentials do not include `nbf`. Permission tokens retain their descriptive `typ`; their dedicated audience establishes scope.
+Survey access and invitation keys retain their existing HMAC derivation contexts. Invitations expire at the link expiry, or thirty days after issuance when the link has no expiry; respondent resolution also checks current link state. `survey_invitations/welcome.py` owns URL-fragment welcome compression; the survey link service extracts invitation data from repository results. Session start checks access-account binding. Submission verification uses configured public keys and returns a typed tuple of protocol, namespace, public key, locator and definitions after validating `SubmissionClaims`; new credentials do not include `nbf`. Permission tokens retain their descriptive `typ`; their dedicated audience establishes scope.
 
 The browser carries authority forward without repeating resolution:
 
 | Request | What the verified credential establishes | What still changes and needs a database operation |
 | --- | --- | --- |
 | Resolve invitation | Authentic link identity and original assignment | Current active/expiry/use state, publication, visibility, account binding and recognition |
-| Start session | The authorized project, survey, pinned version, resolved subject, account binding and single-use decision | Fetch compiled definitions, current active store/key and subject code; atomically consume an assigned link |
+| Start session | The authorized project, survey, pinned version, resolved subject, account binding and link limits | Fetch compiled definitions, current active store/key and subject code; insert the session without consuming the link |
 | Save snapshot | Write authority for the signed locator, namespace, recipient and authored rules until expiry | Validate the new answers, then conditionally write a newer revision; no core, Auth0 or KMS lookup |
-| Complete | The opaque token identifies a session through its stored hash | Current session state, expiry and observed response revision |
+| Complete | The opaque token identifies a session through its stored hash | Current session state, expiry, observed response revision and completion limit |
 
 Each new request verifies its presented credential. Start uses signed identities directly and fetches only current dependencies, without reconstructing survey/version/subject rows or rechecking their ownership. Account-bound access still compares the current Auth0 user; the JWT alone does not establish which account is presenting it. Link assignment changes invalidate an old invitation at resolution, while an issued access grant remains usable for its short lifetime. Database foreign keys establish same-project relationships and one-hop canonical subjects.
 
@@ -260,8 +261,8 @@ Each new request verifies its presented credential. Start uses signed identities
 **Consumers:** Every ORM column. `api/guards/permissions/permission_set.py` re-exports the permission `Literal`s.
 ### `app/database/seed_permissions.py`: explicit catalogue setup
 **Responsibility:** Seeds every shared permission name into an existing core schema, preserving existing rows.
-**Execution:** `uv run --env-file .env python -m app.database.seed_permissions`. Owns its session, transaction, and engine cleanup. Never called by application startup or feature requests.
-**Status:** Written but not executed against a database in the projects slice.
+**Execution:** `uv run --env-file .env python -m app.database.seed_permissions`. Runs one idempotent insert through the native core pool. Never called by application startup or feature requests.
+**Verification:** The native PostgreSQL tests run the seed twice and check the resulting catalogue.
 
 ### Fresh database snapshots
 
@@ -284,25 +285,10 @@ Run `just schema` to generate `backend/schema/core.sql` and `backend/schema/resp
 
 ### `app/integrations/observability.py`: logs and traces, correlated
 **Responsibility:** Configure the OpenTelemetry SDK and official instrumentors in one module.
-**Owns:** `configure_observability(settings, engines)`, returning plugin and lifespan lists (both empty when disabled). Enabled workers get a shared resource, global trace and log providers, batch OTLP/gRPC exporters, Litestar's `OpenTelemetryPlugin`, and one lifespan for SQLAlchemy, HTTPX and `LoggingInstrumentor`. Shutdown removes instrumentors and flushes providers. `audit_log` is a standard named Python logger.
+**Owns:** `configure_observability(settings)`, returning plugin and lifespan lists (both empty when disabled). Enabled workers get a shared resource, global trace and log providers, batch OTLP/gRPC exporters, Litestar's `OpenTelemetryPlugin`, and one lifespan for asyncpg, HTTPX and `LoggingInstrumentor`. Shutdown removes instrumentors and flushes providers. `audit_log` is a standard named Python logger.
 **Configuration:** `create_app()` passes `Settings` directly to the configurator and adds its plugins and lifespan to the app's. It configures ordinary stderr logging separately using `FLOWFORM_LOGGING_LEVEL`. `core/app.py` consumes these products without telemetry branching. `FLOWFORM_TRACING_ENABLED` turns telemetry on (default false); service naming, exporters, sampling and limits use standard SDK environment variables. See `.env.example`.
 **Request tracing:** Method-only names avoid IDs in span names. Health/metrics paths and send/receive spans are excluded; readiness queries suppress instrumentation. There is no custom route-naming middleware.
 **Privacy:** Export is opt-in and has no application sanitization filter. URLs, client addresses, log messages, nested attributes, SQL literals and exception details may contain sensitive data. A privacy policy and reliable sanitization boundary are required before exporting real traffic.
 **Consumers:** `core/app.py`. Features use standard Python logging and `trace.get_tracer(__name__)`; the permission guard records `authorization.check`.
-**Deployment:** Alloy forwards OTLP logs to Loki and traces to Tempo. Exclude this app from Docker-log collection into Loki to avoid duplicates; Alloy configuration is outside this repository.
-**Lifecycle:** One initialization per worker, without another owner of global providers or instrumentors. Shutdown does not reset SDK globals; tests reset trace and logging globals explicitly. The SQLAlchemy instrumentor uses `skip_dep_check=True` because it declares `sqlalchemy < 2.1`; integration tests cover the locked 2.1 release.
-
----
-
-## Not built yet
-
-| Area | Placeholder | Intended role |
-| --- | --- | --- |
-| Shared capabilities | `app/capabilities/` | Encryption, token signing, email |
-| Shared queries | `app/repositories/` | Queries reused across features (only `users.py` so far) |
-| Shared models | `app/models/` | Transport-independent data structures beyond `orm` and `schema` |
-| Background workflows | `app/workers/` | Jobs, retries, queue handling |
-| Valkey, KMS, SES | `app/integrations/` | Provider clients |
-
-## Drift from `Claude.md`
-
+**Deployment:** Alloy forwards OTLP logs to Loki and traces to Tempo. Exclude this app from Docker-log collection into Loki to avoid duplicates; Verify the deployed Alloy configuration separately.
+**Lifecycle:** One initialization per worker, without another owner of global providers or instrumentors. Shutdown does not reset SDK globals; tests reset trace and logging globals explicitly. The asyncpg instrumentor omits bind parameters. Readiness probes suppress query spans.

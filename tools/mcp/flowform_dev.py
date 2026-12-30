@@ -1,104 +1,33 @@
-"""FlowForm dev MCP server.
-
-Exposes the FlowForm backend OpenAPI spec to an MCP client as a compact set of
-custom discovery tools:
-
-- list_endpoints and find_endpoints for route discovery.
-- describe_endpoint and list_endpoint_errors for route contracts.
-- describe_schema for named OpenAPI component schemas.
-
-The spec is fetched live from a running backend. Bearer auth for outgoing
-calls is acquired via the Auth0 Device Authorization Flow (see auth.py) —
-first launch opens a browser for login, subsequent launches reuse the
-cached token and refresh silently when it expires.
-
-Run:
-
-    bash tools/mcp/run.sh
-
-Configuration via env (typically in tools/mcp/.env):
-
-    FLOWFORM_API_BASE_URL    default: http://localhost:5000
-    FLOWFORM_SPEC_URL        default: {API_BASE_URL}/openapi.json
-    FLOWFORM_AUTH0_DOMAIN    Auth0 tenant domain
-    FLOWFORM_AUTH0_CLIENT_ID Auth0 application client id
-    FLOWFORM_AUTH0_AUDIENCE  Auth0 API audience
-    FLOWFORM_DEV_TOKEN       (optional) bypass Auth0 — used as-is if set
-"""
+"""Read-only API discovery from the checkout or an explicit live OpenAPI URL."""
 
 from __future__ import annotations
 
 import os
-import re
-import sys
+from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 from fastmcp import FastMCP
-from fastmcp.server.providers.openapi import MCPType, RouteMap
-
-from auth import get_access_token
-
-API_BASE_URL = os.environ.get("FLOWFORM_API_BASE_URL", "http://localhost:5000")
-SPEC_URL = os.environ.get("FLOWFORM_SPEC_URL", f"{API_BASE_URL}/openapi.json")
-DEV_TOKEN = os.environ.get("FLOWFORM_DEV_TOKEN") or get_access_token()
 
 
 def _fetch_spec() -> dict[str, Any]:
-    try:
-        response = httpx.get(SPEC_URL, timeout=5.0)
-        response.raise_for_status()
-    except httpx.HTTPError as exc:
-        print(
-            f"[flowform-mcp] Failed to fetch OpenAPI spec from {SPEC_URL}: {exc}",
-            file=sys.stderr,
-        )
-        print(
-            "[flowform-mcp] Start the backend with `uv run flask run` from backend/ first.",
-            file=sys.stderr,
-        )
-        raise SystemExit(1) from exc
-    return response.json()
+    url = os.getenv("FLOWFORM_SPEC_URL")
+    if not url and (base := os.getenv("FLOWFORM_API_BASE_URL")):
+        url = base.rstrip("/") + "/schema/openapi.json"
+    if url:
+        return httpx.get(url, timeout=5).raise_for_status().json()
+    return yaml.safe_load((Path(__file__).resolve().parents[2] / "backend/openapi.yaml").read_text())
 
 
 SPEC = _fetch_spec()
+mcp = FastMCP("flowform-openapi-mcp")
 
-http_client = httpx.AsyncClient(
-    base_url=API_BASE_URL,
-    headers={"Authorization": f"Bearer {DEV_TOKEN}"},
-    timeout=30.0,
-)
-
-
-route_maps = [
-    # Keep generated endpoint tools/resources out of the agent-facing surface.
-    # The OpenAPI spec remains available to the custom discovery tools below.
-    RouteMap(pattern=r".*", mcp_type=MCPType.EXCLUDE),
-]
-
-
-mcp = FastMCP.from_openapi(
-    openapi_spec=SPEC,
-    client=http_client,
-    name="flowform-openapi-mcp",
-    route_maps=route_maps,
-)
-
-
-# --- OpenAPI helpers -----------------------------------------------------
-
-
-HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head"}
-INTERNAL_PATH_PATTERNS = (
-    re.compile(r"^/api/v1/health"),
-    re.compile(r"^/api/v1/auth"),
-    re.compile(r"^/openapi\.json$"),
-    re.compile(r"^/docs"),
-)
+HTTP_METHODS = {"get", "post", "put", "patch", "delete", "options", "head", "trace"}
 
 
 def _is_internal_path(path: str) -> bool:
-    return any(pattern.search(path) for pattern in INTERNAL_PATH_PATTERNS)
+    return path.startswith(("/api/v1/health/", "/schema/")) or path == "/schema"
 
 
 def _operation_summary(path: str, method: str, op: dict[str, Any]) -> dict[str, Any]:
@@ -270,7 +199,7 @@ def list_endpoints(
 ) -> list[dict[str, Any]]:
     """List API endpoints from the OpenAPI spec.
 
-    Filter by OpenAPI tag and/or HTTP method. Internal health/auth/docs routes
+    Filter by OpenAPI tag and/or HTTP method. Internal health/schema routes
     are hidden unless include_internal=True.
     """
     method_normalized = method.lower() if method else None

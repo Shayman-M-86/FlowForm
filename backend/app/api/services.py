@@ -11,7 +11,7 @@
 # each request.
 #
 # Keep ``Service`` a ``TypeVar`` alias: Litestar 2 does not read the markers
-# through a PEP 695 ``type`` alias (see ``app/database/sessions.py``).
+# through a PEP 695 ``type`` alias (see ``app/database/native.py``).
 
 from typing import ClassVar, Protocol, TypeVar
 

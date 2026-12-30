@@ -1,25 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Bring up the local dev stack from a clean slate.
-#
-#   1. Generate the machine-local Postgres passwords (no-op if they exist).
-#   2. Fetch the real dev secrets from Secrets Manager into the tmpfs dir.
-#   3. Recreate the compose stack with a fresh backend image build.
-#
-# By default the Postgres volumes are DELETED so the containers re-run
-# infra/database/init and recreate the application roles. This is the
-# recovery path for a volume left half-initialised by a failed first start:
-# once a data directory exists, Postgres skips /docker-entrypoint-initdb.d
-# forever, so roles like flowform_core_app are never created and the backend
-# fails with "password authentication failed".
-#
-# Usage:
-#   scripts/dev/start-dev-stack.sh              # prompts before wiping volumes
-#   scripts/dev/start-dev-stack.sh --yes        # no prompt (for automation)
-#   scripts/dev/start-dev-stack.sh --keep-data  # preserve volumes
-#
-# Fresh schemas and the permission catalogue are initialised automatically.
+# Fresh databases initialize roles, schemas and permissions on first startup.
+# Resetting the volumes also recovers from a partially initialized database.
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
@@ -34,7 +17,15 @@ log()  { printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 die()  { printf '\nerror: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '3,25p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'
+  cat <<'EOF'
+Usage: scripts/dev/start-dev-stack.sh [--keep-data | --yes]
+
+Build and start the development stack. By default, prompt before deleting
+both local PostgreSQL volumes and all their data.
+  --keep-data  Preserve existing volumes
+  --yes, -y    Delete volumes without prompting
+  --help, -h   Show this help
+EOF
 }
 
 while (( $# )); do
@@ -58,11 +49,9 @@ docker info >/dev/null 2>&1 || die "docker daemon is not reachable"
 [[ -n "${XDG_RUNTIME_DIR:-}" ]] \
   || die "XDG_RUNTIME_DIR is not set; secrets must land on tmpfs, not disk."
 
-SECRET_DIR="${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR}/flowform-secrets}"
+export FLOWFORM_SECRET_DIR="${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR}/flowform-secrets}"
 
-# ---------------------------------------------------------------------------
 # Confirm the destructive step up front, before any work is done.
-# ---------------------------------------------------------------------------
 if (( ! KEEP_DATA && ! ASSUME_YES )); then
   if [[ -t 0 ]]; then
     printf '\nThis deletes the dev Postgres volumes; all local dev data\n'
@@ -74,9 +63,7 @@ if (( ! KEEP_DATA && ! ASSUME_YES )); then
   fi
 fi
 
-# ---------------------------------------------------------------------------
 # Validate configuration before preparing dev secrets.
-export FLOWFORM_SECRET_DIR="$SECRET_DIR"
 export AWS_PROFILE="${AWS_PROFILE:-flowform-dev}"
 docker compose -f "$COMPOSE_FILE" config --format json | python3 -c '
 import json, sys
@@ -89,13 +76,8 @@ if not env.get("FLOWFORM_AUTH0_MGMT_ID"):
 '
 
 log "Fetching dev secrets from AWS Secrets Manager..."
-if ! FLOWFORM_SECRET_DIR="$SECRET_DIR" bash "$FETCH_SCRIPT"; then
-  die "secret fetch failed — is your 'aws login --profile ${AWS_PROFILE:-flowform-dev}' session current?"
-fi
+bash "$FETCH_SCRIPT"
 
-# ---------------------------------------------------------------------------
-# 3. Recreate the stack.
-# ---------------------------------------------------------------------------
 if (( KEEP_DATA )); then
   log "Keeping existing local API volumes..."
 else
@@ -107,7 +89,4 @@ log "Building and starting the stack..."
 docker compose -f "$COMPOSE_FILE" up -d --build --wait --wait-timeout 150
 
 log "Stack is up. FLOWFORM_SECRET_DIR=${FLOWFORM_SECRET_DIR}"
-printf '\nExport this in your shell rc so plain "docker compose" works too:\n'
-printf '  export FLOWFORM_SECRET_DIR="$XDG_RUNTIME_DIR/flowform-secrets"\n\n'
-printf 'Follow startup with:\n'
 printf '  docker compose -f %s logs -f backend\n\n' "$COMPOSE_FILE"

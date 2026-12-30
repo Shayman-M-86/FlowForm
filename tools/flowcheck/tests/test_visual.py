@@ -26,11 +26,11 @@ def test_visualize_embeds_contexts_graphs_and_findings(app_copy, tmp_path, capsy
     assert embedded is not None
     data = json.loads(embedded.group(1))
     labels = {context["label"] for context in data["contexts"]}
-    assert "GET /health/ready" in labels
+    assert "GET /api/v1/health/ready" in labels
     assert any(label.startswith("Startup") for label in labels)
 
     nodes = {node["id"]: node for node in data["execution"]["nodes"]}
-    ready = next(c["id"] for c in data["contexts"] if c["label"] == "GET /health/ready")
+    ready = next(c["id"] for c in data["contexts"] if c["label"] == "GET /api/v1/health/ready")
     assert data["execution"]["lifetimes"]["app.features.health.routes.readiness"][ready] == "request"
     assert all(edge["source"] in nodes and edge["target"] in nodes for edge in data["execution"]["edges"])
 

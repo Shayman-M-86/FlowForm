@@ -29,7 +29,7 @@
 	reverse_proxy http://{$APP_UPSTREAM_HOST}:5000 {
 		header_up X-Request-ID {http.request.uuid}
 
-		health_uri /api/v1/system/health/ready
+		health_uri /api/v1/health/ready
 		health_interval 30s
 		health_timeout 5s
 	}
