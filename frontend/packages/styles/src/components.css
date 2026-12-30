@@ -19,7 +19,7 @@
 
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color--soft-foreground: var(--soft-foreground);
+  --color-soft-foreground: var(--soft-foreground);
   --color-muted-accent-foreground: var(--muted-accent-foreground);
 
   --color-accent: var(--accent);
@@ -113,13 +113,15 @@ body {
 }
 
 @media (max-width: 768px) {
-  input, textarea, select {
+  input, textarea:not(.ff-document-title):not(.ff-type-section-title), select {
     font-size: max(16px, 1em) !important;
     touch-action: pan-y;
   }
 }
 
 @layer base {
+  *, ::before, ::after { border-color: var(--border); }
+
   h1,
   h2,
   h3,

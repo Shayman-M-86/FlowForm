@@ -49,21 +49,16 @@ body {
   }
 }
 
-.page-main,
-.page-main-builder-header {
-  @apply px-[max(0.75rem,3vw)] md:px-[clamp(0.75rem,calc(0.75rem+10vw-77px),4rem)];
-}
-
 .page-main {
-  @apply min-w-0 min-h-full py-4 md:py-14;
+  @apply mx-auto min-h-full min-w-0 max-w-[96rem] px-4 py-5 md:px-8 md:py-9 xl:px-12;
 }
 
-.page-main-builder {
-  @apply w-full max-w-none p-0;
+.workspace-heading {
+  @apply mt-3 flex min-w-0 flex-col gap-4;
 }
 
-.page-main-builder-header {
-  @apply pt-4 md:pt-14;
+.workspace-heading h2 {
+  @apply truncate text-2xl font-semibold leading-tight tracking-tight;
 }
 
 /* ── Studio Sidebar ──────────────────────────────────────────── */
@@ -71,7 +66,7 @@ body {
 @layer components {
   @media (min-width: 768px) {
     .app-shell {
-      --sidebar-w: calc(var(--spacing) * 69);
+      --sidebar-w: calc(var(--spacing) * 61);
       align-items: flex-start;
     }
 
@@ -102,7 +97,7 @@ body {
   /* ── Sidebar shell ───────────────────────────────────────────── */
 
   .sidebar {
-    @apply flex shrink-0 flex-col bg-sidebar py-3.5 px-1 text-foreground;
+    @apply flex shrink-0 flex-col border-r border-border bg-sidebar py-3.5 px-1 text-foreground;
 
     /* Mobile (default): hidden fixed overlay, slides in when open */
     position: fixed;
@@ -130,7 +125,7 @@ body {
       bottom: auto;
       left: auto;
       z-index: auto;
-      width: calc(var(--spacing) * 69);
+      width: calc(var(--spacing) * 61);
       height: 100vh;
       transform: none;
       align-self: flex-start;
@@ -149,7 +144,7 @@ body {
   /* ── Nav items ───────────────────────────────────────────────── */
 
   .sidebar-nav-item {
-    @apply ui-button-ghost-bare relative flex h-11 w-full items-center overflow-hidden border-0 text-muted-foreground;
+    @apply ui-button-ghost-bare relative flex h-10 w-full items-center overflow-hidden border-0 text-muted-foreground;
 
     isolation: isolate;
     justify-content: flex-start;
@@ -167,7 +162,7 @@ body {
     }
 
     & .sidebar-nav-item__label {
-      @apply truncate opacity-100;
+      @apply truncate text-sm font-medium opacity-100;
       flex: 1;
       min-width: 0;
       transition: opacity 150ms var(--ease-out);
@@ -181,47 +176,10 @@ body {
   }
 
   .sidebar-nav-item {
-    --sidebar-active-bg: color-mix(in oklab, var(--primary), transparent 88%);
-  
-    &::before {
-      content: "";
-      @apply absolute right-0 top-1/2 h-9 w-1 -translate-y-1/2 rounded-l-sm bg-primary;
-  
-      z-index: 2;
-      pointer-events: none;
-  
-      transform: translateX(110%);
-      transition: transform 150ms var(--ease-out);
-    }
-  
-    &::after {
-      content: "";
-      @apply absolute inset-0 rounded-sm;
-  
-      z-index: 0;
-      pointer-events: none;
-  
-      background-color: var(--sidebar-active-bg);
-  
-      transform: scaleX(0);
-      transform-origin: right;
-  
-      transition: transform 220ms var(--ease-out);
-    }
-  
-    & > * {
-      position: relative;
-      z-index: 1;
-    }
-  }
-  
-  .sidebar-nav-item[data-active="true"] {
-    &::before {
-      transform: translateX(0%);
-    }
-  
-    &::after {
-      transform: scaleX(1);
+    border-radius: calc(var(--radius) - 4px);
+
+    &[data-active="true"] {
+      background-color: var(--primary-muted);
     }
   }
 
@@ -255,7 +213,7 @@ body {
   }
 
   .sidebar-nav-section-label {
-    @apply block overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wider text-muted-accent-foreground;
+    @apply block overflow-hidden px-3 pb-1 whitespace-nowrap text-2xs font-semibold uppercase tracking-wider text-muted-accent-foreground;
 
     @media (min-width: 768px) {
       .sidebar[data-collapsed="true"] & {
@@ -388,7 +346,6 @@ body {
 
 @layer utilities {
   .sidebar-nav-item {
-    /* active fill is painted by ::after; keep button's own active bg out of the way */
     --ui-active-bg: transparent;
     --ui-active-shadow: none;
   }
@@ -414,5 +371,16 @@ body {
 
   .studio-landing__card {
     box-shadow: var(--app-shadow-xl);
+  }
+}
+
+/* The same rail stays mounted for project navigation and the document outline. */
+@media (min-width: 768px) {
+  .sidebar:has(.sidebar-slot:not(:empty)) .sidebar-content nav {
+    display: none;
+  }
+
+  .sidebar[data-collapsed="true"] .sidebar-slot > * {
+    display: none;
   }
 }

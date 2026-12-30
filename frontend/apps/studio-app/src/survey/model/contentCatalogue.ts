@@ -110,11 +110,11 @@ export const CONTENT_TYPES: ContentTypeDescriptor[] = [
   {
     id: 'image',
     label: 'Image',
-    description: 'A placeholder image with a caption',
+    description: 'Preview only · remove before saving',
     group: 'Information',
     icon: Image,
     keywords: ['picture', 'photo', 'figure'],
-    available: false,
+    available: true,
   },
   {
     id: 'text',

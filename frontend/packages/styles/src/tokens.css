@@ -12,11 +12,10 @@
 
 /* ── Shared (same in light and dark) ──────────────────────────── */
 :root {
-  --primary: rgb(80 145 220);
-  --primary-saturated: rgb(84 162 252);
+  --primary: rgb(34 99 200);
+  --primary-saturated: rgb(27 88 182);
 
-  --accent: rgb(110 164 226);
-  --accent-muted: rgb(110 164 226 / 0.6);
+
 
   --destructive: rgb(219, 66, 61);
   --destructive-foreground: rgb(255 255 255);
@@ -63,26 +62,25 @@
 
 /* ── Light theme ──────────────────────────────────────────────── */
 :root {
-  --background: rgb(247 247 247);
-  --sidebar: rgb(240 240 240);
+  --background: rgb(245 247 250);
+  --sidebar: rgb(250 251 253);
   --foreground: rgb(44 45 48);
   --foreground-full: rgb(0, 0, 0);
-  --card: rgb(254 253 253);
+  --card: rgb(255 255 255);
   --card-foreground: rgb(32 32 34);
   --popover: rgb(255 255 255);
   --popover-foreground: rgb(10 10 10);
   --primary-foreground: rgb(253 252 253);
 
-  --secondary: rgb(254 253 253);
+  --secondary: rgb(255 255 255);
 
   --muted: rgb(240 239 240);
   --muted-foreground: rgb(80, 80, 80);
   --soft-foreground: rgb(60, 60, 60);
   --muted-accent-foreground: rgb(70, 72, 77);
   --accent-foreground: rgb(58 60 65);
-  --border: rgb(229 229 229);
+  --border: rgb(220 225 233);
   --input: rgb(244 244 244 / 93.4%);
-  --ring: rgb(161 161 161);
 
   --agnostic: rgb(246, 246, 248);
 
@@ -92,7 +90,7 @@
 
   --bg-hover-highlight: rgba(227, 227, 227, 0.8);
 
-  --toolbar-bg-solid: rgb(247 247 247);
+  --toolbar-bg-solid: rgb(245 247 250);
   --toolbar-bg: rgba(247, 247, 247, 0.1);
   --topbar-shadow: 0.5px 1.5px 20px rgb(0 0 0 / 0.04);
   --node-pill-topbar-gradient: linear-gradient(to bottom,
@@ -114,26 +112,27 @@
 
 /* ── Dark theme ───────────────────────────────────────────────── */
 .dark {
-  --background: rgb(30 30 32);
-  --sidebar: rgb(33 33 35);
+  --primary: rgb(108 169 255);
+  --primary-saturated: rgb(134 187 255);
+  --background: rgb(21 23 28);
+  --sidebar: rgb(26 29 35);
   --foreground: rgb(240 240 240);
   --foreground-full: rgb(255, 255, 255);
-  --card: rgb(24 24 24);
+  --card: rgb(31 34 41);
   --card-foreground: rgb(240 240 240);
-  --popover: rgb(24 24 24);
+  --popover: rgb(31 34 41);
   --popover-foreground: rgb(240 240 240);
   --primary-foreground: rgb(0 0 0);
 
-  --secondary: rgb(29, 29, 30);
+  --secondary: rgb(40 44 53);
 
-  --muted: rgb(39 39 39);
+  --muted: rgb(43 47 56);
   --muted-foreground: rgb(185, 185, 185);
   --soft-foreground: rgb(200, 200, 200);
   --muted-accent-foreground: rgb(220, 220, 220);
   --accent-foreground: rgb(255, 255, 255);
-  --border: rgba(197, 197, 197, 0.061);
+  --border: rgb(154 169 194 / 18%);
   --input: rgb(42 42 45 / 93.7%);
-  --ring: rgb(117 117 117);
 
   --agnostic: rgb(72, 73, 75);
 
@@ -143,12 +142,12 @@
 
   --bg-hover-highlight: rgb(255 255 255 / 0.14);
 
-  --toolbar-bg-solid: rgb(30 30 32);
-  --toolbar-bg: rgb(30 30 32 / 0.1);
+  --toolbar-bg-solid: rgb(21 23 28);
+  --toolbar-bg: rgb(21 23 28 / 0.1);
   --topbar-shadow: 0.5px 1.5px 16px rgb(0 0 0 / 0.14);
   --node-pill-topbar-gradient: linear-gradient(to bottom,
-      rgb(39 39 39 / 0.3),
-      rgb(39 39 39 / 0.7));
+      rgb(43 47 56 / 0.3),
+      rgb(43 47 56 / 0.7));
 
   --app-shadow-2xs: 0.5px 1px 2px rgb(0 0 0 / 0.12);
   --app-shadow-xs: 0.5px 1px 2px rgb(0 0 0 / 0.14);
@@ -161,4 +160,26 @@
 
   --success: rgb(74 222 128);
   --warning: rgb(250 204 21);
+}
+
+/* Derived surfaces follow the nearest theme, including nested previews. */
+:root, .dark {
+  --accent: var(--primary-saturated);
+  --accent-muted: color-mix(in srgb, var(--accent) 60%, transparent);
+  --info: var(--primary-saturated);
+  --interaction-hover: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --interaction-hover-subtle: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --overlay-scrim: rgb(7 12 22 / 52%);
+  --device-frame: var(--muted-foreground);
+  --ring: var(--primary-saturated);
+  --primary-muted: color-mix(in srgb, var(--primary) 12%, transparent);
+  --primary-border: color-mix(in srgb, var(--primary) 65%, transparent);
+  --info-muted: color-mix(in srgb, var(--info) 12%, transparent);
+  --info-border: color-mix(in srgb, var(--info) 35%, transparent);
+  --success-muted: color-mix(in srgb, var(--success) 12%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 35%, transparent);
+  --warning-muted: color-mix(in srgb, var(--warning) 12%, transparent);
+  --warning-border: color-mix(in srgb, var(--warning) 35%, transparent);
+  --destructive-muted: color-mix(in srgb, var(--destructive) 12%, transparent);
+  --destructive-border: color-mix(in srgb, var(--destructive) 35%, transparent);
 }

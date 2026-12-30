@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { SidebarSlot } from '@/components/sidebarSlot'
+import { useContext, useState } from 'react'
 
 import type { SurveyBuilderController } from '../contracts/surfaces'
 import { Canvas } from '../components/builder/Canvas'
@@ -9,6 +11,7 @@ import { cx } from '../components/shared/utils'
 
 export interface SurveyBuilderProps {
   controller: SurveyBuilderController
+  outlineInert?: boolean
   className?: string
   /** Optional host/project context shown above the survey title. */
   contextLabel?: string
@@ -28,6 +31,7 @@ export interface SurveyBuilderProps {
  */
 export function SurveyBuilder({
   controller,
+  outlineInert,
   className,
   contextLabel,
   outlineOpen = false,
@@ -35,6 +39,7 @@ export function SurveyBuilder({
   settingsOpen,
   onSettingsOpenChange,
 }: SurveyBuilderProps) {
+  const sidebar = useContext(SidebarSlot)
   const [internalSettingsOpen, setInternalSettingsOpen] = useState(false)
   const resolvedSettingsOpen = settingsOpen ?? internalSettingsOpen
 
@@ -45,11 +50,13 @@ export function SurveyBuilder({
 
   return (
     <div className={cx('ff-surface ff-survey-builder h-full min-h-0', className)}>
-      <div className="ff-builder-grid h-full">
-        <div className="hidden min-h-0 ff-divider-end md:block">
+      {sidebar && createPortal(
+        <div inert={outlineInert} className="ff-surface hidden h-full md:block">
           <Outline store={controller} />
-        </div>
-
+        </div>,
+        sidebar,
+      )}
+      <div className="ff-builder-grid h-full">
         <div className="min-h-0">
           <Canvas
             store={controller}

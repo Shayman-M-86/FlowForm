@@ -28,7 +28,7 @@ function SurveyLayout() {
 
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const activeTab: TabId = (TAB_IDS.find((id) => pathname.endsWith(`/${id}`)) ?? 'overview') as TabId
-  const isBuilderTab = activeTab === 'builder'
+  if (activeTab === 'builder') return <Outlet />
 
   const projectLabel = project?.name ?? slug
   const surveyTitle = survey?.title ?? surveySlug.replace(/-/g, ' ')
@@ -62,8 +62,8 @@ function SurveyLayout() {
   }
 
   return (
-    <main className={isBuilderTab ? 'page-main page-main-builder' : 'page-main'}>
-      <div className={isBuilderTab ? 'page-main-builder-header' : undefined}>
+    <div className="page-main">
+      <header>
         <Breadcrumb segments={[
           { label: 'Projects', to: '/projects' },
           { label: projectLabel, to: `/projects/${slug}` },
@@ -71,23 +71,18 @@ function SurveyLayout() {
           { label: surveyTitle, current: true },
         ]} />
 
-        <div className="flex min-h-20 flex-col justify-between">
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <h2 className="leading-tight">{surveyTitle}</h2>
-            </div>
-
-          </div>
+        <div className="workspace-heading">
+          <h2>{surveyTitle}</h2>
           <TabSelector
             items={tabs}
             activeId={activeTab}
             onChange={handleTabChange}
           />
         </div>
-      </div>
+      </header>
 
-      <div className={isBuilderTab ? 'mt-0' : 'mt-6'}><Outlet /></div>
-    </main>
+      <div className="mt-6"><Outlet /></div>
+    </div>
   )
 }
 

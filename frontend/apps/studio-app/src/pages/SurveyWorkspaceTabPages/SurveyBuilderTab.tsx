@@ -1,5 +1,6 @@
-import { useReducer, useState } from 'react'
-import { useParams } from '@tanstack/react-router'
+import { useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { Link, useBlocker, useParams } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@flowform/ui'
 import { apiClient } from '@/api/client'
@@ -9,13 +10,22 @@ import { useSurveyVersions, useVersionContent, useCreateSurveyVersion, useCopyVe
 import { useHasSurveyPermission } from '@/api/hooks/permissions'
 import { SurveyBuilder } from '@/survey/builder'
 import { FormFiller } from '@/survey/filler'
-import { surveyReducer } from '@/survey/surveyReducer'
+import { useCurrentUser } from '@/auth/UserContext'
+import { BuilderTopBar } from '@/survey/builder/BuilderTopBar'
+import { DataInspector } from '@/survey/builder/DataInspector'
+import { useWorkspace } from '@/survey/builder/useWorkspace'
 import { serialize, deserialize } from '@/survey/document'
-import { createResponse, commitAnswer } from '@/survey/model/response'
 import { uid } from '@/survey/utils/ids'
-import type { BuilderSelection, SurveyBuilderController } from '@/survey/contracts/surfaces'
-import type { SurveyDefinition } from '@/survey/model/survey'
 import type { SurveyContent } from '@/api/generated/schema'
+
+function BackToSurvey() {
+  const params = useParams({ from: '/_studio/projects/$slug/surveys/$surveySlug/builder' })
+  return <Link to="/projects/$slug/surveys/$surveySlug/overview" params={params}
+    className="inline-flex shrink-0 items-center gap-2 rounded-md p-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+    aria-label="Back to survey">
+    <ArrowLeft size={17} />Back to survey
+  </Link>
+}
 
 export function SurveyBuilderTab() {
   const { slug, surveySlug } = useParams({ from: '/_studio/projects/$slug/surveys/$surveySlug/builder' })
@@ -28,13 +38,17 @@ export function SurveyBuilderTab() {
   const draft = versions.data?.find(v => v.status === 'draft')
   const latest = versions.data?.find(v => v.status === 'published')
   const detail = useVersionContent(projectId, surveyId, draft?.version_number ?? null)
-  if (versions.isError || detail.isError) return <p role="alert">Unable to load the survey draft.</p>
+  if (versions.isError || detail.isError) return <div className="p-6"><BackToSurvey /><p role="alert">Unable to load the survey draft.</p></div>
   if (!project || !survey || versions.isPending) return <p>Loading survey…</p>
   if (!draft) return <div className="p-6">
+    <BackToSurvey />
+    <div className="mx-auto mt-16 max-w-lg space-y-5 rounded-xl border bg-card p-8">
+    <h2>{survey.title}</h2>
     <Button disabled={create.isPending || copy.isPending} onClick={() => latest ? copy.mutate(latest.version_number) : create.mutate()}>
       {latest ? 'Edit a copy of the published version' : 'Create draft'}
     </Button>
     {(create.isError || copy.isError) && <p role="alert">Could not create a draft. Refresh the survey and try again.</p>}
+    </div>
   </div>
   if (!detail.data) return <p>Loading draft…</p>
   return <Editor key={detail.data.id} projectId={projectId} surveyId={surveyId} version={draft.version_number}
@@ -47,30 +61,21 @@ function Editor({ projectId, surveyId, version, revision, projectName, title, co
   const client = useQueryClient()
   const publish = usePublishSurveyVersion(projectId, surveyId)
   const canPublish = useHasSurveyPermission(projectId, surveyId, 'survey:publish')
-  const [survey, dispatch] = useReducer(surveyReducer, null, () => deserialize(content ?? {
+  const userId = useCurrentUser()?.user.id
+  const [initial] = useState(() => deserialize(content ?? {
     title, sections: [{ id: uid('section'), title: 'Section 1', blocks: [] }],
   }, String(version), projectName))
-  const [selection, select] = useState<BuilderSelection>({ sectionId: null, blockId: null })
-  const [collapsedSections, collapse] = useState(new Set<string>())
-  const [preview, setPreview] = useState(false)
+  const key = `flowform:builder:v1:${userId}:${projectId}:${surveyId}:${version}`
+  const store = useWorkspace(key, revision, initial)
+  const { survey, dirty, savedRevision } = store
   const [outline, setOutline] = useState(false)
-  const [savedRevision, setRevision] = useState(revision)
+  const [dataOpen, setDataOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
-  const controller: SurveyBuilderController = {
-    survey, dispatch, selection, collapsedSections,
-    selectBlock(sectionId, blockId) {
-      select({ sectionId, blockId })
-      if (collapsedSections.has(sectionId)) controller.toggleSectionCollapsed(sectionId)
-    },
-    selectSection: sectionId => select({ sectionId, blockId: null }),
-    clearSelection: () => select({ sectionId: null, blockId: null }),
-    toggleSectionCollapsed(sectionId) {
-      const next = new Set(collapsedSections)
-      if (!next.delete(sectionId)) next.add(sectionId)
-      collapse(next)
-    },
-  }
+  useBlocker({
+    shouldBlockFn: () => dirty && !window.confirm('Leave without saving this draft to the server?'),
+    enableBeforeUnload: dirty,
+  })
   async function save(publishing: boolean) {
     setSaving(true)
     setMessage('')
@@ -80,36 +85,36 @@ function Editor({ projectId, surveyId, version, revision, projectName, title, co
         body: { content: serialize(survey), expected_revision: savedRevision },
       })
       if (error) throw Error(error.detail)
-      setRevision(data.revision)
+      store.markSaved(data.revision)
       if (publishing) await publish.mutateAsync(version)
       await client.invalidateQueries({ queryKey: ['versions', 'project', projectId, 'survey', surveyId] })
       await client.invalidateQueries({ queryKey: ['surveys', 'project', projectId] })
-      setMessage(publishing ? 'Published' : 'Draft saved')
+      if (publishing) setMessage('Published')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to save or publish. Check the draft and try again.')
     } finally { setSaving(false) }
   }
-  return <div className="flex h-[calc(100dvh-12rem)] min-h-[32rem] flex-col">
-    <div className="flex flex-wrap items-center gap-2 border-b p-2">
-      <Button variant="ghost" className="md:hidden" onClick={() => setOutline(true)}>Outline</Button>
-      <input aria-label="Survey heading" className="min-w-0 flex-1" value={survey.title}
-        onChange={event => dispatch({ type: 'survey.setTitle', title: event.target.value })} />
-      <span role="status">{message}</span>
-      <Button variant="secondary" onClick={() => setPreview(!preview)}>{preview ? 'Edit' : 'Preview'}</Button>
-      <Button disabled={saving} onClick={() => void save(false)}>Save draft</Button>
-      {canPublish && <Button disabled={saving} onClick={() => void save(true)}>Publish</Button>}
+  return (
+    <div className="ff-surface flex h-full flex-col overflow-hidden bg-background">
+      <div inert={saving || dataOpen} className="flex min-h-0 flex-1 flex-col">
+        <BuilderTopBar store={store} saving={saving} canPublish={canPublish}
+          save={publishing => void save(publishing)}
+          onOpenOutline={() => setOutline(true)} onOpenData={() => setDataOpen(true)} />
+        {message && <p role="status" className="border-b bg-muted px-5 py-2 text-sm">{message}</p>}
+        <div className="min-h-0 flex-1">
+          {store.mode === 'builder' ? (
+            <SurveyBuilder controller={store} outlineInert={saving || dataOpen} contextLabel={survey.projectName}
+              outlineOpen={outline} onOutlineOpenChange={setOutline} />
+          ) : (
+            <FormFiller controller={store} layout={store.device}
+              mobileFrame={store.device === 'mobile' ? 'device' : 'none'}
+              completionDetails={<p className="text-ui-sm text-muted-foreground">
+                {store.response.answers.length} {store.response.answers.length === 1 ? 'answer' : 'answers'} in this preview. Open Data to inspect the response.
+              </p>} />
+          )}
+        </div>
+      </div>
+      {dataOpen && <DataInspector store={store} onClose={() => setDataOpen(false)} />}
     </div>
-    <div className="min-h-0 flex-1" inert={saving}>
-      {preview ? <Preview survey={survey} /> : <SurveyBuilder controller={controller} outlineOpen={outline} onOutlineOpenChange={setOutline} />}
-    </div>
-  </div>
-}
-
-function Preview({ survey }: { survey: SurveyDefinition }) {
-  const [response, update] = useState(() => createResponse(survey.versionId, crypto.randomUUID()))
-  return <FormFiller controller={{ survey, response, answerSavedAt: null,
-    saveAnswer: (id, value) => update(current => commitAnswer(current, id, value)),
-    completeResponse: outcome => update(current => ({ ...current, status: 'completed', outcome })),
-    restartResponse: () => update(createResponse(survey.versionId, crypto.randomUUID())),
-  }} />
+  )
 }

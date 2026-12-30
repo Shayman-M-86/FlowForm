@@ -91,7 +91,7 @@ export function serialize(survey: SurveyDefinition): SurveyContent {
   }
   function block(b: SurveyBlock): ApiBlock {
     if (b.type === 'input') return { ...b, field: input(b.field) }
-    if (b.type === 'image') throw Error('Images are unavailable for this survey format.')
+    if (b.type === 'image') throw Error('Remove preview-only image placeholders before saving or publishing.')
     if (b.type === 'notice') return { ...b, content: { ...b.content, title: b.content.title || 'Notice', tone: b.content.tone === 'information' ? 'info' : b.content.tone } }
     return b
   }

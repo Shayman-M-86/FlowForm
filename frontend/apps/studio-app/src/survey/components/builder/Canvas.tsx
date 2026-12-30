@@ -114,7 +114,7 @@ function SurveyTitle({
         onChange={(event) =>
           dispatch({ type: 'survey.setTitle', title: event.target.value })
         }
-        className="w-full bg-transparent text-display font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
+        className="ff-document-title w-full bg-transparent text-display font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
       />
     </div>
   )
@@ -324,7 +324,7 @@ function SectionEditor({
             </div>
           ))}
 
-          <div className="relative mt-1 px-3">
+          <div className="relative -mt-1 px-3 pb-3">
             <Button
               ref={addRef}
               variant="ghost"

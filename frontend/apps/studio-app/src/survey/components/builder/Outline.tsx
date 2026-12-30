@@ -34,7 +34,7 @@ export function Outline({
   const sections = survey.document.sections
 
   return (
-    <nav aria-label="Document outline" className="flex h-full flex-col bg-muted">
+    <nav aria-label="Document outline" className="flex h-full flex-col bg-sidebar">
       <div className="flex items-center justify-between ff-divider-bottom px-3 py-2.5">
         <h2 className="ff-type-overline text-muted-foreground">
           Outline

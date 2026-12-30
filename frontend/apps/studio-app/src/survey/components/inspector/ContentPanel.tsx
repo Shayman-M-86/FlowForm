@@ -140,8 +140,7 @@ export function ContentPanel({
         <div className="space-y-4">
           <div className="ff-panel-inset">
             <p className="text-caption text-muted-foreground">
-              Image uploading is outside the scope of this prototype. The canvas
-              shows a placeholder.
+              This placeholder is for preview only. Remove it before saving or publishing.
             </p>
           </div>
           <Field

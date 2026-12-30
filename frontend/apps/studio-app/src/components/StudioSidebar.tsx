@@ -2,10 +2,8 @@ import { useRef, useState } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useAuth0 } from "@auth0/auth0-react";
 import { Badge, Button, DropdownMenu, Tooltip, useTheme } from "@flowform/ui";
-import { BRAND } from "@flowform/site-shell";
-import "@flowform/site-shell/header.css";
+import { StudioBrand } from "./StudioBrand";
 import { useProject } from "@/api/hooks/projects";
-import { useSurvey } from "@/api/hooks/surveys";
 import { useHasProjectPermission } from '@/api/hooks/permissions';
 import { PERMISSION_REQUIRED_TOOLTIP } from '@/api/hooks/permissions';
 import { SidebarNotifications } from "@/components/SidebarNotifications";
@@ -42,33 +40,6 @@ function IconSurveys() {
     <svg {...svgProps}>
       <path d="M8 6h10" /><path d="M8 12h10" /><path d="M8 18h10" />
       <path d="M4 6h.01" /><path d="M4 12h.01" /><path d="M4 18h.01" />
-    </svg>
-  );
-}
-function IconOverview() {
-  return (
-    <svg {...svgProps}>
-      <rect x="3" y="3" width="7" height="8" rx="1.5" />
-      <rect x="14" y="3" width="7" height="5" rx="1.5" />
-      <rect x="14" y="12" width="7" height="9" rx="1.5" />
-      <rect x="3" y="15" width="7" height="6" rx="1.5" />
-    </svg>
-  );
-}
-function IconAccess() {
-  return (
-    <svg {...svgProps}>
-      <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z" />
-      <path d="M9 12h6" />
-      <path d="M12 9v6" />
-    </svg>
-  );
-}
-function IconResponses() {
-  return (
-    <svg {...svgProps}>
-      <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
-      <path d="M8 9h8" /><path d="M8 13h5" />
     </svg>
   );
 }
@@ -122,14 +93,6 @@ function IconSettings() {
     <svg {...svgProps}>
       <path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5z" />
       <path d="M19.4 15a1.8 1.8 0 0 0 .36 1.98l.05.05a2 2 0 1 1-2.83 2.83l-.05-.05A1.8 1.8 0 0 0 15 19.4a1.8 1.8 0 0 0-1 .6l-.03.05a2 2 0 1 1-3.94 0L10 20a1.8 1.8 0 0 0-1-.6 1.8 1.8 0 0 0-1.93.41l-.05.05a2 2 0 1 1-2.83-2.83l.05-.05A1.8 1.8 0 0 0 4.6 15a1.8 1.8 0 0 0-.6-1l-.05-.03a2 2 0 1 1 0-3.94L4 10a1.8 1.8 0 0 0 .6-1 1.8 1.8 0 0 0-.41-1.93l-.05-.05a2 2 0 1 1 2.83-2.83l.05.05A1.8 1.8 0 0 0 9 4.6a1.8 1.8 0 0 0 1-.6l.03-.05a2 2 0 1 1 3.94 0L14 4a1.8 1.8 0 0 0 1 .6 1.8 1.8 0 0 0 1.93-.41l.05-.05a2 2 0 1 1 2.83 2.83l-.05.05A1.8 1.8 0 0 0 19.4 9c.2.37.39.7.6 1l.05.03a2 2 0 1 1 0 3.94L20 14c-.21.3-.4.63-.6 1z" />
-    </svg>
-  );
-}
-function IconBuilder() {
-  return (
-    <svg {...svgProps}>
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <path d="M3 9h18" /><path d="M9 21V9" />
     </svg>
   );
 }
@@ -404,7 +367,7 @@ function NavSection({ label, children }: { label: string; children: React.ReactN
 
 // ── Sidebar ────────────────────────────────────────────────────────────────
 
-export function StudioSidebar() {
+export function StudioSidebar({ slotRef }: { slotRef: (node: HTMLDivElement | null) => void }) {
   useRenderDebug("StudioSidebar");
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
@@ -422,12 +385,9 @@ export function StudioSidebar() {
   };
 
   // Parse route segments
-  // Survey context: /projects/$slug/surveys/$surveySlug/*
   const projectMatch = pathname.match(/^\/projects\/([^/]+)/);
-  const surveyMatch = pathname.match(/^\/projects\/([^/]+)\/surveys\/([^/]+)/);
 
   const projectSlug = projectMatch ? decodeURIComponent(projectMatch[1]) : null;
-  const surveySlug = surveyMatch ? decodeURIComponent(surveyMatch[2]) : null;
 
   const project = useProject(projectSlug ?? null);
   const projectName = project.data?.name ?? projectSlug ?? undefined;
@@ -439,33 +399,16 @@ export function StudioSidebar() {
   const canEditSettings   = useHasProjectPermission(projectId, 'project:edit');
   const canDeleteProject  = useHasProjectPermission(projectId, 'project:delete');
 
-  const canEditSurvey     = useHasProjectPermission(projectId, 'survey:edit');
-  const canViewResponses  = useHasProjectPermission(projectId, 'submission:view');
-  const canArchiveSurvey  = useHasProjectPermission(projectId, 'survey:archive');
-  const canDeleteSurvey   = useHasProjectPermission(projectId, 'survey:delete');
-  const canPublishSurvey  = useHasProjectPermission(projectId, 'survey:publish');
-
-  const survey = useSurvey(projectSlug, surveySlug);
-  const surveyName = survey.data?.title ?? surveySlug ?? undefined;
-
   const projectBase = projectSlug ? `/projects/${projectSlug}` : null;
-  const surveyBase = projectBase && surveySlug ? `${projectBase}/surveys/${surveySlug}` : null;
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(path + "/");
-  const isExactActive = (path: string) => pathname === path || pathname === path + "/";
 
   return (
     <>
       {/* Mobile top bar — hidden on desktop */}
       <header className="sidebar-topbar">
-        <Link to="/projects" className="site-header__brand cursor-pointer">
-          <div className="flex items-center gap-2">
-            <div className="site-header__logo" aria-hidden="true">
-              <img src={BRAND.logoSrc} alt="" className="site-header__logo-image" />
-            </div>
-            <span className="site-header__wordmark">{BRAND.name}</span>
-            <span className="site-header__badge">Studio</span>
-          </div>
+        <Link to="/projects" aria-label="FlowForm Studio projects" className="block cursor-pointer">
+          <StudioBrand />
         </Link>
         <Button
           variant="icon"
@@ -490,14 +433,8 @@ export function StudioSidebar() {
     <aside className="sidebar" data-collapsed={desktopCollapsed} data-mobile-open={mobileOpen} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setMobileOpen(false); }}>
     <div className="sidebar-content px-2">
         {/* Brand */}
-        <Link to="/projects" className="site-header__brand w-fit cursor-pointer mb-2 ml-2">
-          <div className="flex items-center gap-2.5">
-            <div className="site-header__logo" aria-hidden="true">
-              <img src={BRAND.logoSrc} alt="" className="site-header__logo-image" />
-            </div>
-            <span className="site-header__wordmark sidebar-brand__detail">{BRAND.name}</span>
-            <span className="site-header__badge sidebar-brand__detail">Studio</span>
-          </div>
+        <Link to="/projects" aria-label="FlowForm Studio projects" className="block w-fit cursor-pointer mb-2 ml-2">
+          <StudioBrand />
         </Link>
 
         {/* Project badge + collapse button */}
@@ -527,7 +464,7 @@ export function StudioSidebar() {
           </Button>
         </div>
 
-        <div aria-hidden="true" className="mb-2.75 mt-7.25 h-px bg-border" />
+        <div aria-hidden="true" className="mb-4 mt-4 h-px bg-border" />
 
         <nav aria-label="Main navigation" className="flex flex-col gap-2.5">
 
@@ -539,9 +476,9 @@ export function StudioSidebar() {
           {/* Project section — visible when inside a project */}
           {projectBase && (
             <>
-              <div aria-hidden className="h-px bg-border mt-5" />
+              <div aria-hidden className="h-px bg-border my-2" />
               <NavSection label={projectName ?? "Project"}>
-                <NavItem to={`${projectBase}/surveys`} icon={<IconSurveys />} label="Surveys" active={isExactActive(`${projectBase}/surveys`)} disabled={!canViewSurveys} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveys} />
+                <NavItem to={`${projectBase}/surveys`} icon={<IconSurveys />} label="Surveys" active={isActive(`${projectBase}/surveys`)} disabled={!canViewSurveys} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveys} />
                 <NavItem to={`${projectBase}/subjects`} icon={<IconSubjects />} label="Subjects" active={isActive(`${projectBase}/subjects`)} disabled={!canManageMembers} tooltip={PERMISSION_REQUIRED_TOOLTIP.subjects} />
                 <NavItem to={`${projectBase}/members`} icon={<IconMembers />} label="Members" active={isActive(`${projectBase}/members`)} disabled={!canManageMembers} tooltip={PERMISSION_REQUIRED_TOOLTIP.members} />
                 <NavItem to={`${projectBase}/roles`} icon={<IconRoles />} label="Roles" active={isActive(`${projectBase}/roles`)} disabled={!canManageRoles} tooltip={PERMISSION_REQUIRED_TOOLTIP.roles} />
@@ -550,24 +487,10 @@ export function StudioSidebar() {
             </>
           )}
 
-          {/* Survey section — visible when inside a survey */}
-          {surveyBase && (
-            <>
-              <div aria-hidden className="h-px bg-border mt-5" />
-              <NavSection label={surveyName ?? "Survey"}>
-              <NavItem to={`${surveyBase}/overview`} icon={<IconOverview />} label="Overview" active={isActive(`${surveyBase}/overview`)} />
-              <NavItem to={`${surveyBase}/builder`} icon={<IconBuilder />} label="Builder" active={isActive(`${surveyBase}/builder`)} disabled={!canEditSurvey} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveyBuilder} />
-              <NavItem to={`${surveyBase}/access`} icon={<IconAccess />} label="Access" active={isActive(`${surveyBase}/access`)} />
-              <NavItem to={`${surveyBase}/responses`} icon={<IconResponses />} label="Responses" active={isActive(`${surveyBase}/responses`)} disabled={!canViewResponses} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveyResponses} />
-              <NavItem to={`${surveyBase}/settings`} icon={<IconSettings />} label="Settings" active={isActive(`${surveyBase}/settings`)} disabled={!canEditSurvey && !canArchiveSurvey && !canDeleteSurvey && !canPublishSurvey} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveySettings} />
-              </NavSection>
-            </>
-          )}
-
         </nav>
       </div>
 
-      <div className="flex-1" />
+      <div ref={slotRef} className="sidebar-slot min-h-0 flex-1" />
 
       <div className="px-2">
         <SidebarNotifications collapsed={desktopCollapsed} />

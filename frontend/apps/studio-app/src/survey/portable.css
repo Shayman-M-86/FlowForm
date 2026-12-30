@@ -147,8 +147,6 @@
     --ff-container-document: 51.25rem;
     --ff-container-response: 47.5rem;
     --ff-container-dialog: 40rem;
-    --ff-builder-outline-md: 13.75rem;
-    --ff-builder-outline-xl: 15rem;
     --ff-builder-inspector: 21.25rem;
     --ff-overlay-sheet-max-height: 78vh;
     --ff-overlay-drawer-width: 82%;
@@ -448,17 +446,9 @@
 }
 
 @layer utilities {
-  @media (min-width: 48rem) {
-    .ff-builder-grid {
-      grid-template-columns: var(--ff-builder-outline-md) minmax(0, 1fr);
-    }
-  }
-
   @media (min-width: 80rem) {
     .ff-builder-grid {
-      grid-template-columns:
-        var(--ff-builder-outline-xl) minmax(0, 1fr)
-        var(--ff-builder-inspector);
+      grid-template-columns: minmax(0, 1fr) var(--ff-builder-inspector);
     }
   }
 }
