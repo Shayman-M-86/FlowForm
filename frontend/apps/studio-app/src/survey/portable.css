@@ -85,8 +85,6 @@
   --radius-lg: var(--radius);
   --radius-device: var(--ff-radius-device);
 
-  --container-document: var(--ff-container-document);
-  --container-response: var(--ff-container-response);
   --container-dialog: var(--ff-container-dialog);
 
   --shadow-xs: var(--app-shadow-xs);
@@ -144,14 +142,13 @@
     --ff-icon-control-xs: 1.25rem;
     --ff-icon-control-sm: 1.5rem;
     --ff-icon-control-md: 1.75rem;
-    --ff-container-document: 51.25rem;
-    --ff-container-response: 47.5rem;
+    --ff-container-document: 64rem;
     --ff-container-dialog: 40rem;
-    --ff-builder-inspector: 21.25rem;
+    --ff-builder-inspector: clamp(18rem, 21vw, 21rem);
     --ff-overlay-sheet-max-height: 78vh;
     --ff-overlay-drawer-width: 82%;
-    --ff-device-preview-width: 24.375rem;
-    --ff-device-preview-height: 46.25rem;
+    --ff-device-preview-width: 26.875rem;
+    --ff-device-preview-height: 51rem;
 
     --ff-shadow-selected:
       inset 0 0 0 var(--ff-border-width-selection) var(--primary-border);
@@ -366,10 +363,15 @@
   }
 
   .ff-device-frame {
-    width: var(--ff-device-preview-width);
-    height: var(--ff-device-preview-height);
+    width: min(100%, var(--ff-device-preview-width));
+    height: min(100%, var(--ff-device-preview-height));
     border: var(--ff-border-width-device) solid var(--device-frame);
     border-radius: var(--ff-radius-device);
+  }
+
+  .ff-document-width {
+    @apply mx-auto w-full px-3 md:px-6 xl:px-8;
+    max-width: var(--ff-container-document);
   }
 
   .ff-builder-grid {
@@ -506,4 +508,51 @@
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.ff-survey-builder {
+  --ff-text-ui-sm: 0.875rem;
+  --ff-text-ui-xs: 0.75rem;
+  --ff-text-question: 1.125rem;
+  --ff-leading-question: 1.5rem;
+}
+
+.ff-builder-grid[data-wide="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ff-survey-builder [data-block] + [data-block] {
+  position: relative;
+}
+
+.ff-survey-builder [data-block] + [data-block]::before {
+  content: "";
+  position: absolute;
+  inset: -0.75rem 1rem auto;
+  border-top: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.ff-survey-builder [data-section][data-dropping] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+}
+
+.ff-drop-line {
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.ff-drop-line::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: inherit;
 }

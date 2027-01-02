@@ -1,6 +1,6 @@
 from litestar import Response, Router, delete, get, post
 from litestar.datastructures import CacheControlHeader
-from litestar.params import JSONBody
+from litestar.params import FromQuery, JSONBody
 
 from app.api.guards import PERMISSIONS, require_permission, require_user
 from app.api.pagination import PageNumber, PageSize
@@ -8,6 +8,7 @@ from app.api.services import Service
 from app.database.native import DbConnection
 from app.features.submissions.schemas import ExportResultsRequest, SubmissionResponse, SubmissionSessionPageResponse
 from app.features.submissions.service import ResultService
+from app.models.schema.enums import SubmissionSessionStatus
 from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
 
 ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
@@ -21,8 +22,9 @@ async def list_sessions(
     submission_result_service: Service[ResultService],
     page: PageNumber = 1,
     page_size: PageSize = 25,
+    status: FromQuery[SubmissionSessionStatus | None] = None,
 ) -> SubmissionSessionPageResponse:
-    return await submission_result_service.list(core_conn, project_id, survey_id, page, page_size)
+    return await submission_result_service.list(core_conn, project_id, survey_id, page, page_size, status)
 
 
 @get(ROUTE + "/submissions/{session_id:uuid}/response", cache_control=CacheControlHeader(no_store=True))

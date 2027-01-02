@@ -97,7 +97,7 @@ body {
   /* ── Sidebar shell ───────────────────────────────────────────── */
 
   .sidebar {
-    @apply flex shrink-0 flex-col border-r border-border bg-sidebar py-3.5 px-1 text-foreground;
+    @apply flex shrink-0 flex-col bg-sidebar py-3.5 px-1 text-foreground;
 
     /* Mobile (default): hidden fixed overlay, slides in when open */
     position: fixed;

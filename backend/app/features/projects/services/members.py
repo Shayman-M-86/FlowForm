@@ -23,7 +23,7 @@ from app.features.projects.errors import (
 )
 from app.features.projects.repositories import members as repository
 from app.features.projects.repositories import roles
-from app.features.projects.schemas import MemberResponse, SetSurveyRoleRequest, SurveyMemberResponse, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, SetSurveyRoleRequest, SurveyAssignmentResponse, SurveyMemberResponse, UpdateMemberRequest
 from app.helpers import require
 from app.models.schema.types import MembershipId, ProjectId, SurveyId, UserId
 
@@ -97,3 +97,7 @@ async def remove_survey_role(conn: Connection, project_id: ProjectId, survey_id:
     async with conn.transaction():
         if not await repository.remove_role(conn, project_id, survey_id, membership_id):
             raise SurveyMemberNotFoundError
+
+
+async def list_project_assignments(conn: Connection, project_id: ProjectId) -> list[SurveyAssignmentResponse]:
+    return await repository.list_project_assignments(conn, project_id)

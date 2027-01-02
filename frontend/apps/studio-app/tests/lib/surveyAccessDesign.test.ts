@@ -1,24 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import {
-  SURVEY_ACCESS_ENTRIES,
-  SURVEY_ACCESS_MODES,
-} from '@/lib/surveyAccessDesign'
+import { expect, it } from 'vitest'
+import { publicLinkStatus, SURVEY_ACCESS_MODES, SURVEY_ACCESS_MODE_IDS } from '@/lib/surveyAccessDesign'
+import { defaultLinkName } from '@/lib/surveyNames'
 
-describe('survey access design', () => {
-  it('allows both assigned link types for private surveys', () => {
-    expect(SURVEY_ACCESS_MODES.private.allowedEntries).toEqual([
-      'private_invite_link',
-      'authenticated_assigned_link',
-    ])
-    expect(SURVEY_ACCESS_MODES.private.blockedEntries).toEqual([
-      'general_link',
-      'public_slug',
-    ])
-  })
+it('offers both link types in both modes and a discoverable URL only for public surveys', () => {
+  expect(SURVEY_ACCESS_MODE_IDS).toEqual(['link_only', 'public'])
+  expect(SURVEY_ACCESS_MODES.link_only.allowedEntries).toEqual(['general_link', 'assigned_link'])
+  expect(SURVEY_ACCESS_MODES.public.allowedEntries).toEqual(['general_link', 'assigned_link', 'public_slug'])
+})
 
-  it('does not present general links as authenticated links', () => {
-    expect(SURVEY_ACCESS_ENTRIES.general_link.details).toContain(
-      'Does not require sign-in',
-    )
-  })
+it('names links by assignment independently of sign-in', () => {
+  expect(defaultLinkName('general_link', [])).toBe('General Link')
+  expect(defaultLinkName('assigned_link', [{ name: 'Assigned Link' }])).toBe('Assigned Link 1')
+})
+
+it('consumes an assigned link only after completion and keeps general links reusable', () => {
+  const link = { is_active: true, expires_at: null, completion_count: 0, link_type: 'assigned' } as const
+  expect(publicLinkStatus(link)).toBe('active')
+  expect(publicLinkStatus({ ...link, completion_count: 1 })).toBe('completed')
+  expect(publicLinkStatus({ ...link, link_type: 'general', completion_count: 3 })).toBe('active')
 })

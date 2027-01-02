@@ -116,3 +116,11 @@ export function useDeletePublicLink(projectId: number | null, surveyId: number |
     },
   })
 }
+
+export async function linkUrl(projectId: number, surveyId: number, linkId: string) {
+  const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url', {
+    params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } },
+  })
+  if (error) throw error
+  return data.url
+}

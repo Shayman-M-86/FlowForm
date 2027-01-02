@@ -1,17 +1,17 @@
+import type { SurveyAccessLinkOut } from '@/api/hooks/links'
 import {
   Ban,
   CheckCircle2,
   Clock,
   Globe2,
   Link,
-  LockKeyhole,
   MailCheck,
   UserCheck,
   type LucideIcon,
 } from 'lucide-react'
 
 export type SurveyAccessConcept =
-  | 'private'
+  | 'completed'
   | 'linkOnly'
   | 'public'
   | 'responseIdentity'
@@ -20,13 +20,9 @@ export type SurveyAccessConcept =
   | 'expired'
   | 'emailBound'
 
-export const SURVEY_ACCESS_MODE_IDS = ['private', 'link_only', 'public'] as const
-export const SURVEY_ACCESS_ENTRY_IDS = [
-  'general_link',
-  'authenticated_assigned_link',
-  'private_invite_link',
-  'public_slug',
-] as const
+export const SURVEY_ACCESS_MODE_IDS = ['link_only', 'public'] as const
+export const LINK_TYPES = ['general_link', 'assigned_link'] as const
+export const SURVEY_ACCESS_ENTRY_IDS = [...LINK_TYPES, 'public_slug'] as const
 
 export type SurveyAccessMode = typeof SURVEY_ACCESS_MODE_IDS[number]
 export type SurveyAccessEntry = typeof SURVEY_ACCESS_ENTRY_IDS[number]
@@ -56,10 +52,10 @@ export type SurveyAccessEntryDefinition = {
 }
 
 export const SURVEY_ACCESS_CONCEPTS: Record<SurveyAccessConcept, SurveyAccessConceptDefinition> = {
-  private: {
-    label: 'Private',
-    description: 'Not publicly accessible.',
-    icon: LockKeyhole,
+  completed: {
+    label: 'Completed',
+    description: 'The assigned response has been submitted.',
+    icon: CheckCircle2,
   },
   linkOnly: {
     label: 'Link only',
@@ -101,35 +97,15 @@ export const SURVEY_ACCESS_CONCEPTS: Record<SurveyAccessConcept, SurveyAccessCon
 export const SURVEY_ACCESS_ENTRIES: Record<SurveyAccessEntry, SurveyAccessEntryDefinition> = {
   general_link: {
     label: 'General link',
-    shortDescription: 'A reusable access link for anyone who has it.',
-    details: [
-      'No assigned participant email',
-      'Does not require sign-in',
-      'Multiple uses can be allowed when configured',
-    ],
-    icon: SURVEY_ACCESS_CONCEPTS.linkOnly.icon,
+    shortDescription: 'Share with a group. The same link accepts multiple responses.',
+    details: ['Reusable', 'Optional sign-in'],
+    icon: Link,
   },
-  authenticated_assigned_link: {
-    label: 'Authenticated assigned link',
-    shortDescription: 'A single-use link tied to a signed-in participant.',
-    details: [
-      'Assigned to a specific participant email',
-      'Requires sign-in',
-      'Single-use',
-      'Signed-in email must match the assigned email',
-    ],
-    icon: SURVEY_ACCESS_CONCEPTS.emailBound.icon,
-  },
-  private_invite_link: {
-    label: 'Private invite link',
-    shortDescription: 'A single-use invite link that does not require sign-in.',
-    details: [
-      'Assigned to a specific participant email',
-      'Does not require sign-in',
-      'Single-use',
-      'No signed-in actor required',
-    ],
-    icon: SURVEY_ACCESS_CONCEPTS.private.icon,
+  assigned_link: {
+    label: 'Assigned link',
+    shortDescription: 'For one person. The link closes after one completed response.',
+    details: ['One completed response', 'Optional sign-in'],
+    icon: UserCheck,
   },
   public_slug: {
     label: 'Public URL',
@@ -144,39 +120,30 @@ export const SURVEY_ACCESS_ENTRIES: Record<SurveyAccessEntry, SurveyAccessEntryD
 }
 
 export const SURVEY_ACCESS_MODES: Record<SurveyAccessMode, SurveyAccessModeDefinition> = {
-  private: {
-    label: 'Private',
-    shortDescription: 'Participant-specific private or authenticated links only.',
-    description: 'Private surveys require a participant-specific link; sign-in is optional for private invites and required for authenticated links.',
-    allowedEntries: ['private_invite_link', 'authenticated_assigned_link'],
-    blockedEntries: ['general_link', 'public_slug'],
-    primaryAction: 'Create link',
-    sharingLabel: 'No public sharing',
-    icon: SURVEY_ACCESS_CONCEPTS.private.icon,
-  },
   link_only: {
     label: 'Link only',
-    shortDescription: 'Private invite links, authenticated assigned links, and general links are allowed.',
-    description: 'Link-only surveys are not available through a public URL.',
-    allowedEntries: ['private_invite_link', 'authenticated_assigned_link', 'general_link'],
+    shortDescription: 'People need a general or assigned link. There is no public URL.',
+    description: 'Only people with a general or assigned link can open this survey.',
+    allowedEntries: [...LINK_TYPES],
     blockedEntries: ['public_slug'],
     primaryAction: 'Create link',
-    sharingLabel: 'Invite links',
-    icon: SURVEY_ACCESS_CONCEPTS.linkOnly.icon,
+    sharingLabel: 'Access links',
+    icon: Link,
   },
   public: {
     label: 'Public',
-    shortDescription: 'All respondent access methods are allowed.',
-    description: 'Public surveys can be opened directly and can still use links for tracking or participant assignment.',
-    allowedEntries: [
-      'private_invite_link',
-      'authenticated_assigned_link',
-      'general_link',
-      'public_slug',
-    ],
+    shortDescription: 'Anyone can open the public URL. General and assigned links still work.',
+    description: 'The survey has a discoverable public URL and also accepts general and assigned links.',
+    allowedEntries: [...LINK_TYPES, 'public_slug'],
     blockedEntries: [],
     primaryAction: 'Copy public URL',
     sharingLabel: 'Public URL',
-    icon: SURVEY_ACCESS_CONCEPTS.public.icon,
+    icon: Globe2,
   },
+}
+
+export function publicLinkStatus(link: Pick<SurveyAccessLinkOut, 'is_active' | 'expires_at' | 'link_type' | 'completion_count'>): 'active' | 'disabled' | 'expired' | 'completed' {
+  if (link.link_type === 'assigned' && link.completion_count > 0) return 'completed'
+  if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return 'expired'
+  return link.is_active ? 'active' : 'disabled'
 }

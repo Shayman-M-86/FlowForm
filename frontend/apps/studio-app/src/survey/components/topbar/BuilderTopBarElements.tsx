@@ -1,4 +1,4 @@
-import { Check, Monitor, Redo2, Smartphone, Undo2 } from 'lucide-react'
+import { Check, Maximize, Monitor, Redo2, Smartphone, Undo2 } from 'lucide-react'
 
 import type { BuilderView, PreviewDevice } from '../../contracts/surfaces'
 import { Badge, IconButton } from '../shared/ui'
@@ -152,10 +152,12 @@ export function BuilderPreviewSwitch({
 
 /** Preview viewport switch, independent of how the host stores that choice. */
 export function PreviewDeviceSwitch({
+  onFullscreen,
   value,
   onValueChange,
   className,
 }: {
+  onFullscreen: () => void
   value: PreviewDevice
   onValueChange: (value: PreviewDevice) => void
   className?: string
@@ -169,6 +171,11 @@ export function PreviewDeviceSwitch({
         className,
       )}
     >
+      {value === 'desktop' && (
+        <IconButton label="Fullscreen preview" onClick={onFullscreen}>
+          <Maximize className="ff-icon" />
+        </IconButton>
+      )}
       <IconButton
         label="Desktop preview"
         active={value === 'desktop'}

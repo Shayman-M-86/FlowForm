@@ -198,7 +198,7 @@ onSuccess: () => {
 | `members.ts` | `useProjectMembers`, `useUpdateProjectMember`, `useDeleteProjectMember`, `useProjectInvitations`, `useSendInvitation`, `useRevokeInvitation`, `useMyInvitations`, `useAcceptInvitation`, `useResolveInvitationByToken`, `useAcceptInvitationByToken`, `useDeclineInvitation` | Accepting an invitation also invalidates `['projects']`. `useResolveInvitationByToken` is the public token-resolve query used pre-login; `useAcceptInvitationByToken` also invalidates its resolve query key on success. `useMyInvitations` takes an optional `enabled` flag for routes that may not be authenticated yet. |
 | `roles.ts` | `useProjectRoles`, `useCreateProjectRole`, `useUpdateProjectRole`, `useDeleteProjectRole` | Project-role management. |
 | `survey-roles.ts` | `useSurveyRoles`, `useCreateSurveyRole`, `useUpdateSurveyRole`, `useDeleteSurveyRole` | Survey-role management. |
-| `survey-members.ts` | `useSurveyMembers`, `useAssignSurveyMemberRole`, `useUpdateSurveyMemberRole`, `useRemoveSurveyMemberRole` | Survey-level member role assignments. |
+| `survey-members.ts` | `useSurveyAssignments`, `useSetSurveyAssignment` | Project-wide assignment list and per-survey role changes. |
 | `links.ts` | `usePublicLinks`, `useCreatePublicLink`, `useUpdatePublicLink`, `useDeletePublicLink` | List response is wrapped as `{ links: [] }` and unwrapped by the hook. |
 | `versions.ts` | `useSurveyVersions`, `useCreateSurveyVersion`, `usePublishSurveyVersion`, `useArchiveSurveyVersion`, `useCopyVersionToDraft` | Builder version lifecycle. |
 | `nodes.ts` | `useSurveyNodes`, `useCreateNode`, `useUpdateNode`, `useDeleteNode` | Builder node lifecycle. |

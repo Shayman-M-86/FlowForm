@@ -256,7 +256,7 @@
 @utility ui-button-secondary {
   @apply ui-button-base shadow-sm;
 
-  --ui-bg: var(--secondary);
+  --ui-bg: var(--muted);
   --ui-color: var(--muted-accent-foreground, var(--foreground-full));
   --ui-border-color: color-mix(in oklab, var(--border), transparent 60%);
   --ui-shadow: var(--app-shadow-xs, 0 1px 2px rgb(0 0 0 / 0.08));

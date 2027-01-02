@@ -10,14 +10,13 @@ import { nextDefaultSurveyName, toUrlSafeName } from '@/lib/surveyNames'
 
 const createSurveySchema = z.object({
   title: z.string().min(1, 'Name is required').max(100),
-  slug: z
-    .string()
-    .min(1, 'URL-safe name is required')
-    .max(100)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers, and hyphens only'),
+  slug: z.string(),
   description: z.string().max(500).optional(),
   accessMode: z.enum(SURVEY_ACCESS_MODE_IDS),
-})
+}).refine(
+  ({ accessMode, slug }) => accessMode !== 'public' || (slug.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)),
+  { path: ['slug'], message: 'Use up to 100 lowercase letters, numbers and single hyphens.' },
+)
 
 export type CreateSurveyFields = z.infer<typeof createSurveySchema>
 
@@ -40,7 +39,7 @@ export function CreateSurveyForm({ onSubmit, existingSurveys = [] }: CreateSurve
   } = useForm<CreateSurveyFields>({
     resolver: zodResolver(createSurveySchema),
     mode: 'onTouched',
-    defaultValues: { title: nextDefaultSurveyName(existingSurveys), accessMode: 'link_only' },
+    defaultValues: { slug: '', title: nextDefaultSurveyName(existingSurveys), accessMode: 'link_only' },
   })
 
   const title = watch('title')
@@ -63,18 +62,6 @@ export function CreateSurveyForm({ onSubmit, existingSurveys = [] }: CreateSurve
         error={errors.title?.message}
         {...register('title')}
       />
-      <Input
-        label="URL-safe name"
-        placeholder="my-survey"
-        hint="Used in the survey URL. Use lowercase letters, numbers, and hyphens."
-        error={errors.slug?.message}
-        {...slugInput}
-        value={slug ?? ''}
-        onChange={(event) => {
-          setSlugEdited(true)
-          slugInput.onChange(event)
-        }}
-      />
       <LargeInput
         label="Description"
         error={errors.description?.message}
@@ -92,6 +79,20 @@ export function CreateSurveyForm({ onSubmit, existingSurveys = [] }: CreateSurve
           />
         )}
       />
+      {watch('accessMode') === 'public' && (
+        <Input
+          label="Public URL slug"
+          placeholder="my-survey"
+          hint="Used in the discoverable public URL. Use lowercase letters, numbers, and hyphens."
+          error={errors.slug?.message}
+          {...slugInput}
+          value={slug ?? ''}
+          onChange={(event) => {
+            setSlugEdited(true)
+            slugInput.onChange(event)
+          }}
+        />
+      )}
       <div>
         <Button variant="primary" disabled={isSubmitting}>
           {isSubmitting ? 'Creating…' : 'Create survey'}

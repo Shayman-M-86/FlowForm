@@ -16,7 +16,7 @@ import { uniqueKey, uid } from './utils/ids'
  */
 
 function moveWithin<T>(items: T[], from: number, to: number): T[] {
-  if (to < 0 || to >= items.length) return items
+  if (from === to || to < 0 || to >= items.length) return items
   const next = items.slice()
   const [moved] = next.splice(from, 1)
   next.splice(to, 0, moved)
@@ -143,11 +143,12 @@ function reduceSurvey(state: SurveyDefinition, action: SurveyAction): SurveyDefi
       })
     }
 
+    case 'section.moveTo':
     case 'section.move': {
       const sections = state.document.sections
       const from = sections.findIndex((section) => section.id === action.sectionId)
       if (from === -1) return state
-      const moved = moveWithin(sections, from, from + action.direction)
+      const moved = moveWithin(sections, from, action.type === 'section.moveTo' ? action.index : from + action.direction)
       return moved === sections
         ? state
         : { ...state, document: { ...state.document, sections: moved } }
@@ -158,7 +159,14 @@ function reduceSurvey(state: SurveyDefinition, action: SurveyAction): SurveyDefi
         if (section.id !== action.sectionId) return section
         const blocks = section.blocks.slice()
         const index = Math.max(0, Math.min(action.index, blocks.length))
-        blocks.splice(index, 0, action.block)
+        const block = action.block
+        if (isInputBlock(block)) {
+          const taken = new Set(collectFields(state).map(field => field.key.trim()))
+          const key = uniqueKey(block.field.key, taken)
+          blocks.splice(index, 0, { ...block, field: { ...block.field, key } })
+        } else {
+          blocks.splice(index, 0, block)
+        }
         return { ...section, blocks }
       })
 

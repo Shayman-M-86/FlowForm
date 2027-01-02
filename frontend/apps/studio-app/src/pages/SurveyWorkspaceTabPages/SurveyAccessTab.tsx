@@ -1,6 +1,5 @@
-import { apiClient } from '@/api/client'
-import { useMemo, useRef, useState } from 'react'
-import { useParams } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
+import { Link as RouterLink, useParams } from '@tanstack/react-router'
 import {
   Badge,
   Button,
@@ -11,29 +10,24 @@ import {
   Modal,
   Select,
   Spinner,
-  Table,
   Toast,
+  Toggle,
   Tooltip,
-  type TableColumn,
 } from '@flowform/ui'
 import {
   Ban,
   CheckCircle2,
-  ChevronRight,
   Globe2,
   Link,
-  LockKeyhole,
   MailCheck,
   QrCode,
 } from 'lucide-react'
 import { SurveyLinkShare } from '@/components/SurveyLinkShare'
-import { defaultLinkName } from '@/lib/surveyNames'
+import { defaultLinkName, toUrlSafeName } from '@/lib/surveyNames'
 import { useProject } from '@/api/hooks/projects'
-import { useProjectMembers } from '@/api/hooks/members'
-import { useProjectRoles } from '@/api/hooks/roles'
 import { useSurvey, useUpdateSurvey } from '@/api/hooks/surveys'
-import { useHasProjectPermission } from '@/api/hooks/permissions'
-import { useParticipants, useCreateParticipant } from '@/api/hooks/subjects'
+import { useHasProjectPermission, useHasSurveyPermission } from '@/api/hooks/permissions'
+import { useSubjects, useCreateParticipant } from '@/api/hooks/subjects'
 import {
   useCreatePublicLink,
   useDeletePublicLink,
@@ -41,100 +35,49 @@ import {
   useSendLinkEmail,
   useUpdatePublicLink,
 } from '@/api/hooks/links'
-import {
-  useAssignSurveyMemberRole,
-  useRemoveSurveyMemberRole,
-  useSurveyMembers,
-  useUpdateSurveyMemberRole,
-} from '@/api/hooks/survey-members'
-import {
-  useCreateSurveyRole,
-  useDeleteSurveyRole,
-  useSurveyRoles,
-  useUpdateSurveyRole,
-} from '@/api/hooks/survey-roles'
-import type { CreateSurveyRoleRequest } from '@/api/hooks/survey-roles'
-import type { SurveyAccessLinkOut } from '@/api/hooks/links'
-import type { ProjectMemberOut } from '@/api/hooks/members'
+import { linkUrl, type SurveyAccessLinkOut } from '@/api/hooks/links'
 import {
   LinkStateBadge,
   SurveyAccessModeSelector,
 } from '@/components/SurveyAccess'
-import { MemberRoleActions } from '@/components/MemberRoleActions'
-import { PermissionBadge } from '@/components/PermissionBadge'
-import { RoleBadgePreview } from '@/components/RoleBadgePreview'
 import { useRenderDebug } from '@/debug/useRenderDebug'
 import {
+  publicLinkStatus,
   SURVEY_ACCESS_ENTRIES,
   SURVEY_ACCESS_MODES,
-  type SurveyAccessEntry,
+  LINK_TYPES,
   type SurveyAccessMode,
 } from '@/lib/surveyAccessDesign'
-import { RoleEditorModal, type RoleEditorState } from '../ProjectDashboardTabPages/RoleEditorModal'
-import {
-  SURVEY_PERMISSION_GROUPS,
-  type PermissionKey,
-} from '../ProjectDashboardTabPages/roleDefinitions'
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-const CREATABLE_LINK_TYPES = [
-  'general_link',
-  'authenticated_assigned_link',
-  'private_invite_link',
-] as const
-type CreatableLinkType = typeof CREATABLE_LINK_TYPES[number]
+type CreatableLinkType = typeof LINK_TYPES[number]
 
 type CreateLinkFormState = {
   type: CreatableLinkType
   name: string
   assignedParticipantId: string | null
+  requireAuthentication: boolean
   expiresAt: string
-}
-
-type PermissionPreview = { key: PermissionKey; variant: 'default' | 'warning' }
-type SurveyPermissionKey = NonNullable<CreateSurveyRoleRequest['permissions']>[number]
-
-interface MemberRow extends ProjectMemberOut {
-  surveyRoleId: number | null
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function isCreatableLinkType(entry: SurveyAccessEntry): entry is CreatableLinkType {
-  return (CREATABLE_LINK_TYPES as readonly SurveyAccessEntry[]).includes(entry)
-}
-
 function createDefaultLinkForm(type: CreatableLinkType, existingLinks: SurveyAccessLinkOut[]): CreateLinkFormState {
-  return { type, name: defaultLinkName(type, existingLinks), assignedParticipantId: null, expiresAt: '' }
+  return { type, name: defaultLinkName(type, existingLinks), assignedParticipantId: null, requireAuthentication: false, expiresAt: '' }
 }
 
 function AccessLinkTypeSelector({
-  types,
   value,
   onChange,
 }: {
-  types: CreatableLinkType[]
   value: CreatableLinkType
   onChange: (type: CreatableLinkType) => void
 }) {
-  const columnsClass = types.length > 2
-    ? 'sm:grid-cols-3'
-    : types.length === 2
-      ? 'sm:grid-cols-2'
-      : ''
-
   return (
     <fieldset className="grid min-w-0 gap-3 border-0 p-0">
-      <legend>
-        <span className="block text-sm font-semibold text-foreground">Choose an access method</span>
-        <span className="mt-0.5 block text-xs font-normal leading-5 text-muted-foreground">
-          This controls who can use the link and whether sign-in is required.
-        </span>
-      </legend>
-
-      <div className={`grid gap-2 ${columnsClass}`}>
-        {types.map((type) => {
+      <legend className="mb-2 text-sm font-semibold text-foreground">Who is this link for?</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {LINK_TYPES.map((type) => {
           const definition = SURVEY_ACCESS_ENTRIES[type]
           const Icon = definition.icon
           const selected = type === value
@@ -159,14 +102,12 @@ function AccessLinkTypeSelector({
               <span className="min-w-0 flex-1">
                 <span className="flex items-start justify-between gap-1.5">
                   <span className="text-sm font-semibold leading-5 text-foreground">{definition.label}</span>
-                  {selected && (
-                    <CheckCircle2
-                      size={15}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                      className="mt-0.5 shrink-0 text-accent"
-                    />
-                  )}
+                  <CheckCircle2
+                    size={15}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                    className={`mt-0.5 shrink-0 text-accent ${selected ? '' : 'invisible'}`}
+                  />
                 </span>
                 <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
                   {definition.shortDescription}
@@ -180,29 +121,8 @@ function AccessLinkTypeSelector({
   )
 }
 
-function publicLinkStatus(link: SurveyAccessLinkOut): 'active' | 'disabled' | 'expired' {
-  if (link.expires_at && new Date(link.expires_at).getTime() < Date.now()) return 'expired'
-  return link.is_active ? 'active' : 'disabled'
-}
-
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-function isSurveyPermissionKey(permission: PermissionKey): permission is SurveyPermissionKey {
-  return SURVEY_PERMISSION_GROUPS.some((group) => group.permissions.includes(permission))
-}
-
-function surveyPermissionsFromEditor(role: RoleEditorState): SurveyPermissionKey[] {
-  return [...role.permissions].filter(isSurveyPermissionKey)
-}
-
-function toUrlSafeName(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
 }
 
 // ── Section header ────────────────────────────────────────────────────────────
@@ -218,12 +138,6 @@ function SectionLabel({ label, title, description }: { label: string; title: str
 }
 
 // ── Divider ───────────────────────────────────────────────────────────────────
-
-function SectionDivider() {
-  return <div className="h-px w-full bg-border" />
-}
-
-// ── Access summary sidebar card ───────────────────────────────────────────────
 
 function AccessSidebarSummary({
   mode,
@@ -254,8 +168,8 @@ function AccessSidebarSummary({
 
   async function applyModal() {
     const nextPublicSlug = toUrlSafeName(draftPublicSlug)
-    if (draftMode === 'public' && !nextPublicSlug) {
-      setSlugError('Public mode needs a URL-safe name.')
+    if (draftMode === 'public' && (!nextPublicSlug || nextPublicSlug !== draftPublicSlug || nextPublicSlug.length > 100)) {
+      setSlugError('Use up to 100 lowercase letters, numbers and single hyphens.')
       return
     }
 
@@ -267,7 +181,6 @@ function AccessSidebarSummary({
   const Icon = def.icon
 
   const modeColors: Record<SurveyAccessMode, string> = {
-    private: 'text-muted-foreground bg-muted',
     link_only: 'text-accent bg-accent/10',
     public: 'text-success bg-success/10',
   }
@@ -340,24 +253,20 @@ function AccessSidebarSummary({
         }
       >
         <div className="grid gap-4">
-          <p className="text-sm leading-6 text-muted-foreground">
-            Choose who can open and complete the survey. The sharing controls adapt to the saved model.
-          </p>
-          <SurveyAccessModeSelector value={draftMode} onChange={setDraftMode} showAccessGuide />
-          <Input
-            label="Public URL slug"
-            value={draftPublicSlug}
-            disabled={draftMode !== 'public'}
-            placeholder="my-survey"
-            error={slugError ?? undefined}
-            hint={draftMode === 'public'
-              ? 'Used in the public survey URL. Use lowercase letters, numbers, and hyphens.'
-              : 'This survey is not in public mode, so the public URL is disabled.'}
-            onChange={(event) => {
-              setSlugError(null)
-              setDraftPublicSlug(toUrlSafeName(event.target.value))
-            }}
-          />
+          <SurveyAccessModeSelector value={draftMode} onChange={setDraftMode} />
+          {draftMode === 'public' && (
+            <Input
+              label="Public URL slug"
+              value={draftPublicSlug}
+              placeholder="my-survey"
+              error={slugError ?? undefined}
+              hint={`${window.location.origin}/s/${draftPublicSlug || 'my-survey'}`}
+              onChange={(event) => {
+                setSlugError(null)
+                setDraftPublicSlug(event.target.value)
+              }}
+            />
+          )}
         </div>
       </Modal>
     </>
@@ -365,14 +274,6 @@ function AccessSidebarSummary({
 }
 
 // ── Links section ─────────────────────────────────────────────────────────────
-
-async function linkUrl(projectId: number, surveyId: number, linkId: string) {
-  const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url', {
-    params: { path: { project_id: projectId, survey_id: surveyId, link_id: linkId } },
-  })
-  if (error) throw error
-  return data.url
-}
 
 function LinkCard({
   link,
@@ -423,9 +324,8 @@ function LinkCard({
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-wrap items-center gap-1.5">
             <LinkStateBadge state={status} />
-            {link.require_authentication && (
-              <Badge variant="muted" size="xs">Requires sign-in</Badge>
-            )}
+            <Badge variant="muted" size="xs">{link.link_type === 'assigned' ? 'Assigned link' : 'General link'}</Badge>
+            <Badge variant="muted" size="xs">{link.require_authentication ? 'Sign-in required' : 'No sign-in'}</Badge>
           </div>
           <div className="flex flex-wrap justify-end gap-x-3 gap-y-0.5 text-right text-xs text-muted-foreground">
             <span>Created {formatDate(link.created_at)}</span>
@@ -440,11 +340,11 @@ function LinkCard({
               {link.assigned_subject_id && (
                 <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                   <MailCheck size={13} strokeWidth={2} aria-hidden="true" className="shrink-0 text-muted-foreground" />
-                  <span className="truncate">Assigned</span>
+                  <span className="truncate">{link.assigned_subject_email ?? 'Linked account'}</span>
                   {link.emailed_at && (
                     <Badge variant="muted" size="xs">Emailed {formatDate(link.emailed_at)}</Badge>
                   )}
-                  {canEdit && !link.emailed_at && (
+                  {canEdit && link.assigned_subject_email && !link.emailed_at && (
                     <Button
                       type="button"
                       variant="secondary"
@@ -461,9 +361,9 @@ function LinkCard({
                   holding the page open. */}
               <p
                 className="min-w-0 flex-1 basis-[16rem] truncate text-right font-mono text-xs text-muted-foreground [contain:inline-size]"
-                title={url || "Use Copy to get a signed link"}
+                title={url || "Copy link to see the URL"}
               >
-                {url || "Use Copy to get a signed link"}
+                {url || "Copy link to see the URL"}
               </p>
             </div>
           </div>
@@ -700,35 +600,29 @@ function LinksSection({
   const updateLink = useUpdatePublicLink(projectId, surveyId)
   const deleteLink = useDeletePublicLink(projectId, surveyId)
 
-  const allowedCreateLinkTypes = useMemo(
-    () => SURVEY_ACCESS_MODES[savedAccessMode].allowedEntries.filter(isCreatableLinkType),
-    [savedAccessMode],
-  )
-  const firstCreateLinkType = allowedCreateLinkTypes[0] ?? 'authenticated_assigned_link'
-
   const [createLinkOpen, setCreateLinkOpen] = useState(false)
   const [createdTokenUrl, setCreatedTokenUrl] = useState<string | null>(null)
   const [linkError, setLinkError] = useState<string | null>(null)
-  const [form, setForm] = useState<CreateLinkFormState>(() => createDefaultLinkForm(firstCreateLinkType, []))
+  const [form, setForm] = useState<CreateLinkFormState>(() => createDefaultLinkForm('general_link', []))
 
   // ── Participant picker state ──────────────────────────────────────────────
   const [participantSearch, setParticipantSearch] = useState('')
   const [showNewParticipant, setShowNewParticipant] = useState(false)
   const [newParticipantEmail, setNewParticipantEmail] = useState('')
   const [newParticipantCode, setNewParticipantCode] = useState('')
-  const participantsQuery = useParticipants(projectId, { search: participantSearch.trim() || undefined, page_size: 50 })
+  const requiresParticipant = form.type === 'assigned_link'
+  const participantsQuery = useSubjects(createLinkOpen && requiresParticipant ? projectId : null, {
+    search: participantSearch.trim() || undefined, page_size: 50,
+  })
   const createParticipant = useCreateParticipant(projectId)
-
-  const requiresParticipant = form.type !== 'general_link'
-  const requiresAuth = form.type === 'authenticated_assigned_link'
-  const canCreate = form.name.trim().length > 0 && (!requiresParticipant || form.assignedParticipantId != null)
-  const canAddLinks = canEdit && allowedCreateLinkTypes.length > 0
+  const recipients = (participantsQuery.data?.items ?? []).filter(person =>
+    person.contact_email || (form.requireAuthentication && person.user_id))
+  const canCreate = form.name.trim().length > 0 && (!requiresParticipant || recipients.some(p => p.id === form.assignedParticipantId))
 
   function openModal() {
-    const type = allowedCreateLinkTypes[0]
-    if (!type) return
     setLinkError(null)
-    setForm(createDefaultLinkForm(type, links))
+    createLink.reset()
+    setForm(createDefaultLinkForm('general_link', links))
     setParticipantSearch('')
     setShowNewParticipant(false)
     setNewParticipantEmail('')
@@ -742,13 +636,17 @@ function LinksSection({
     try {
       const result = await createLink.mutateAsync({
         name: form.name.trim(),
-        require_authentication: requiresAuth,
+        require_authentication: form.requireAuthentication,
         assignment_source: 'manual',
-        assigned_subject_id: form.assignedParticipantId,
+        assigned_subject_id: requiresParticipant ? form.assignedParticipantId : null,
         expires_at: form.expiresAt ? `${form.expiresAt}T00:00:00Z` : null,
       })
       setCreateLinkOpen(false)
-      setCreatedTokenUrl(await linkUrl(projectId, surveyId, result.id))
+      try {
+        setCreatedTokenUrl(await linkUrl(projectId, surveyId, result.id))
+      } catch {
+        setLinkError('Link created. Use Copy link in the list to retrieve its URL.')
+      }
     } catch {
       setLinkError('Failed to create link. Please try again.')
     }
@@ -767,31 +665,15 @@ function LinksSection({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <SectionLabel
           label="Sharing"
-          title="Links and public entry points"
-          description="Create, disable, or regenerate the link methods permitted by the active access model."
+          title="Access links"
+          description="Share a reusable link or assign one response to a specific person."
         />
-        {canAddLinks && (
+        {canEdit && (
           <Button variant="primary" size="sm" icon="plus" className="shrink-0 self-end" onClick={openModal}>
             Create link
           </Button>
         )}
       </div>
-
-      {savedAccessMode === 'private' && (
-        <Card tone="muted" size="sm">
-          <div className="flex items-center gap-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-              <LockKeyhole size={15} strokeWidth={2} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">No public sharing</p>
-              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                Private mode allows participant-specific private invite links and authenticated assigned links. General links remain unavailable.
-              </p>
-            </div>
-          </div>
-        </Card>
-      )}
 
       {savedAccessMode === 'public' && publicSlug && (
         <Card tone="muted" size="sm">
@@ -828,7 +710,7 @@ function LinksSection({
               <span className="grid size-8 shrink-0 place-items-center rounded-md bg-accent/10 text-accent">
                 <Link size={18} strokeWidth={2} aria-hidden="true" />
               </span>
-              <p className="text-sm font-semibold text-foreground">Invite links only</p>
+              <p className="text-sm font-semibold text-foreground">Link only</p>
             </div>
             <p className="text-xs leading-5 text-muted-foreground sm:max-w-md sm:text-right">
               No public URL. Respondents need a valid link to access this survey.
@@ -853,7 +735,7 @@ function LinksSection({
         >
           <p className="text-sm font-medium text-muted-foreground">No active links</p>
           <p className="text-xs leading-5 text-muted-foreground sm:max-w-md sm:text-right">
-            Create invite links to share the survey with respondents.
+            Create a general or assigned link to share the survey.
           </p>
         </button>
       ) : (
@@ -862,12 +744,15 @@ function LinksSection({
         </div>
       )}
 
+      {!createLinkOpen && linkError && <p role="alert" className="text-sm text-destructive">{linkError}</p>}
       <Modal
         open={createLinkOpen}
         onClose={() => setCreateLinkOpen(false)}
         title="Create access link"
         className="max-h-[90dvh]"
         width={700}
+        height={690}
+        bodyClassName="[scrollbar-gutter:stable]"
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateLinkOpen(false)}>Cancel</Button>
@@ -883,7 +768,6 @@ function LinksSection({
       >
         <div className="mx-auto grid w-full max-w-2xl gap-6">
           <AccessLinkTypeSelector
-            types={allowedCreateLinkTypes}
             value={form.type}
             onChange={(nextType) => {
               setForm((current) => ({
@@ -897,12 +781,6 @@ function LinksSection({
           />
 
           <section className="grid gap-3 border-t border-border pt-5">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Link details</h3>
-              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                Give the link a recognizable Studio name and optionally set an expiry.
-              </p>
-            </div>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
               <Input
                 label="Internal link name"
@@ -922,27 +800,47 @@ function LinksSection({
             </div>
           </section>
 
+          <Toggle
+            label="Require sign-in"
+            checked={form.requireAuthentication}
+            onChange={(checked) => setForm(current => ({
+              ...current, requireAuthentication: checked,
+              assignedParticipantId: checked || recipients.some(p => p.id === current.assignedParticipantId && p.contact_email)
+                ? current.assignedParticipantId : null,
+            }))}
+            hint={requiresParticipant
+              ? form.requireAuthentication
+                ? 'Only the assigned account can respond. New recipients must sign in and link their account first.'
+                : 'Anyone with this link can respond as the assigned person. Share it only with them.'
+              : form.requireAuthentication
+                ? 'Anyone with the link can sign in to respond. Responses are linked to their account.'
+                : 'Anyone with the link can respond without signing in.'}
+          />
+
           {requiresParticipant && (
             <section className="grid gap-3 border-t border-border pt-5">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold text-foreground">Participant assignment</h3>
+                  <h3 className="text-sm font-semibold text-foreground">Recipient</h3>
                   <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                    Choose the person whose response will be associated with this link.
+                    Select a person or add one by email. Creating the link does not send an email.
                   </p>
                 </div>
                 <Button variant="secondary" size="sm" icon="plus" className="shrink-0 self-start" onClick={() => setShowNewParticipant(true)}>
-                  New participant
+                  Add by email
                 </Button>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <Input
-                    label="Find participant"
+                    label="Find recipient"
                     placeholder="Filter by email or code…"
                     value={participantSearch}
-                    onChange={(e) => setParticipantSearch(e.target.value)}
+                    onChange={(e) => {
+                      setParticipantSearch(e.target.value)
+                      setForm(current => ({ ...current, assignedParticipantId: null }))
+                    }}
                   />
                 </div>
 
@@ -951,10 +849,10 @@ function LinksSection({
                   value={form.assignedParticipantId ?? ''}
                   onValueChange={(value) => setForm((current) => ({ ...current, assignedParticipantId: value || null }))}
                   options={[
-                    { value: '', label: 'Select a participant…' },
-                    ...(participantsQuery.data?.items ?? []).map((p) => ({
+                    { value: '', label: 'Select a recipient…' },
+                    ...recipients.map((p) => ({
                       value: p.id,
-                      label: `${p.email ?? 'No email'} — ${p.subject_code}`,
+                      label: `${p.contact_email ?? p.name ?? 'Linked account'} — ${p.subject_code}`,
                     })),
                   ]}
                 />
@@ -979,6 +877,7 @@ function LinksSection({
                           { email: newParticipantEmail.trim(), subject_code: newParticipantCode.trim() || null },
                           {
                             onSuccess: (data) => {
+                              setParticipantSearch(data.email ?? data.subject_code)
                               setForm((current) => ({ ...current, assignedParticipantId: data.id }))
                               setNewParticipantEmail('')
                               setNewParticipantCode('')
@@ -1015,15 +914,9 @@ function LinksSection({
                 </div>
               </Modal>
 
-              {form.assignedParticipantId && (
-                <div className="flex items-start gap-2 rounded-md border border-border bg-muted/20 px-3 py-2.5">
-                  <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" />
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {requiresAuth
-                      ? 'Sign-in is required. The signed-in email must match the selected participant.'
-                      : 'Sign-in is not required. Responses will still be assigned to the selected participant.'}
-                  </p>
-                </div>
+              {participantsQuery.isError && <p role="alert" className="text-sm text-destructive">Unable to load recipients. Check your project permissions.</p>}
+              {participantsQuery.isSuccess && !recipients.length && (
+                <p className="text-xs text-muted-foreground">No matching recipients. Try another search or add a person by email.</p>
               )}
             </section>
           )}
@@ -1070,431 +963,6 @@ function CreatedTokenModal({ url, onClose }: { url: string | null; onClose: () =
   )
 }
 
-// ── Members section ───────────────────────────────────────────────────────────
-
-function PermissionBadges({ permissions }: { permissions: PermissionPreview[] }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {permissions.map((p) => (
-        <PermissionBadge key={p.key} permission={p.key} variant={p.variant} />
-      ))}
-    </div>
-  )
-}
-
-function CompactPermissionBadges({ permissions, limit = 3 }: { permissions: PermissionPreview[]; limit?: number }) {
-  const triggerRef = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const visible = permissions.slice(0, limit)
-  const hidden = permissions.slice(limit)
-
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {visible.map((p) => (
-        <PermissionBadge key={p.key} permission={p.key} variant={p.variant} />
-      ))}
-      {hidden.length > 0 && (
-        <>
-          <span ref={triggerRef} className="inline-flex">
-            <Badge variant="muted" size="xs" onClick={() => setOpen((o) => !o)}>
-              +{hidden.length} more
-            </Badge>
-          </span>
-          <DropdownMenu
-            open={open}
-            onClose={() => setOpen(false)}
-            trigger={triggerRef}
-            width="18rem"
-            align="auto"
-            direction="auto"
-            fullscreenAt="never"
-            sections={[{
-              actions: [{
-                key: 'all',
-                closeOnSelect: false,
-                content: (
-                  <div className="grid w-full gap-3 rounded-sm px-3 py-2 text-left">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">Effective permissions</p>
-                      <p className="text-xs text-muted-foreground">All permissions available to this member</p>
-                    </div>
-                    <PermissionBadges permissions={permissions} />
-                  </div>
-                ),
-              }],
-            }]}
-          />
-        </>
-      )}
-    </div>
-  )
-}
-
-function MembersSection({ projectId, surveyId, canEdit }: { projectId: number; surveyId: number; canEdit: boolean }) {
-  const { data: projectMembers = [], isLoading: membersLoading } = useProjectMembers(projectId)
-  const { data: projectRoles = [] } = useProjectRoles(projectId > 0 ? projectId : null)
-  const { data: surveyAssignments = [] } = useSurveyMembers(projectId, surveyId)
-  const { data: surveyRoles = [] } = useSurveyRoles(projectId)
-
-  const assignRole = useAssignSurveyMemberRole(projectId, surveyId)
-  const updateRole = useUpdateSurveyMemberRole(projectId, surveyId)
-  const removeRole = useRemoveSurveyMemberRole(projectId, surveyId)
-  const createSurveyRole = useCreateSurveyRole(projectId)
-  const [newRoleEditor, setNewRoleEditor] = useState<RoleEditorState | null>(null)
-  const selectCreatedRoleRef = useRef<((roleId: string) => void) | null>(null)
-
-  const assignmentByMembership = useMemo(
-    () => new Map(surveyAssignments.map((a) => [a.membership_id, a])),
-    [surveyAssignments],
-  )
-
-  const rows = useMemo<MemberRow[]>(
-    () => projectMembers.map((m) => ({
-      ...m,
-      surveyRoleId: assignmentByMembership.get(m.id)?.role_id ?? null,
-    })),
-    [projectMembers, assignmentByMembership],
-  )
-
-  function surveyPermissionPreview(roleId: number): PermissionPreview[] {
-    const role = surveyRoles.find((r) => r.id === roleId)
-    return (role?.permissions ?? []).map((p) => ({ key: p as PermissionKey, variant: 'warning' as const }))
-  }
-
-  function projectPermissionPreview(roleId: number | null): PermissionPreview[] {
-    const role = projectRoles.find((r) => r.id === roleId)
-    return (role?.permissions ?? [])
-      .filter((p): p is SurveyPermissionKey => isSurveyPermissionKey(p as PermissionKey))
-      .map((p) => ({ key: p, variant: 'default' as const }))
-  }
-
-  function effectivePermissionPreview(member: MemberRow, surveyRoleId = member.surveyRoleId): PermissionPreview[] {
-    const permissions = new Map<PermissionKey, PermissionPreview>()
-
-    for (const permission of projectPermissionPreview(member.role_id)) {
-      permissions.set(permission.key, permission)
-    }
-
-    if (surveyRoleId) {
-      for (const permission of surveyPermissionPreview(surveyRoleId)) {
-        if (!permissions.has(permission.key)) {
-          permissions.set(permission.key, permission)
-        }
-      }
-    }
-
-    return [...permissions.values()]
-  }
-
-  function handleSaveRole(member: MemberRow, roleId: string) {
-    const numericRoleId = Number(roleId)
-    const existing = assignmentByMembership.get(member.id)
-    if (existing) {
-      updateRole.mutate({ membershipId: member.id, body: { role_id: numericRoleId } })
-    } else {
-      assignRole.mutate({ membership_id: member.id, role_id: numericRoleId })
-    }
-  }
-
-  function handleRemoveRole(member: MemberRow) {
-    removeRole.mutate(member.id)
-  }
-
-  function addSurveyRole(selectRole: (roleId: string) => void) {
-    selectCreatedRoleRef.current = selectRole
-    setNewRoleEditor({
-      id: `survey-new-${Date.now()}`,
-      custom: true,
-      name: 'New survey role',
-      description: '',
-      permissions: new Set(),
-    })
-  }
-
-  function saveNewSurveyRole() {
-    if (!newRoleEditor) return
-    const name = newRoleEditor.name.trim()
-    if (!name) return
-    const description = newRoleEditor.description.trim() || null
-
-    createSurveyRole.mutate(
-      { name, description, permissions: surveyPermissionsFromEditor(newRoleEditor) },
-      {
-        onSuccess: (role) => {
-          selectCreatedRoleRef.current?.(String(role.id))
-          selectCreatedRoleRef.current = null
-          setNewRoleEditor(null)
-        },
-      },
-    )
-  }
-
-  const columns: TableColumn<MemberRow>[] = [
-    {
-      key: 'member',
-      header: 'Member',
-      minWidth: 100,
-      maxWidth: 200,
-      cell: (member) => (
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-foreground">
-            {member.display_name ?? member.email}
-          </p>
-          <p className="truncate text-2xs text-muted-foreground">{member.email}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      minWidth: 60,
-      maxWidth: 100,
-      cell: (member) => (
-        <Badge variant={member.status === 'active' ? 'success' : 'muted'} size="xs">
-          {member.status === 'active' ? 'Active' : 'Suspended'}
-        </Badge>
-      ),
-    },
-    {
-      key: 'survey-role',
-      header: 'Survey role',
-      minWidth: 75,
-      maxWidth: 160,
-      cell: (member) => {
-        if (!member.surveyRoleId) return <span className="text-xs text-muted-foreground">—</span>
-        const role = surveyRoles.find((r) => r.id === member.surveyRoleId)
-        return (
-          <RoleBadgePreview
-            label={role?.name ?? 'Role'}
-            prefix=""
-            variant="warning"
-            permissions={surveyPermissionPreview(member.surveyRoleId)}
-          />
-        )
-      },
-    },
-    {
-      key: 'effective',
-      header: 'Effective permissions',
-      minWidth: 110,
-      cell: (member) => (
-        <CompactPermissionBadges
-          permissions={effectivePermissionPreview(member)}
-        />
-      ),
-    },
-    ...(canEdit ? [{
-      key: 'actions',
-      header: <span className="sr-only">Actions</span>,
-      minWidth: 50,
-      maxWidth: 50,
-      headerClassName: 'flex justify-center pr-2',
-      cellClassName: 'flex justify-center px-0',
-      cell: (member: MemberRow) => (
-        <MemberRoleActions
-          memberName={member.display_name ?? member.email}
-          memberEmail={member.email}
-          editRoleLabel="Edit survey role"
-          roles={surveyRoles.map((r) => ({
-            id: String(r.id),
-            name: r.name,
-            description: r.description ?? '',
-            permissions: r.permissions as PermissionKey[],
-          }))}
-          selectedRoleId={member.surveyRoleId ? String(member.surveyRoleId) : undefined}
-          onSaveRole={(roleId) => handleSaveRole(member, roleId)}
-          onRemoveRole={member.surveyRoleId ? () => handleRemoveRole(member) : undefined}
-          removeRoleLabel="Remove survey role"
-          onAddRole={addSurveyRole}
-          renderEffectivePreview={(roleId) => (
-            <PermissionBadges permissions={effectivePermissionPreview(member, Number(roleId))} />
-          )}
-        />
-      ),
-    }] as TableColumn<MemberRow>[] : []),
-  ]
-
-  return (
-    <div className="grid gap-4">
-      <SectionLabel
-        label="Assignment"
-        title="Members and role overrides"
-        description="Review project members and apply survey-specific role overrides where needed."
-      />
-
-      {membersLoading ? (
-        <div className="flex justify-center py-6"><Spinner size={20} /></div>
-      ) : (
-        <div className="w-full overflow-hidden">
-          <Table columns={columns} rows={rows} getRowKey={(member) => member.id} />
-        </div>
-      )}
-
-      <RoleEditorModal
-        role={newRoleEditor}
-        onClose={() => {
-          setNewRoleEditor(null)
-          selectCreatedRoleRef.current = null
-        }}
-        onChange={setNewRoleEditor}
-        onSave={saveNewSurveyRole}
-        permissionGroups={SURVEY_PERMISSION_GROUPS}
-        isNew
-      />
-    </div>
-  )
-}
-
-// ── Survey roles reference card ───────────────────────────────────────────────
-
-function SurveyRolesReferenceCard({ projectId, canEdit }: { projectId: number; canEdit: boolean }) {
-  const { data: roles = [], isLoading } = useSurveyRoles(projectId)
-  const createRole = useCreateSurveyRole(projectId)
-  const updateRole = useUpdateSurveyRole(projectId)
-  const deleteRoleMutation = useDeleteSurveyRole(projectId)
-
-  const [expandedId, setExpandedId] = useState<number | null>(null)
-  const [editingRole, setEditingRole] = useState<RoleEditorState | null>(null)
-  const [isNew, setIsNew] = useState(false)
-
-  function openAddRole() {
-    setEditingRole({
-      id: `survey-new-${Date.now()}`,
-      custom: true,
-      name: 'New survey role',
-      description: '',
-      permissions: new Set(),
-    })
-    setIsNew(true)
-  }
-
-  function saveRole() {
-    if (!editingRole) return
-    const name = editingRole.name.trim()
-    if (!name) return
-    const description = editingRole.description.trim() || null
-    const permissions = surveyPermissionsFromEditor(editingRole)
-
-    if (isNew) {
-      createRole.mutate(
-        { name, description, permissions },
-        { onSuccess: (role) => { setExpandedId(role.id); setEditingRole(null); setIsNew(false) } },
-      )
-    } else {
-      const roleId = Number(editingRole.id)
-      updateRole.mutate(
-        { roleId, body: { name, description, permissions } },
-        { onSuccess: () => { setEditingRole(null) } },
-      )
-    }
-  }
-
-  function deleteRole() {
-    if (!editingRole) return
-    const roleId = Number(editingRole.id)
-    deleteRoleMutation.mutate(roleId, {
-      onSuccess: () => {
-        if (expandedId === roleId) setExpandedId(null)
-        setEditingRole(null)
-        setIsNew(false)
-      },
-    })
-  }
-
-  return (
-    <>
-      <Card size="sm">
-        <div className="grid gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-lg font-semibold text-foreground">Survey roles</p>
-            {canEdit && (
-              <Button variant="secondary" size="xs" icon="plus" className="shrink-0" onClick={openAddRole}>
-                Add role
-              </Button>
-            )}
-          </div>
-
-          {isLoading ? (
-            <div className="flex justify-center py-3"><Spinner size={16} /></div>
-          ) : roles.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No survey roles defined yet.</p>
-          ) : (
-            <div className="grid gap-1.5">
-              {roles.map((role) => {
-                const isExpanded = expandedId === role.id
-                return (
-                  <div key={role.id} className="overflow-hidden rounded-md border border-border bg-muted/30">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(isExpanded ? null : role.id)}
-                      className="ui-button-ghost w-full justify-between rounded-none px-2.5 py-2 text-left"
-                      aria-expanded={isExpanded}
-                    >
-                      <p className="truncate text-sm font-semibold text-foreground">{role.name}</p>
-                      <ChevronRight
-                        size={12}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                        className={`shrink-0 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`}
-                      />
-                    </button>
-                    {isExpanded && (
-                      <div className="grid gap-2 border-t border-border px-2.5 py-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex flex-wrap gap-1.5">
-                            {role.permissions.length === 0
-                              ? <p className="text-xs text-muted-foreground">No permissions assigned.</p>
-                              : role.permissions.map((p) => (
-                                <PermissionBadge key={p} permission={p as PermissionKey} variant="warning" />
-                              ))
-                            }
-                          </div>
-                          {canEdit && (
-                            <Button
-                              variant="secondary"
-                              size="xs"
-                              className="shrink-0"
-                              onClick={() => setEditingRole({
-                                id: String(role.id),
-                                custom: true,
-                                name: role.name,
-                                description: role.description ?? '',
-                                permissions: new Set(role.permissions as PermissionKey[]),
-                              })}
-                            >
-                              Edit
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      </Card>
-
-      <RoleEditorModal
-        role={editingRole}
-        onClose={() => { setEditingRole(null); setIsNew(false) }}
-        onChange={setEditingRole}
-        onSave={saveRole}
-        onDelete={isNew ? undefined : deleteRole}
-        permissionGroups={SURVEY_PERMISSION_GROUPS}
-        isNew={isNew}
-      />
-    </>
-  )
-}
-
-// ── Stat pill ─────────────────────────────────────────────────────────────────
-
-
-
-// ── Root ──────────────────────────────────────────────────────────────────────
-
 export function SurveyAccessTab() {
   useRenderDebug('SurveyAccessTab')
   const { slug, surveySlug } = useParams({ from: '/_studio/projects/$slug/surveys/$surveySlug/access' })
@@ -1507,7 +975,9 @@ export function SurveyAccessTab() {
   const projectId = project?.id ?? 0
   const surveyId = survey?.id ?? 0
   const savedAccessMode = survey?.visibility === 'general' ? 'public' : 'link_only'
-  const canEdit = useHasProjectPermission(project?.id ?? null, 'survey:edit')
+  const canManageTeam = useHasProjectPermission(projectId, 'project:manage_members')
+  const canViewSurveys = useHasProjectPermission(projectId, 'survey:view')
+  const canEdit = useHasSurveyPermission(projectId, surveyId, 'survey:edit')
 
   function showAccessToast(message: string, variant: 'success' | 'error') {
     setAccessToast({ message, variant })
@@ -1543,7 +1013,7 @@ export function SurveyAccessTab() {
             <h2 className="text-base font-semibold text-foreground">Access</h2>
           </div>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Control who can open the survey, how links are issued, and which project members can work on it.
+            Manage how respondents open the survey and who can use each link.
           </p>
         </div>
       </div>
@@ -1560,13 +1030,10 @@ export function SurveyAccessTab() {
             canEdit={canEdit}
           />
 
-          <SectionDivider />
-
-          <MembersSection projectId={projectId} surveyId={surveyId} canEdit={canEdit} />
         </div>
 
         {/* Right column — sticky sidebar */}
-        <aside className="grid gap-4 sm:grid-cols-2 xl:sticky xl:top-4 xl:grid-cols-1">
+        <aside className="grid content-start gap-4 xl:sticky xl:top-4">
           <AccessSidebarSummary
             mode={savedAccessMode}
             publicSlug={survey?.public_slug ?? null}
@@ -1575,7 +1042,12 @@ export function SurveyAccessTab() {
             canEdit={canEdit}
             onModeChange={handleModeChange}
           />
-          <SurveyRolesReferenceCard projectId={projectId} canEdit={canEdit} />
+          {canManageTeam && canViewSurveys && (
+            <RouterLink className="text-sm font-medium text-primary hover:underline" to="/projects/$slug/members"
+              params={{ slug }} search={{ view: 'surveys', selected: surveySlug }}>
+              Manage this survey’s team access →
+            </RouterLink>
+          )}
         </aside>
       </div>
     </section>

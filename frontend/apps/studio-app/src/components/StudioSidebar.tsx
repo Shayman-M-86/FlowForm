@@ -63,31 +63,6 @@ function IconMembers() {
     </svg>
   );
 }
-function IconRoles() {
-  return (
-    <svg {...svgProps}>
-      {/* Person */}
-      <circle cx="9" cy="7" r="4" />
-      <path d="M17 19a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-
-      {/* Gear */}
-      <circle cx="17.2" cy="17" r="3" />
-      <circle cx="17.2" cy="17" r="1" />
-
-      <path d="M17.2 12.8v1" />
-      <path d="M17.2 20.2v1" />
-      <path d="M13 17h1" />
-      <path d="M20.4 17h1" />
-
-      <path d="M14.25 14.05l.75.75" />
-      <path d="M19.4 19.2l.75.75" />
-      <path d="M14.25 19.95l.75-.75" />
-      <path d="M19.4 14.8l.75-.75" />
-    </svg>
-  );
-}
-
-
 function IconSettings() {
   return (
     <svg {...svgProps}>
@@ -480,8 +455,7 @@ export function StudioSidebar({ slotRef }: { slotRef: (node: HTMLDivElement | nu
               <NavSection label={projectName ?? "Project"}>
                 <NavItem to={`${projectBase}/surveys`} icon={<IconSurveys />} label="Surveys" active={isActive(`${projectBase}/surveys`)} disabled={!canViewSurveys} tooltip={PERMISSION_REQUIRED_TOOLTIP.surveys} />
                 <NavItem to={`${projectBase}/subjects`} icon={<IconSubjects />} label="Subjects" active={isActive(`${projectBase}/subjects`)} disabled={!canManageMembers} tooltip={PERMISSION_REQUIRED_TOOLTIP.subjects} />
-                <NavItem to={`${projectBase}/members`} icon={<IconMembers />} label="Members" active={isActive(`${projectBase}/members`)} disabled={!canManageMembers} tooltip={PERMISSION_REQUIRED_TOOLTIP.members} />
-                <NavItem to={`${projectBase}/roles`} icon={<IconRoles />} label="Roles" active={isActive(`${projectBase}/roles`)} disabled={!canManageRoles} tooltip={PERMISSION_REQUIRED_TOOLTIP.roles} />
+                <NavItem to={`${projectBase}/members`} icon={<IconMembers />} label="Team &amp; roles" active={isActive(`${projectBase}/members`)} disabled={!canManageMembers && !canManageRoles} tooltip={PERMISSION_REQUIRED_TOOLTIP.team} />
                 <NavItem to={`${projectBase}/settings`} icon={<IconSettings />} label="Settings" active={isActive(`${projectBase}/settings`)} disabled={!canEditSettings && !canDeleteProject} tooltip={PERMISSION_REQUIRED_TOOLTIP.settings} />
               </NavSection>
             </>

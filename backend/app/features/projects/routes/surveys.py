@@ -10,6 +10,7 @@ from app.database.native import DbConnection
 from app.features.projects.schemas import (
     CreateSurveyRoleRequest,
     SetSurveyRoleRequest,
+    SurveyAssignmentResponse,
     SurveyMemberResponse,
     SurveyRoleResponse,
     UpdateSurveyRoleRequest,
@@ -54,6 +55,12 @@ survey_role_router = Router(
 )
 
 
+@get(ROUTE + "/survey-assignments", opt=MANAGE_MEMBERS)
+async def list_project_assignments(project_id: PathProjectId, core_conn: DbConnection) -> list[SurveyAssignmentResponse]:
+    """Survey role assignments across the project, without duplicating member details."""
+    return await members.list_project_assignments(core_conn, project_id)
+
+
 @get(ROUTE + "/surveys/{survey_id:int}/members", opt=MANAGE_MEMBERS)
 async def list_members(project_id: PathProjectId, survey_id: PathSurveyId, core_conn: DbConnection) -> list[SurveyMemberResponse]:
     """The members holding a role on the survey, earliest assigned first."""
@@ -79,7 +86,7 @@ async def remove_role(project_id: PathProjectId, survey_id: PathSurveyId, member
 
 survey_member_router = Router(
     path="",
-    route_handlers=[list_members, set_role, remove_role],
+    route_handlers=[list_project_assignments, list_members, set_role, remove_role],
     guards=[require_permission],
     tags=["Survey members"],
 )

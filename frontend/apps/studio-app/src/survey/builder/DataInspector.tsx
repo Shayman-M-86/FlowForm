@@ -22,14 +22,16 @@ type DataTab = 'definition' | 'response' | 'answers'
  * not rewrite the other.
  */
 export function DataInspector({
+  initialTab = 'definition',
   store,
   onClose,
 }: {
+  initialTab?: DataTab
   store: InspectorStore
   onClose: () => void
 }) {
   const { survey, response, resetEverything, clearResponse } = store
-  const [tab, setTab] = useState<DataTab>('definition')
+  const [tab, setTab] = useState<DataTab>(initialTab)
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
@@ -47,7 +49,7 @@ export function DataInspector({
   const responseJson = useMemo(() => JSON.stringify(response, null, 2), [response])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-90 flex justify-end">
       <div
         className="absolute inset-0 bg-overlay-scrim"
         onClick={onClose}

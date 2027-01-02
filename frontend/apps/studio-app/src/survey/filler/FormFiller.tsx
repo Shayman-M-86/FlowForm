@@ -12,7 +12,7 @@ import type { SurveySection } from '../model/survey'
 import { isInputBlock } from '../model/survey'
 import type { AnswerValue } from '../model/response'
 import { getAnswerValue, isAnswerEmpty } from '../model/response'
-import { isFieldVisible } from '../model/conditions'
+import { visibleSections as getVisibleSections } from '../model/visibleSections'
 import { validateAnswer } from '../utils/validation'
 import type { FormFillerController } from '../contracts/surfaces'
 import { RenderedBlock } from './RenderedBlock'
@@ -25,6 +25,7 @@ export type MobileFrame = 'none' | 'device'
 
 export interface FormFillerProps {
   controller: FormFillerController
+  workspace?: { step: number; onStep: (index: number) => void }
   layout?: FormFillerLayout
   mobileFrame?: MobileFrame
   className?: string
@@ -42,6 +43,7 @@ export interface FormFillerProps {
  */
 export function FormFiller({
   controller,
+  workspace,
   layout = 'responsive',
   mobileFrame = 'none',
   className,
@@ -60,11 +62,12 @@ export function FormFiller({
       {resolvedLayout === 'mobile' ? (
         <MobileSurvey
           store={controller}
+          workspace={workspace}
           framed={mobileFrame === 'device'}
           completionDetails={completionDetails}
         />
       ) : (
-        <DesktopSurvey store={controller} completionDetails={completionDetails} />
+        <DesktopSurvey inWorkspace={!!workspace} store={controller} completionDetails={completionDetails} />
       )}
     </div>
   )
@@ -93,16 +96,7 @@ function useSurveyRun(store: FormFillerController) {
   const [touched, setTouched] = useState<Set<string>>(new Set())
 
   /** Sections with their currently visible blocks, recomputed on every answer. */
-  const visibleSections = useMemo(
-    () =>
-      survey.document.sections.map((section) => ({
-        section,
-        blocks: section.blocks.filter(
-          (block) => !isInputBlock(block) || isFieldVisible(block.field, response),
-        ),
-      })),
-    [survey, response],
-  )
+  const visibleSections = useMemo(() => getVisibleSections(survey, response), [survey, response])
 
   const visibleFields = useMemo(
     () =>
@@ -175,9 +169,11 @@ function focusFirstError(fieldIds: string[]) {
 /* ------------------------------------------------------------------ */
 
 function DesktopSurvey({
+  inWorkspace,
   store,
   completionDetails,
 }: {
+  inWorkspace: boolean
   store: FormFillerController
   completionDetails?: ReactNode
 }) {
@@ -199,51 +195,31 @@ function DesktopSurvey({
   }
 
   return (
-    <div className="ff-form-filler ff-scroll h-full overflow-y-auto bg-background">
-      <div className="sticky top-0 z-10 ff-divider-bottom bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-response items-center gap-4 px-6 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-3">
-              <p className="truncate text-ui-sm font-medium text-foreground">{survey.title}</p>
-              <p className="shrink-0 text-caption text-muted-foreground tabular-nums">
-                {run.answeredCount} of {run.visibleFields.length} answered
-              </p>
-            </div>
-            <div
-              role="progressbar"
-              aria-valuenow={run.progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Survey progress"
-              className="mt-1.5 h-1 overflow-hidden rounded-full bg-border"
-            >
-              <div
-                className="ff-progress-fill h-full rounded-full bg-primary"
-                style={{ width: `${run.progress}%` }}
-              />
-            </div>
+    <div data-preview-scroll className="ff-form-filler ff-scroll h-full overflow-y-auto bg-background">
+      <div className={inWorkspace ? 'pt-6' : 'sticky top-0 z-10 ff-divider-bottom bg-background/90 py-3 backdrop-blur'}>
+        <div className="ff-document-width">
+          <div className={cx('flex items-center gap-3', inWorkspace && 'h-4')}>
+            {inWorkspace ? <span className="flex-1 ff-type-section-label text-muted-foreground">Preview</span>
+              : <p className="min-w-0 flex-1 truncate text-ui-sm font-medium text-foreground">{survey.title}</p>}
+            <SavedIndicator visible={justSaved} />
+            <p className="shrink-0 text-caption text-muted-foreground tabular-nums">
+              {run.answeredCount} of {run.visibleFields.length} answered
+            </p>
           </div>
-          <SavedIndicator visible={justSaved} />
+          {inWorkspace && <h1 className="mt-1 min-h-[calc(var(--ff-leading-display)+1px)] text-display font-semibold break-words">{survey.title}</h1>}
+          <div role="progressbar" aria-valuenow={run.progress} aria-valuemin={0} aria-valuemax={100}
+            aria-label="Survey progress" className="mt-1.5 h-1 overflow-hidden rounded-full bg-border">
+            <div className="ff-progress-fill h-full rounded-full bg-primary" style={{ width: `${run.progress}%` }} />
+          </div>
         </div>
       </div>
-
-      <div className="mx-auto max-w-response px-6 py-10">
-        <div className="space-y-12">
-          {run.visibleSections.map(({ section, blocks }, index) =>
-            blocks.length === 0 ? null : (
-              <section key={section.id} aria-labelledby={`section-${section.id}`}>
-                {/*
-                  The opening section carries the document's own heading and
-                  intro copy, so repeating its section title and description
-                  above that would read as duplication.
-                */}
-                {index > 0 && (
-                  <div className="mb-8 ff-divider-top pt-8">
-                    <SectionHeading section={section} />
-                  </div>
-                )}
-
-                <div className="space-y-8">
+      <div className={cx('ff-document-width pb-6', inWorkspace ? 'pt-2.5' : 'pt-6')}>
+        <div className="space-y-7">
+          {run.visibleSections.map(({ section, blocks }, index) => (
+              <section key={section.id} data-preview-section={section.id} aria-labelledby={`section-${section.id}`}
+                className="rounded-xl border bg-card shadow-sm">
+                <SectionHeading section={section} number={index + 1} />
+                <div className="space-y-8 px-5 py-6 sm:px-9 sm:py-8">
                   {blocks.map((block) => (
                     <RenderedBlock
                       key={block.id}
@@ -293,14 +269,15 @@ function DesktopSurvey({
   )
 }
 
-function SectionHeading({ section }: { section: SurveySection }) {
+function SectionHeading({ section, number }: { section: SurveySection; number: number }) {
   return (
-    <div className="mb-6">
+    <div className="ff-divider-bottom px-5 py-5 sm:px-9">
+      <p className="ff-type-overline text-muted-foreground">Section {number}</p>
       <h2
         id={`section-${section.id}`}
         className="ff-type-section-title text-foreground"
       >
-        {section.title}
+        {section.title || 'Untitled section'}
       </h2>
       {section.description && (
         <p className="mt-1.5 text-body-lg text-soft-foreground">
@@ -316,22 +293,26 @@ function SectionHeading({ section }: { section: SurveySection }) {
 /* ------------------------------------------------------------------ */
 
 function MobileSurvey({
+  workspace,
   store,
   framed,
   completionDetails,
 }: {
   store: FormFillerController
+  workspace?: FormFillerProps['workspace']
   framed: boolean
   completionDetails?: ReactNode
 }) {
   const { response, completeResponse, answerSavedAt } = store
   const run = useSurveyRun(store)
   const justSaved = useRecentlySaved(answerSavedAt)
-  const [stepIndex, setStepIndex] = useState(0)
+  const [localStep, setLocalStep] = useState(0)
+  const stepIndex = workspace?.step ?? localStep
+  const setStepIndex = workspace?.onStep ?? setLocalStep
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // A section with no visible content would be an empty step, so skip them.
-  const steps = run.visibleSections.filter((entry) => entry.blocks.length > 0)
+  const steps = run.visibleSections
   const safeIndex = Math.min(stepIndex, Math.max(0, steps.length - 1))
   const step = steps[safeIndex]
 

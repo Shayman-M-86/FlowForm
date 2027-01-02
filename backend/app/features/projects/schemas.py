@@ -21,6 +21,7 @@ from app.models.schema.types import (
     RoleDescription,
     RoleName,
     Slug,
+    SurveyId,
     SurveyRoleId,
     Timestamp,
     UserId,
@@ -167,3 +168,9 @@ class SurveyMemberResponse(msgspec.Struct):
     display_name: DisplayName | None
     role_id: SurveyRoleId
     assigned_at: Timestamp
+
+
+class SurveyAssignmentResponse(msgspec.Struct):
+    survey_id: SurveyId
+    membership_id: MembershipId
+    role_id: SurveyRoleId

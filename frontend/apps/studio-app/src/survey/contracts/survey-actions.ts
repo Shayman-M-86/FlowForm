@@ -17,6 +17,7 @@ export type SurveyAction =
       patch: Partial<Omit<SurveySection, 'id' | 'blocks'>>
     }
   | { type: 'section.remove'; sectionId: SectionId }
+  | { type: 'section.moveTo'; sectionId: SectionId; index: number }
   | { type: 'section.move'; sectionId: SectionId; direction: -1 | 1 }
   | { type: 'block.add'; sectionId: SectionId; index: number; block: SurveyBlock }
   | { type: 'block.update'; blockId: BlockId; block: SurveyBlock }

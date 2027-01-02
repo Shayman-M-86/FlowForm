@@ -29,8 +29,7 @@ export function nextDefaultSurveyName(existing: Array<{ title: string; public_sl
 
 const DEFAULT_LINK_NAMES = {
   general_link: 'General Link',
-  private_invite_link: 'Private Invite Link',
-  authenticated_assigned_link: 'Authenticated Assigned Link',
+  assigned_link: 'Assigned Link',
 } as const
 
 export type DefaultNamedLinkType = keyof typeof DEFAULT_LINK_NAMES

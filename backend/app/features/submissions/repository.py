@@ -6,9 +6,10 @@ import msgspec
 from asyncpg import Connection
 
 from app.features.submissions.schemas import ExportFields, SubmissionSessionSummary
+from app.models.schema.enums import SubmissionSessionStatus
 from app.models.schema.recovery import SessionMaterial
 from app.models.schema.survey_document.types import SurveyFieldKey
-from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
+from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId, Timestamp
 
 _LIST_SESSIONS = """
     SELECT s.id, v.version_number, s.project_subject_id AS subject_id, s.link_id, s.session_status AS status,
@@ -16,20 +17,30 @@ _LIST_SESSIONS = """
     FROM submission_sessions s
     JOIN survey_versions v ON v.survey_id = s.survey_id AND v.id = s.survey_version_id
     WHERE s.project_id = $1 AND s.survey_id = $2
+      AND ($5::text IS NULL OR s.session_status = $5)
     ORDER BY s.started_at DESC, s.id OFFSET $3 LIMIT $4
 """
 
 
-async def list_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int) -> list[SubmissionSessionSummary]:
-    rows = await conn.fetch(_LIST_SESSIONS, project_id, survey_id, offset, limit)
+async def list_sessions(
+    conn: Connection, project_id: ProjectId, survey_id: SurveyId, offset: int, limit: int, status: SubmissionSessionStatus | None
+) -> list[SubmissionSessionSummary]:
+    rows = await conn.fetch(_LIST_SESSIONS, project_id, survey_id, offset, limit, status)
     return [SubmissionSessionSummary(**row) for row in rows]
 
 
-_COUNT_SESSIONS = "SELECT count(*) FROM submission_sessions WHERE project_id = $1 AND survey_id = $2"
+_COUNT_SESSIONS = """
+    SELECT count(*) FILTER (WHERE session_status = 'completed') AS completed,
+           count(*) FILTER (WHERE session_status = 'in_progress') AS in_progress,
+           count(*) FILTER (WHERE session_status = 'abandoned') AS abandoned,
+           max(coalesce(completed_at, started_at)) AS last_activity
+    FROM submission_sessions WHERE project_id = $1 AND survey_id = $2
+"""
 
 
-async def count_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> int:
-    return await conn.fetchval(_COUNT_SESSIONS, project_id, survey_id) or 0
+async def count_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> tuple[dict[SubmissionSessionStatus, int], Timestamp | None]:
+    row = await conn.fetchrow(_COUNT_SESSIONS, project_id, survey_id)
+    return {"completed": row["completed"], "in_progress": row["in_progress"], "abandoned": row["abandoned"]}, row["last_activity"]
 
 
 _MATERIAL = """

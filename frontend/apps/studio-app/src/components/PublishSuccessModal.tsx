@@ -7,7 +7,7 @@ import './PublishSuccessModal.css'
 type PublishSuccessModalProps = {
   open: boolean
   canCreateLink: boolean
-  requiresLinkOnly: boolean
+  canViewResponses: boolean
   onClose: () => void
   onCreateLink: () => Promise<string>
   onViewResponses: () => void
@@ -16,7 +16,7 @@ type PublishSuccessModalProps = {
 export function PublishSuccessModal({
   open,
   canCreateLink,
-  requiresLinkOnly,
+  canViewResponses,
   onClose,
   onCreateLink,
   onViewResponses,
@@ -53,9 +53,11 @@ export function PublishSuccessModal({
           <Button type="button" variant="secondary" size="sm" disabled={isCreating} onClick={onClose}>
             Done
           </Button>
-          <Button type="button" variant="primary" size="sm" disabled={isCreating} onClick={onViewResponses}>
-            View Live Responses
-          </Button>
+          {canViewResponses && (
+            <Button type="button" variant="primary" size="sm" disabled={isCreating} onClick={onViewResponses}>
+              View Live Responses
+            </Button>
+          )}
         </div>
       )}
     >
@@ -81,7 +83,6 @@ export function PublishSuccessModal({
             </Button>
             <p className="max-w-sm text-xs text-muted-foreground">
               Anyone with a general link can open the survey.
-              {requiresLinkOnly && ' Creating one will switch this survey to Link only access.'}
               {!canCreateLink && ' Survey edit permission is required to create a link.'}
             </p>
           </div>

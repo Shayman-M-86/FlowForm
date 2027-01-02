@@ -18,7 +18,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
     'bg-primary text-primary-foreground ff-border-width-ui border-primary hover:bg-primary-saturated disabled:hover:bg-primary',
   secondary:
-    'bg-card text-foreground ff-border-control hover:bg-muted disabled:hover:bg-card',
+    'bg-muted text-foreground ff-border-control hover:bg-primary-muted disabled:hover:bg-muted',
   ghost:
     'bg-transparent text-soft-foreground ff-border-width-ui border-transparent hover:bg-interaction-hover hover:text-foreground disabled:hover:bg-transparent',
   destructive:
@@ -231,8 +231,20 @@ export function AutoTextarea({
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    node.style.height = 'auto'
-    node.style.height = `${node.scrollHeight}px`
+    const fit = () => {
+      node.style.height = 'auto'
+      node.style.height = `${node.scrollHeight}px`
+    }
+    fit()
+    if (typeof ResizeObserver === 'undefined') return
+    let width = node.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (width === node.clientWidth) return
+      width = node.clientWidth
+      fit()
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
   }, [value])
 
   return (

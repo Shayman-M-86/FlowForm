@@ -431,3 +431,15 @@ export function createBlock(type: ContentTypeId): SurveyBlock | null {
       return null
   }
 }
+
+export function searchContent(query: string) {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return CONTENT_TYPES
+
+  return CONTENT_TYPES.filter((type) => {
+    const haystack = [type.label, type.description, type.group, ...type.keywords]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(needle)
+  })
+}

@@ -1,16 +1,16 @@
-import { Badge, Button, Input, LargeInput, Modal, Tooltip } from '@flowform/ui'
+import { Button, Input, LargeInput, Modal, Tooltip } from '@flowform/ui'
 import { PERMISSION_LABEL, PERMISSION_TOOLTIP, type PermissionGroup, type PermissionKey } from './roleDefinitions'
 import { useRenderDebug } from '@/debug/useRenderDebug'
 
 export type RoleEditorState = {
-  id: string
-  custom: boolean
   name: string
   description: string
   permissions: Set<PermissionKey>
 }
 
 interface RoleEditorModalProps {
+  scope: string
+  error: string
   role: RoleEditorState | null
   onClose: () => void
   onChange: (role: RoleEditorState) => void
@@ -18,12 +18,13 @@ interface RoleEditorModalProps {
   onDelete?: () => void
   isNew?: boolean
   permissionGroups: PermissionGroup[]
-  showDescription?: boolean
   isSaving?: boolean
   isDeleting?: boolean
 }
 
 export function RoleEditorModal({
+  scope,
+  error,
   role,
   onClose,
   onChange,
@@ -31,11 +32,10 @@ export function RoleEditorModal({
   onDelete,
   isNew = false,
   permissionGroups,
-  showDescription = true,
   isSaving = false,
   isDeleting = false,
 }: RoleEditorModalProps) {
-  useRenderDebug('RoleEditorModal', { role, onClose, onChange, onSave, onDelete, isNew, permissionGroups, showDescription, isSaving, isDeleting })
+  useRenderDebug('RoleEditorModal', { role, onClose, onChange, onSave, onDelete, isNew, permissionGroups, isSaving, isDeleting })
   const togglePermission = (permission: PermissionKey) => {
     if (!role) return
     const permissions = new Set(role.permissions)
@@ -48,12 +48,12 @@ export function RoleEditorModal({
     <Modal
       open={Boolean(role)}
       onClose={onClose}
-      title={isNew ? "New role" : "Edit role"}
+      title={`${isNew ? "New" : "Edit"} ${scope} role`}
       width={760}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose} className="mr-auto">Cancel</Button>
-          {!isNew && role?.custom && onDelete && (
+          {!isNew && onDelete && (
             <Button variant="danger" onClick={onDelete} disabled={isDeleting || isSaving}>Delete</Button>
           )}
           <Button
@@ -68,34 +68,11 @@ export function RoleEditorModal({
     >
       {role && (
         <div className="grid gap-5">
-          <div className="grid gap-3  p-1">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <Input
-                  label="Role name"
-                  type="text"
-                  value={role.name}
-                  onChange={(e) => onChange({ ...role, name: e.target.value })}
-                  placeholder="Role name"
-                />
-                <div className="mt-2">
-                  <Badge variant={role.custom ? 'accent' : 'muted'} size="xxs">
-                    {role.custom ? 'Custom' : 'Default'}
-                  </Badge>
-                </div>
-              </div>
-            </div>
-            {showDescription && (
-              <LargeInput
-                label="Description"
-                rows={3}
-                value={role.description}
-                onChange={(e) => onChange({ ...role, description: e.target.value })}
-                placeholder="Role description"
-              />
-            )}
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Input label="Role name" value={role.name} onChange={event => onChange({ ...role, name: event.target.value })} />
+          <LargeInput label="Description" rows={3} value={role.description}
+            onChange={event => onChange({ ...role, description: event.target.value })} />
+          <div className={scope === 'survey' ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-4 sm:grid-cols-3'}>
             {permissionGroups.map((group) => (
               <section key={group.label} className="rounded-xl border border-border p-4">
                 <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">

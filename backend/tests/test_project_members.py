@@ -10,9 +10,9 @@ import msgspec
 import pytest
 
 from app.features.projects.errors import MemberNotFoundError, MemberSelfActionError, OwnerProtectedError, ProjectRoleNotFoundError
-from app.features.projects.schemas import MemberResponse, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, SurveyAssignmentResponse, UpdateMemberRequest
 from app.features.projects.services import members as service
-from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, UserId
+from app.models.schema.types import MembershipId, ProjectId, ProjectRoleId, SurveyId, SurveyRoleId, UserId
 from tests.conftest import Transaction, connection
 
 ACTOR = UserId(UUID(int=101))
@@ -216,3 +216,15 @@ def test_only_an_existing_custom_role_is_assigned(member_repository):
             update(transaction, UpdateMemberRequest(role_id=ProjectRoleId(8)))
         assert member_repository["calls"] == ["get member", "get role"]
         assert transaction.outcome == "rolled back"
+
+
+def test_project_survey_assignments_require_manage_members(client, granted, monkeypatch):
+    async def assignments(conn, project_id):
+        assert project_id == 1
+        return [SurveyAssignmentResponse(SurveyId(3), MembershipId(9), SurveyRoleId(2))]
+
+    monkeypatch.setattr(service, "list_project_assignments", assignments)
+    path = "/api/v1/projects/1/survey-assignments"
+    assert request(client, "GET", path).json() == [{"survey_id": 3, "membership_id": 9, "role_id": 2}]
+    granted.clear()
+    assert request(client, "GET", path).status_code == 403

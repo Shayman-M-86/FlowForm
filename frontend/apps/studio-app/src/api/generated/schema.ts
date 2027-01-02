@@ -491,6 +491,23 @@ export interface paths {
         patch: operations["ApiV1ProjectsProjectIdSubjectsSubjectIdUpdateSubject"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/survey-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ListProjectAssignments */
+        get: operations["ApiV1ProjectsProjectIdSurveyAssignmentsListProjectAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/survey-roles": {
         parameters: {
             query?: never;
@@ -1692,7 +1709,11 @@ export interface components {
         };
         /** SubmissionSessionPageResponse */
         SubmissionSessionPageResponse: {
+            counts: {
+                [key: string]: number;
+            };
             items: components["schemas"]["SubmissionSessionSummary"][];
+            last_activity: string | null;
             page: number;
             page_size: number;
             total: number;
@@ -1731,6 +1752,12 @@ export interface components {
              */
             expires_at: string;
             token: string;
+        };
+        /** SurveyAssignmentResponse */
+        SurveyAssignmentResponse: {
+            membership_id: number;
+            role_id: number;
+            survey_id: number;
         };
         /** SurveyContent */
         SurveyContent: {
@@ -2045,6 +2072,7 @@ export type SubmissionSessionPageResponse = components['schemas']['SubmissionSes
 export type SubmissionSessionSummary = components['schemas']['SubmissionSessionSummary'];
 export type SubmissionSnapshot = components['schemas']['SubmissionSnapshot'];
 export type SurveyAccessToken = components['schemas']['SurveyAccessToken'];
+export type SurveyAssignmentResponse = components['schemas']['SurveyAssignmentResponse'];
 export type SurveyContent = components['schemas']['SurveyContent'];
 export type SurveyField = components['schemas']['SurveyField'];
 export type SurveyMemberResponse = components['schemas']['SurveyMemberResponse'];
@@ -4314,6 +4342,64 @@ export interface operations {
             };
         };
     };
+    ApiV1ProjectsProjectIdSurveyAssignmentsListProjectAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request fulfilled, document follows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyAssignmentResponse"][];
+                };
+            };
+            /** @description Invalid input: each failure is listed under extra. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description A missing or invalid bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The caller may not perform this operation. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Any other error: the status says which (404, 409, 422, 503, 500). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ApiV1ProjectsProjectIdSurveyRolesListRoles: {
         parameters: {
             query?: never;
@@ -5525,6 +5611,7 @@ export interface operations {
             query?: {
                 page?: number;
                 page_size?: number;
+                status?: ("in_progress" | "completed" | "abandoned") | null;
             };
             header?: never;
             path: {

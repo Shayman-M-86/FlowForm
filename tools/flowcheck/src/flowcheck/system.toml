@@ -391,6 +391,11 @@ produces = ["SurveyRoleId", "ProjectId"]
 requires = ["authenticated", "authorized"]
 effects = ["write:survey_roles"]
 
+[operations."GET /api/v1/projects/{project_id}/survey-assignments"]
+requires = ["authenticated", "authorized"]
+effects = ["read:survey_membership_roles"]
+produces = ["SurveyId", "MembershipId", "SurveyRoleId"]
+
 [operations."GET /api/v1/projects/{project_id}/surveys/{survey_id}/members"]
 requires = ["authenticated", "authorized"]
 effects = ["read:surveys", "read:survey_membership_roles", "read:project_memberships", "read:users"]

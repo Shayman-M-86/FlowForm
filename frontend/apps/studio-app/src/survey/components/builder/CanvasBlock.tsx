@@ -28,13 +28,6 @@ import { useDismissable } from '../shared/hooks'
 import { cx } from '../shared/utils'
 import { ContextualToolbar, ToolbarSeparator } from '../shared/ContextualToolbar'
 
-/**
- * A single content item as it appears on the editing canvas.
- *
- * The document reads as a document: unselected content has no border, no card
- * and no chrome. Selection adds a soft outline, a small type label and the
- * contextual actions — nothing is permanently boxed.
- */
 export function CanvasBlock({
   block,
   survey,
@@ -57,12 +50,16 @@ export function CanvasBlock({
   onOpenSettings: () => void
 }) {
   const descriptor = describeBlock(block)
+  const TypeIcon = descriptor.icon
+  const wasSelected = useRef(selected)
   const rootRef = useRef<HTMLDivElement>(null)
 
   // When selection comes from the outline, bring the content into view. The
   // guard keeps a click inside the canvas from scrolling under the pointer.
   useEffect(() => {
-    if (!selected) return
+    const newlySelected = selected && !wasSelected.current
+    wasSelected.current = selected
+    if (!newlySelected) return
     const node = rootRef.current
     if (!node || node.contains(document.activeElement)) return
 
@@ -77,40 +74,25 @@ export function CanvasBlock({
       onClick={onSelect}
       onFocusCapture={onSelect}
       className={cx(
-        'group relative rounded-md px-3 py-2 transition-shadow duration-150',
+        'group relative rounded-lg px-3 py-3 sm:px-4 transition-shadow duration-150',
         selected
           ? 'bg-primary-muted/25 shadow-selected'
           : 'hover:bg-interaction-hover-subtle',
       )}
     >
-      {/* The toolbar shares this strip. On narrow screens it needs the whole
-          width, so the type label steps aside rather than sitting under it. */}
-      {selected && (
-        <div className="ff-animate-in absolute -top-2.5 left-3 z-10 hidden items-center gap-1 sm:flex">
-          <span className="rounded-xs ff-border-width-ui border-primary-border bg-card px-1.5 py-px ff-type-micro-label text-accent">
-            {descriptor.label}
-          </span>
-        </div>
-      )}
-
-      {/* Fixed to the right gutter, but centred on the block's own height so it
-          stays beside the content rather than drifting up on tall items. */}
-      <div
-        className={cx(
-          'absolute top-1/2 -right-9 flex -translate-y-1/2 flex-col items-center gap-0.5 transition-opacity',
-          selected ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:opacity-60',
-        )}
-      >
-        <span
-          aria-hidden="true"
-          className="flex h-6 w-6 cursor-grab items-center justify-center text-muted-foreground"
-        >
-          <GripVertical className="ff-icon" />
+      <div className="mb-2 flex items-center gap-2">
+        <span draggable data-move-block={block.id} title="Drag content"
+          className="cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing">
+          <GripVertical size={16} />
+        </span>
+        <span className={cx('flex items-center gap-1.5 text-caption font-medium',
+          selected ? 'text-primary-saturated' : 'text-muted-foreground')}>
+          <TypeIcon size={15} />{descriptor.label}
         </span>
       </div>
 
       {selected && (
-        <ContextualToolbar label="Content actions" className="-top-6 right-2">
+        <ContextualToolbar label="Content actions" className="-top-5 right-2 sm:top-1.5">
           {/* Below xl the inspector is not docked, so settings are reached
               from here instead. */}
           <IconButton
@@ -196,7 +178,7 @@ function BlockBody({
           onChange={(event) =>
             onChange({ ...block, content: { text: event.target.value } })
           }
-          className="w-full bg-transparent text-body text-soft-foreground placeholder:text-muted-foreground focus:outline-none"
+          className="w-full max-w-[76ch] bg-transparent text-body text-soft-foreground placeholder:text-muted-foreground focus:outline-none"
         />
       )
 

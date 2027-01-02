@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { Badge, Button, Card } from '@flowform/ui'
 import {
@@ -22,11 +22,10 @@ import { useVersionContent } from '@/api/hooks/versions'
 import { usePublicLinks } from '@/api/hooks/links'
 import { useSubmissions, type ResponseStatus } from '@/api/hooks/results'
 import { useHasProjectPermission } from '@/api/hooks/permissions'
-import { SURVEY_ACCESS_MODES } from '@/lib/surveyAccessDesign'
+import { publicLinkStatus, SURVEY_ACCESS_MODES } from '@/lib/surveyAccessDesign'
 import { useRenderDebug } from '@/debug/useRenderDebug'
 
 /** Subjects sampled for the response breakdown (the API's maximum page size). */
-const RESPONSE_SAMPLE_SIZE = 100
 
 type Stage = 'empty' | 'draft' | 'live'
 type TabPath = 'builder' | 'access' | 'responses'
@@ -113,19 +112,14 @@ export function SurveyOverviewTab() {
   const draftQuestionCount = draft?.content?.sections.reduce((n, section) => n + section.blocks.filter(block => block.type === 'input').length, 0) ?? 0
 
   const { data: links = [] } = usePublicLinks(projectId || null, surveyId || null)
-  const activeLinkCount = links.filter((link) => link.is_active).length
+  const activeLinkCount = links.filter(link => publicLinkStatus(link) === 'active').length
 
-  const { data: results } = useSubmissions(canViewResults ? projectId : 0, surveyId, { pageSize: RESPONSE_SAMPLE_SIZE })
-  const responseStats = useMemo(() => {
-    const sessions = results?.items ?? []
-    const counts: Record<ResponseStatus, number> = { completed: 0, in_progress: 0, abandoned: 0 }
-    let lastActivity: string | null = null
-    for (const session of sessions) {
-      counts[session.status] += 1
-      if (!lastActivity || (session.completed_at ?? session.started_at) > lastActivity) lastActivity = (session.completed_at ?? session.started_at)
-    }
-    return { counts, sessions: sessions.length, subjects: results?.total ?? 0, lastActivity, sampled: (results?.total ?? 0) > RESPONSE_SAMPLE_SIZE }
-  }, [results])
+  const { data: results } = useSubmissions(canViewResults ? projectId : 0, surveyId, { pageSize: 1 })
+  const responseStats = {
+    sessions: results?.total ?? 0,
+    counts: results?.counts ?? { completed: 0, in_progress: 0, abandoned: 0 },
+    lastActivity: results?.last_activity,
+  }
 
   const goTo = (tab: TabPath, search?: { status: ResponseStatus }) =>
     void navigate({ to: `/projects/$slug/surveys/$surveySlug/${tab}`, params: { slug, surveySlug }, search })
@@ -213,8 +207,8 @@ export function SurveyOverviewTab() {
           />
           <Stat
             icon={Users}
-            label="Respondents"
-            value={canViewResults ? responseStats.subjects : '—'}
+            label="Responses"
+            value={canViewResults ? responseStats.sessions : '—'}
             detail={canViewResults ? (responseStats.lastActivity ? `Last activity ${formatRelative(responseStats.lastActivity)}` : 'None yet') : 'No results access'}
           />
         </div>
@@ -257,7 +251,7 @@ export function SurveyOverviewTab() {
                   </dl>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-muted-foreground">
-                      {responseStats.sampled ? `Breakdown of the first ${RESPONSE_SAMPLE_SIZE} sessions.` : `${responseStats.sessions} session${responseStats.sessions === 1 ? '' : 's'} in total.`}
+                      {`${responseStats.sessions} session${responseStats.sessions === 1 ? '' : 's'} in total.`}
                     </p>
                     {responseStats.counts.in_progress > 0 && (
                       <Button variant="secondary" size="sm" onClick={() => goTo('responses', { status: 'in_progress' })}>
@@ -281,7 +275,7 @@ export function SurveyOverviewTab() {
                 <ChecklistStep
                   done={hasAccessPath}
                   title="Choose who can respond"
-                  detail={hasAccessPath ? `${accessMode.label} · ${activeLinkCount} active link${activeLinkCount === 1 ? '' : 's'}` : 'Private surveys need an invite link before anyone can respond.'}
+                  detail={hasAccessPath ? `${accessMode.label} · ${activeLinkCount} active link${activeLinkCount === 1 ? '' : 's'}` : 'Create a general or assigned link so people can respond.'}
                   action={<Button variant="ghost" size="sm" onClick={() => goTo('access')}>Access</Button>}
                 />
                 <ChecklistStep
@@ -327,7 +321,7 @@ export function SurveyOverviewTab() {
               {survey?.public_slug && visibility === 'public' && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">Public URL</span>
-                  <span className="truncate font-mono text-xs text-foreground">/{survey.public_slug}</span>
+                  <span className="truncate font-mono text-xs text-foreground">/s/{survey.public_slug}</span>
                 </div>
               )}
             </div>

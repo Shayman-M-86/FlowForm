@@ -4,7 +4,8 @@ import { useContext, useState } from 'react'
 
 import type { SurveyBuilderController } from '../contracts/surfaces'
 import { Canvas } from '../components/builder/Canvas'
-import { Outline } from '../components/builder/Outline'
+import { Library } from '../components/builder/Library'
+import { useDocumentDrag } from './useDocumentDrag'
 import { Inspector, InspectorBody } from '../components/inspector/Inspector'
 import { BottomSheet, SlideOver } from '../components/shared/Overlay'
 import { cx } from '../components/shared/utils'
@@ -12,6 +13,7 @@ import { cx } from '../components/shared/utils'
 export interface SurveyBuilderProps {
   controller: SurveyBuilderController
   outlineInert?: boolean
+  inspectorHidden?: boolean
   className?: string
   /** Optional host/project context shown above the survey title. */
   contextLabel?: string
@@ -32,6 +34,7 @@ export interface SurveyBuilderProps {
 export function SurveyBuilder({
   controller,
   outlineInert,
+  inspectorHidden,
   className,
   contextLabel,
   outlineOpen = false,
@@ -39,6 +42,7 @@ export function SurveyBuilder({
   settingsOpen,
   onSettingsOpenChange,
 }: SurveyBuilderProps) {
+  const startDrag = useDocumentDrag(controller)
   const sidebar = useContext(SidebarSlot)
   const [internalSettingsOpen, setInternalSettingsOpen] = useState(false)
   const resolvedSettingsOpen = settingsOpen ?? internalSettingsOpen
@@ -49,14 +53,14 @@ export function SurveyBuilder({
   }
 
   return (
-    <div className={cx('ff-surface ff-survey-builder h-full min-h-0', className)}>
+    <div onDragStart={startDrag} className={cx('ff-surface ff-survey-builder h-full min-h-0', className)}>
       {sidebar && createPortal(
         <div inert={outlineInert} className="ff-surface hidden h-full md:block">
-          <Outline store={controller} />
+          <Library store={controller} />
         </div>,
         sidebar,
       )}
-      <div className="ff-builder-grid h-full">
+      <div className="ff-builder-grid h-full" data-wide={inspectorHidden}>
         <div className="min-h-0">
           <Canvas
             store={controller}
@@ -65,14 +69,14 @@ export function SurveyBuilder({
           />
         </div>
 
-        <div className="hidden min-h-0 xl:block">
+        <div className={cx("hidden min-h-0", !inspectorHidden && "xl:block")}>
           <Inspector store={controller} />
         </div>
       </div>
 
       {outlineOpen && (
         <SlideOver label="Document outline" onClose={() => onOutlineOpenChange?.(false)}>
-          <Outline
+          <Library
             store={controller}
             onNavigate={() => onOutlineOpenChange?.(false)}
           />

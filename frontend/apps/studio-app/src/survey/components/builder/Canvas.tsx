@@ -3,7 +3,8 @@ import { ChevronRight, GripVertical, Plus, SlidersHorizontal, Trash2 } from 'luc
 
 import type { SurveyBlock, SurveySection } from '../../model/survey'
 import type { SectionId } from '../../utils/ids'
-import { createBlock, type ContentTypeId } from '../../model/contentCatalogue'
+import { insertContent } from '../../builder/insertContent'
+import { type ContentTypeId } from '../../model/contentCatalogue'
 import type { SurveyBuilderController } from '../../contracts/surfaces'
 import { AddContentMenu } from './AddContentMenu'
 import { CanvasBlock } from './CanvasBlock'
@@ -12,12 +13,6 @@ import { AutoTextarea, Button, IconButton } from '../shared/ui'
 import { cx } from '../shared/utils'
 import { ContextualToolbar, ToolbarSeparator } from '../shared/ContextualToolbar'
 
-/**
- * The editing canvas.
- *
- * This is a document, not a dashboard: a single warm-white surface, a readable
- * measure, generous vertical rhythm, and no card around every question.
- */
 export function Canvas({
   store,
   contextLabel,
@@ -28,24 +23,15 @@ export function Canvas({
   /** Opens the inspector as a sheet, for viewports without the docked panel. */
   onOpenSettings: () => void
 }) {
-  const { survey, selection, dispatch, selectBlock, selectSection, collapsedSections } =
-    store
-
-  function insert(sectionId: SectionId, index: number, type: ContentTypeId) {
-    const block = createBlock(type)
-    if (!block) return
-    dispatch({ type: 'block.add', sectionId, index, block })
-    // Newly inserted content is selected immediately so the author can type.
-    selectBlock(sectionId, block.id)
-  }
+  const { survey, dispatch, collapsedSections } = store
 
   return (
-    <div className="ff-scroll h-full overflow-y-auto bg-background">
-      <div className="mx-auto w-full max-w-document px-2 py-9 md:px-10">
-        <div className="rounded-lg ff-border-subtle bg-card px-6 py-7 shadow-sm md:px-14 md:py-12">
+    <div data-canvas className="ff-scroll h-full overflow-y-auto bg-background">
+      <div className="ff-document-width py-6">
+        <div className="pb-8">
           <SurveyTitle store={store} contextLabel={contextLabel} />
 
-          <div className="mt-8 space-y-10">
+          <div className="mt-5 space-y-7">
             {survey.document.sections.map((section, sectionIndex) => (
               <SectionEditor
                 key={section.id}
@@ -54,34 +40,23 @@ export function Canvas({
                 sectionCount={survey.document.sections.length}
                 collapsed={collapsedSections.has(section.id)}
                 store={store}
-                onInsert={insert}
+                onInsert={(id, index, type) => insertContent(store, id, index, type)}
                 onOpenSettings={onOpenSettings}
               />
             ))}
           </div>
 
-          <div className="mt-10 ff-divider-top pt-6">
+          <div className="mt-5">
             <Button
               variant="ghost"
-              onClick={() => {
-                dispatch({ type: 'section.add' })
-                selectSection(
-                  survey.document.sections[survey.document.sections.length - 1]?.id ?? '',
-                )
-              }}
-              className="text-accent hover:bg-primary-muted hover:text-primary-saturated"
+              onClick={() => dispatch({ type: 'section.add' })}
+              className="w-full border border-dashed border-border text-primary-saturated hover:bg-primary-muted"
             >
               <Plus className="ff-icon" aria-hidden="true" />
               Add section
             </Button>
           </div>
         </div>
-
-        <p className="mt-4 px-1 text-center text-caption text-muted-foreground">
-          {selection.blockId
-            ? 'Selected content can be configured in the inspector on the right.'
-            : 'Select any content to configure it, or hover between items to add more.'}
-        </p>
       </div>
     </div>
   )
@@ -103,7 +78,7 @@ function SurveyTitle({
     // inside the document is selected any more.
     <div onClick={clearSelection}>
       {contextLabel && (
-        <p className="mb-1 ff-type-section-label text-muted-foreground">
+        <p className="mb-1 h-4 ff-type-section-label text-muted-foreground">
           {contextLabel}
         </p>
       )}
@@ -114,7 +89,7 @@ function SurveyTitle({
         onChange={(event) =>
           dispatch({ type: 'survey.setTitle', title: event.target.value })
         }
-        className="ff-document-title w-full bg-transparent text-display font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
+        className="ff-document-title block w-full bg-transparent text-display font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none"
       />
     </div>
   )
@@ -154,42 +129,28 @@ function SectionEditor({
   const sectionSelected = selection.sectionId === section.id && !selection.blockId
   const sectionSemiSelected =
     selection.sectionId === section.id && Boolean(selection.blockId)
-  // Something is selected, and it lives in a different section from this one.
-  const otherSectionHasSelection =
-    selection.sectionId !== null && selection.sectionId !== section.id
-
   return (
-    <section
+    <section data-section={section.id}
       className={cx(
-        'rounded-md transition-shadow duration-150',
-        sectionSelected && 'shadow-selected',
-        sectionSemiSelected && 'shadow-semi-selected',
+        'rounded-xl border bg-card shadow-sm transition-shadow duration-150',
+        sectionSelected && 'border-primary',
+        sectionSemiSelected && 'border-primary-border',
       )}
     >
       <header
-        className="group/section relative rounded-md px-2 pt-4"
+        className="group/section relative rounded-t-xl px-3 py-4 pr-10 sm:pl-5"
         onClick={() => selectSection(section.id)}
       >
-        {/* Moves the whole section, but anchored to the header rather than the
-            section's full height — a tall section's handle would otherwise
-            float somewhere beside its content. Mirrors the block grabber's
-            right-hand gutter placement. */}
-        {/*
-          Only a fully selected section keeps its handle on screen. While the
-          author is inside a block, the section is merely semi-selected and the
-          handle stays out of the way — still reachable on hover, so moving the
-          section never requires deselecting first.
-        */}
         <div
           className={cx(
-            'absolute top-1/2 -right-6 flex -translate-y-1/2 flex-col items-center gap-0.5 transition-opacity',
+            'absolute top-1/2 right-2 flex -translate-y-1/2 flex-col items-center gap-0.5 transition-opacity',
             sectionSelected
               ? 'opacity-100'
-              : 'opacity-0 group-hover/section:opacity-60',
+              : 'opacity-50 group-hover/section:opacity-100',
           )}
         >
           <span
-            aria-hidden="true"
+            draggable data-move-section={section.id} title="Drag section"
             className="flex h-6 w-6 cursor-grab items-center justify-center text-muted-foreground"
           >
             <GripVertical className="ff-icon" />
@@ -248,15 +209,9 @@ function SectionEditor({
             />
           </div>
 
-          {/* The item count is a standing property of the section, shown on the
-              right whether collapsed or not. It steps aside only when the
-              author is working inside a different section, so the count never
-              draws attention away from where the editing is happening. */}
-          {!otherSectionHasSelection && (
-            <span className="mt-0.5 shrink-0 text-caption whitespace-nowrap text-muted-foreground">
-              {section.blocks.length} {section.blocks.length === 1 ? 'item' : 'items'}
-            </span>
-          )}
+          <span className="mt-0.5 shrink-0 rounded-full bg-muted px-2 py-1 text-caption text-muted-foreground">
+            {section.blocks.length} {section.blocks.length === 1 ? 'item' : 'items'}
+          </span>
         </div>
 
         {/* Only on the selected section, matching how content behaves: the
@@ -291,7 +246,7 @@ function SectionEditor({
       </header>
 
       {!collapsed && (
-        <div className="mt-1 px-3">
+        <div className="ff-divider-top px-2 sm:px-5">
           <InsertPoint
             label={`Add content at the start of ${section.title}`}
             onInsert={(type) => onInsert(section.id, 0, type)}
@@ -299,7 +254,7 @@ function SectionEditor({
           />
 
           {section.blocks.map((block: SurveyBlock, index) => (
-            <div key={block.id}>
+            <div key={block.id} data-block={block.id}>
               <CanvasBlock
                 block={block}
                 survey={store.survey}
@@ -332,7 +287,7 @@ function SectionEditor({
               aria-expanded={addOpen}
               aria-haspopup="menu"
               onClick={() => setAddOpen((value) => !value)}
-              className="text-muted-foreground hover:text-accent"
+              className="text-primary-saturated hover:bg-primary-muted"
             >
               <Plus className="ff-icon-sm" aria-hidden="true" />
               Add content

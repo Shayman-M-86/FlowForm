@@ -1,4 +1,4 @@
-import { ArrowLeft, Braces, Menu } from 'lucide-react'
+import { ArrowLeft, Braces, Menu, PanelRight } from 'lucide-react'
 
 import { Link, useParams } from '@tanstack/react-router'
 import type { Workspace } from './useWorkspace'
@@ -13,13 +13,17 @@ import { Button, IconButton } from '../components/shared/ui'
 
 export function BuilderTopBar({
   store, saving, canPublish, save,
-  onOpenData,
+  inspectorHidden, onToggleInspector,
+  onFullscreen, onOpenData,
   onOpenOutline,
 }: {
   store: Workspace
   saving: boolean
   canPublish: boolean
   save: (publish: boolean) => void
+  inspectorHidden: boolean
+  onToggleInspector: () => void
+  onFullscreen: () => void
   onOpenData: () => void
   onOpenOutline: () => void
 }) {
@@ -44,8 +48,7 @@ export function BuilderTopBar({
       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
         {/* The outline is a docked panel from md upwards; below that it opens
             as a drawer from here. */}
-        {mode === 'builder' && (
-          <IconButton
+        <IconButton
             label="Open document outline"
             aria-haspopup="dialog"
             className="md:hidden"
@@ -53,7 +56,6 @@ export function BuilderTopBar({
           >
             <Menu className="ff-icon" />
           </IconButton>
-        )}
 
         <Link to="/projects/$slug/surveys/$surveySlug/overview" params={params}
           aria-label="Back to survey"
@@ -89,9 +91,14 @@ export function BuilderTopBar({
 
       <div className="contents md:flex md:items-center md:gap-1">
         <div className="order-last flex w-full items-center gap-1 md:order-none md:contents">
+          <span className="hidden xl:inline-flex">
+            <IconButton label={inspectorHidden ? 'Show properties' : 'Hide properties'} active={!inspectorHidden} onClick={onToggleInspector}>
+              <PanelRight className="ff-icon" />
+            </IconButton>
+          </span>
           <HistoryActions
-            canUndo={canUndo}
-            canRedo={canRedo}
+            canUndo={mode === 'builder' && canUndo}
+            canRedo={mode === 'builder' && canRedo}
             onUndo={undo}
             onRedo={redo}
           />
@@ -107,7 +114,9 @@ export function BuilderTopBar({
         <BuilderPreviewSwitch value={mode} onValueChange={setMode} />
 
         {mode === 'preview' && (
-          <PreviewDeviceSwitch value={device} onValueChange={setDevice} />
+          <span className={inspectorHidden ? '' : 'xl:hidden'}>
+            <PreviewDeviceSwitch value={device} onValueChange={setDevice} onFullscreen={onFullscreen} />
+          </span>
         )}
 
         <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden="true" />

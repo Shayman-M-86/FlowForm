@@ -37,7 +37,7 @@ export function Outline({
     <nav aria-label="Document outline" className="flex h-full flex-col bg-sidebar">
       <div className="flex items-center justify-between ff-divider-bottom px-3 py-2.5">
         <h2 className="ff-type-overline text-muted-foreground">
-          Outline
+          Sections
         </h2>
         <IconButton
           label="Add section"

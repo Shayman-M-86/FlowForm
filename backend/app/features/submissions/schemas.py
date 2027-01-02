@@ -47,6 +47,8 @@ def read_session(record: SessionMaterial) -> SubmissionSessionSummary:
 
 class SubmissionSessionPageResponse(PageResponse):
     items: list[SubmissionSessionSummary]
+    counts: dict[SubmissionSessionStatus, int]
+    last_activity: Timestamp | None
 
 
 class SubmissionResponse(msgspec.Struct):

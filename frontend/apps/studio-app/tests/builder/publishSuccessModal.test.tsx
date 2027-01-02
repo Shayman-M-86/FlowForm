@@ -26,7 +26,7 @@ describe('publish success modal', () => {
         <PublishSuccessModal
           open
           canCreateLink
-          requiresLinkOnly
+          canViewResponses={false}
           onClose={() => undefined}
           onCreateLink={onCreateLink}
           onViewResponses={() => undefined}
@@ -35,7 +35,7 @@ describe('publish success modal', () => {
     })
 
     expect(document.body.textContent).toContain('Congratulations! Your survey is live.')
-    expect(document.body.textContent).toContain('switch this survey to Link only access')
+    expect(document.body.textContent).not.toContain('View Live Responses')
     expect(onCreateLink).not.toHaveBeenCalled()
 
     const createButton = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('Create a general link'))
@@ -43,6 +43,8 @@ describe('publish success modal', () => {
     await act(async () => createButton?.click())
 
     expect(onCreateLink).toHaveBeenCalledOnce()
+    expect(document.body.textContent).toContain('Copy link')
+    expect(document.body.textContent).toContain('Download QR')
     expect(document.body.textContent).toContain(surveyUrl)
     expect(document.querySelector('[aria-label="QR code for the survey link"] svg')).not.toBeNull()
   })
@@ -62,7 +64,7 @@ describe('publish success modal', () => {
         <PublishSuccessModal
           open
           canCreateLink
-          requiresLinkOnly={false}
+          canViewResponses
           onClose={() => undefined}
           onCreateLink={async () => surveyUrl}
           onViewResponses={onViewResponses}

@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 
 import {
   CONTENT_GROUPS,
-  CONTENT_TYPES,
+  searchContent,
   type ContentTypeDescriptor,
   type ContentTypeId,
 } from '../../model/contentCatalogue'
@@ -32,17 +32,7 @@ export function AddContentMenu({
   const [activeIndex, setActiveIndex] = useState(0)
   const containerRef = useDismissable(true, onClose, triggerRef)
 
-  const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    if (!needle) return CONTENT_TYPES
-
-    return CONTENT_TYPES.filter((type) => {
-      const haystack = [type.label, type.description, type.group, ...type.keywords]
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(needle)
-    })
-  }, [query])
+  const matches = useMemo(() => searchContent(query), [query])
 
   // Only selectable rows participate in keyboard navigation.
   const selectable = useMemo(() => matches.filter((type) => type.available), [matches])

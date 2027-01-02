@@ -3,6 +3,7 @@ import type { BuilderSelection, BuilderView, PreviewDevice } from '../contracts/
 import type { SurveyAction } from '../contracts/survey-actions'
 import { commitAnswer, createResponse, type AnswerValue, type SurveyResponse } from '../model/response'
 import type { SurveyDefinition } from '../model/survey'
+import { repairDefaultKeys } from '../document'
 import { surveyReducer } from '../surveyReducer'
 import { uid } from '../utils/ids'
 
@@ -22,8 +23,9 @@ interface Session {
 function restore(key: string, revision: number): Session | null {
   try {
     const stored = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-    return stored?.revision === revision && stored.survey?.document?.sections && stored.response?.answers
-      ? stored : null
+    if (stored?.revision !== revision || !stored.survey?.document?.sections || !stored.response?.answers) return null
+    if (stored.dirty) repairDefaultKeys(stored.survey)
+    return stored
   } catch { return null }
 }
 

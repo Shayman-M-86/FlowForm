@@ -15,6 +15,7 @@ from app.features.submissions.schemas import (
 )
 from app.features.submissions.services.export import answer_rows, batch_snapshots, format_export
 from app.helpers import require
+from app.models.schema.enums import SubmissionSessionStatus
 from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
 from app.repositories import responses
 
@@ -25,10 +26,13 @@ class ResultService(FeatureService):
     def __init__(self, recovery: ResponseRecovery) -> None:
         self.recovery = recovery
 
-    async def list(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, page: int, page_size: int) -> SubmissionSessionPageResponse:
-        records = await repository.list_sessions(conn, project_id, survey_id, offset(page, page_size), page_size)
-        total = await repository.count_sessions(conn, project_id, survey_id)
-        return SubmissionSessionPageResponse(items=records, total=total, page=page, page_size=page_size)
+    async def list(
+        self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, page: int, page_size: int, status: SubmissionSessionStatus | None = None
+    ) -> SubmissionSessionPageResponse:
+        records = await repository.list_sessions(conn, project_id, survey_id, offset(page, page_size), page_size, status)
+        counts, last_activity = await repository.count_sessions(conn, project_id, survey_id)
+        total = counts[status] if status else sum(counts.values())
+        return SubmissionSessionPageResponse(items=records, total=total, page=page, page_size=page_size, counts=counts, last_activity=last_activity)
 
     async def get(
         self, conn: Connection, response_conn: Connection, project_id: ProjectId, survey_id: SurveyId, session_id: SubmissionSessionId

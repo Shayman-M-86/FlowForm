@@ -3,14 +3,34 @@ import { apiClient } from '@/api/client'
 import type { components } from '@/api/generated/schema'
 
 export type ResponseStatus = components['schemas']['SubmissionSessionSummary']['status']
-export function useSubmissions(projectId: number, surveyId: number, { page = 1, pageSize = 25 } = {}) {
+export type Session = components['schemas']['SubmissionSessionSummary']
+type ListOptions = { page?: number; pageSize?: number; status?: ResponseStatus; live?: boolean }
+
+export function useSubmissions(projectId: number, surveyId: number, { page = 1, pageSize = 25, status, live }: ListOptions = {}) {
   return useQuery({
-    queryKey: ['submissions', projectId, surveyId, page, pageSize],
+    queryKey: ['submissions', projectId, surveyId, page, pageSize, status],
     enabled: projectId > 0 && surveyId > 0,
-    refetchInterval: query => liveResultsPollInterval(query.state.data?.items),
+    refetchInterval: live ? query => liveResultsPollInterval(query.state.data?.items) : false,
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions', {
-        params: { path: { project_id: projectId, survey_id: surveyId }, query: { page, page_size: pageSize } },
+        params: { path: { project_id: projectId, survey_id: surveyId }, query: { page, page_size: pageSize, status } },
+      })
+      if (error) throw error
+      return data
+    },
+  })
+}
+
+export function useResponse(projectId: number, surveyId: number, sessionId: string, live: boolean) {
+  return useQuery({
+    queryKey: ['response', projectId, surveyId, sessionId],
+    gcTime: 0,
+    retry: false,
+    refetchInterval: query => live && !query.state.error && query.state.data?.session.status === 'in_progress'
+      ? LIVE_POLL_ACTIVE_MS : false,
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response', {
+        params: { path: { project_id: projectId, survey_id: surveyId, session_id: sessionId } },
       })
       if (error) throw error
       return data
@@ -68,8 +88,8 @@ export function useExportResults(projectId: number, surveyId: number) {
   })
 }
 
-export const LIVE_POLL_ACTIVE_MS = 1000
-export const LIVE_POLL_IDLE_MS = 3000
+export const LIVE_POLL_ACTIVE_MS = 3000
+export const LIVE_POLL_IDLE_MS = 10000
 export function liveResultsPollInterval(items?: Pick<components['schemas']['SubmissionSessionSummary'], 'status'>[]) {
   return items?.some(item => item.status === 'in_progress') ? LIVE_POLL_ACTIVE_MS : LIVE_POLL_IDLE_MS
 }

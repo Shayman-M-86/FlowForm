@@ -10,7 +10,7 @@ from app.features.projects.errors import (
     SurveyNotFoundError,
     SurveyRoleNotFoundError,
 )
-from app.features.projects.schemas import MemberResponse, SurveyMemberResponse, UpdateMemberRequest
+from app.features.projects.schemas import MemberResponse, SurveyAssignmentResponse, SurveyMemberResponse, UpdateMemberRequest
 from app.models.schema.types import MembershipId, ProjectId, SurveyId, SurveyRoleId
 
 MEMBER_CONSTRAINTS = {"fk_project_memberships_role_same_project": ProjectRoleNotFoundError}
@@ -120,3 +120,16 @@ _REMOVE_ROLE = """
 
 async def remove_role(conn: asyncpg.Connection, project_id: ProjectId, survey_id: SurveyId, membership_id: MembershipId) -> bool:
     return await conn.fetchval(_REMOVE_ROLE, project_id, survey_id, membership_id) is not None
+
+
+_LIST_PROJECT_ASSIGNMENTS = """
+    SELECT survey_id, membership_id, role_id
+    FROM survey_membership_roles
+    WHERE project_id = $1
+    ORDER BY survey_id, membership_id
+"""
+
+
+async def list_project_assignments(conn: asyncpg.Connection, project_id: ProjectId) -> list[SurveyAssignmentResponse]:
+    rows = await conn.fetch(_LIST_PROJECT_ASSIGNMENTS, project_id)
+    return [SurveyAssignmentResponse(**row) for row in rows]

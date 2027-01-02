@@ -1922,10 +1922,20 @@ components:
       type: object
     SubmissionSessionPageResponse:
       properties:
+        counts:
+          additionalProperties:
+            type: integer
+          type: object
         items:
           items:
             $ref: '#/components/schemas/SubmissionSessionSummary'
           type: array
+        last_activity:
+          oneOf:
+          - description: datetime with the constraint that the value must have timezone info
+            format: date-time
+            type: string
+          - type: 'null'
         page:
           type: integer
         page_size:
@@ -1933,7 +1943,9 @@ components:
         total:
           type: integer
       required:
+      - counts
       - items
+      - last_activity
       - page
       - page_size
       - total
@@ -2027,6 +2039,20 @@ components:
       - expires_at
       - token
       title: SurveyAccessToken
+      type: object
+    SurveyAssignmentResponse:
+      properties:
+        membership_id:
+          type: integer
+        role_id:
+          type: integer
+        survey_id:
+          type: integer
+      required:
+      - membership_id
+      - role_id
+      - survey_id
+      title: SurveyAssignmentResponse
       type: object
     SurveyContent:
       properties:
@@ -4715,6 +4741,59 @@ paths:
       - Subjects
       x-flowform-rbac:
         permission: project:manage_members
+  /api/v1/projects/{project_id}/survey-assignments:
+    get:
+      deprecated: false
+      operationId: ApiV1ProjectsProjectIdSurveyAssignmentsListProjectAssignments
+      parameters:
+      - deprecated: false
+        in: path
+        name: project_id
+        required: true
+        schema:
+          exclusiveMinimum: 0
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/SurveyAssignmentResponse'
+                type: array
+          description: Request fulfilled, document follows
+          headers: {}
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+          description: 'Invalid input: each failure is listed under extra.'
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: A missing or invalid bearer token.
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: The caller may not perform this operation.
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: 'Any other error: the status says which (404, 409, 422, 503, 500).'
+      security:
+      - BearerAuth: []
+      summary: ListProjectAssignments
+      tags:
+      - Survey members
+      x-flowform-rbac:
+        permission: project:manage_members
   /api/v1/projects/{project_id}/survey-roles:
     get:
       deprecated: false
@@ -5937,6 +6016,20 @@ paths:
           maximum: 100.0
           minimum: 1.0
           type: integer
+      - allowEmptyValue: false
+        allowReserved: false
+        deprecated: false
+        in: query
+        name: status
+        required: false
+        schema:
+          oneOf:
+          - enum:
+            - in_progress
+            - completed
+            - abandoned
+            type: string
+          - type: 'null'
       responses:
         '200':
           content:

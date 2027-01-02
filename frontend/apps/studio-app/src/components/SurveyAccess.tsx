@@ -82,7 +82,7 @@ export function SurveyAccessModeSelector({
           </Tooltip>
         )}
       </div>
-      <div className={compact ? 'grid gap-2' : 'grid gap-2 sm:grid-cols-3'}>
+      <div className={compact ? 'grid gap-2' : 'grid gap-2 sm:grid-cols-2'}>
         {SURVEY_ACCESS_MODE_IDS.map((mode) => {
           const definition = SURVEY_ACCESS_MODES[mode]
           const Icon = definition.icon
@@ -216,32 +216,10 @@ export function LinkOnlyAccessLinksPanel({
   )
 }
 
-export function PrivateAccessEmptyState({ onEnableLinkAccess }: { onEnableLinkAccess?: () => void }) {
-  const definition = SURVEY_ACCESS_MODES.private
-  const Icon = definition.icon
-
-  return (
-    <div className="flex flex-col gap-3 rounded-md border border-border bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Icon size={15} strokeWidth={2} aria-hidden="true" />
-          <span>{definition.sharingLabel}</span>
-        </p>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          {definition.description} Allowed: {accessEntryLabels(definition.allowedEntries)}.
-        </p>
-      </div>
-      <Button variant="secondary" size="sm" onClick={onEnableLinkAccess}>
-        Enable link access
-      </Button>
-    </div>
-  )
-}
-
 export function LinkStateBadge({
   state,
 }: {
-  state: 'active' | 'disabled' | 'expired' | 'emailBound'
+  state: 'active' | 'disabled' | 'expired' | 'emailBound' | 'completed'
 }) {
   const definition = SURVEY_ACCESS_CONCEPTS[state]
   const Icon = definition.icon

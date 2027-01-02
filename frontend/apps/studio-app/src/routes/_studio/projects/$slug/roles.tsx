@@ -1,15 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { RolesTab } from '@/pages/ProjectDashboardTabPages/RolesTab'
-import { ProjectPermissionGate } from '@/components/ProjectPermissionGate'
-
-function RolesTabRoute() {
-  return (
-    <ProjectPermissionGate anyOf={['project:manage_roles']}>
-      <RolesTab />
-    </ProjectPermissionGate>
-  )
-}
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/_studio/projects/$slug/roles')({
-  component: RolesTabRoute,
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/projects/$slug/members', params, search: { view: 'roles', selected: undefined }, replace: true })
+  },
 })

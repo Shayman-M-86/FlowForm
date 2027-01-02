@@ -2,24 +2,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/api/client'
 import { usePolicyQuery } from '@/lib/query/usePolicyQuery'
 import { QUERY_POLICIES } from '@/lib/query/queryPolicy'
-import type { components } from '@/api/generated/schema'
+import { permissionKeys } from './permissions'
 
-export type SurveyMemberRoleOut = components['schemas']['SurveyMemberResponse']
+const assignmentsKey = (projectId: number) => ['survey-assignments', 'project', projectId] as const
 
-const surveyMemberKeys = {
-  list: (projectId: number, surveyId: number) =>
-    ['survey-members', 'project', projectId, 'survey', surveyId] as const,
-}
-
-export function useSurveyMembers(projectId: number | null, surveyId: number | null) {
+export function useSurveyAssignments(projectId: number | null) {
   return usePolicyQuery({
-    queryKey: surveyMemberKeys.list(projectId ?? 0, surveyId ?? 0),
-    enabled: projectId != null && projectId > 0 && surveyId != null && surveyId > 0,
+    queryKey: assignmentsKey(projectId ?? 0),
+    enabled: !!projectId,
     queryFn: async () => {
-      const { data, error } = await apiClient.GET(
-        '/api/v1/projects/{project_id}/surveys/{survey_id}/members',
-        { params: { path: { project_id: projectId!, survey_id: surveyId! } } },
-      )
+      const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/survey-assignments', {
+        params: { path: { project_id: projectId! } },
+      })
       if (error) throw error
       return data
     },
@@ -27,67 +21,20 @@ export function useSurveyMembers(projectId: number | null, surveyId: number | nu
   })
 }
 
-export function useAssignSurveyMemberRole(projectId: number | null, surveyId: number | null) {
-  const queryClient = useQueryClient()
+export function useSetSurveyAssignment(projectId: number) {
+  const client = useQueryClient()
   return useMutation({
-    mutationFn: async (body: components['schemas']['SetSurveyRoleRequest'] & { membership_id: number }) => {
-      if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
-      const { data, error } = await apiClient.PUT(
-        '/api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
-        { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: body.membership_id } }, body: { role_id: body.role_id } },
-      )
-      if (error) throw error
-      return data
-    },
-    onSuccess: () => {
-      if (projectId != null && surveyId != null) {
-        void queryClient.invalidateQueries({ queryKey: surveyMemberKeys.list(projectId, surveyId) })
-      }
-    },
-  })
-}
-
-export function useUpdateSurveyMemberRole(projectId: number | null, surveyId: number | null) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async ({
-      membershipId,
-      body,
-    }: {
-      membershipId: number
-      body: components['schemas']['SetSurveyRoleRequest']
-    }) => {
-      if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
-      const { data, error } = await apiClient.PUT(
-        '/api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
-        { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: membershipId } }, body },
-      )
-      if (error) throw error
-      return data
-    },
-    onSuccess: () => {
-      if (projectId != null && surveyId != null) {
-        void queryClient.invalidateQueries({ queryKey: surveyMemberKeys.list(projectId, surveyId) })
-      }
-    },
-  })
-}
-
-export function useRemoveSurveyMemberRole(projectId: number | null, surveyId: number | null) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (membershipId: number) => {
-      if (projectId == null || surveyId == null) throw new Error('projectId and surveyId are required')
-      const { error } = await apiClient.DELETE(
-        '/api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}',
-        { params: { path: { project_id: projectId, survey_id: surveyId, membership_id: membershipId } } },
-      )
+    mutationFn: async ({ surveyId, memberId, roleId }: { surveyId: number; memberId: number; roleId: number | null }) => {
+      const params = { path: { project_id: projectId, survey_id: surveyId, membership_id: memberId } }
+      const url = '/api/v1/projects/{project_id}/surveys/{survey_id}/members/{membership_id}'
+      const { error } = roleId == null
+        ? await apiClient.DELETE(url, { params })
+        : await apiClient.PUT(url, { params, body: { role_id: roleId } })
       if (error) throw error
     },
-    onSuccess: () => {
-      if (projectId != null && surveyId != null) {
-        void queryClient.invalidateQueries({ queryKey: surveyMemberKeys.list(projectId, surveyId) })
-      }
-    },
+    onSuccess: (_, { surveyId }) => Promise.all([
+      client.invalidateQueries({ queryKey: assignmentsKey(projectId) }),
+      client.invalidateQueries({ queryKey: permissionKeys.survey(projectId, surveyId) }),
+    ]),
   })
 }

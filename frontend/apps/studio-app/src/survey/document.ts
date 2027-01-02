@@ -4,7 +4,7 @@ import { collectFields, hasOptions } from './model/survey'
 import type { SurveyResponse } from './model/response'
 import { isAnswerEmpty } from './model/response'
 import { isFieldVisible } from './model/conditions'
-import { isTypedUlid, uid } from './utils/ids'
+import { isTypedUlid, uid, uniqueKey } from './utils/ids'
 
 type ApiBlock = ApiSection['blocks'][number]
 type Field = SurveyField & { numericKey?: number }
@@ -26,6 +26,17 @@ function keys(items: (Field | Option)[], first: number) {
 
 function options(field: SurveyField) {
   return hasOptions(field.interaction) ? field.interaction.options : []
+}
+
+// Older tab drafts reused the catalogue default for every question.
+export function repairDefaultKeys(survey: SurveyDefinition) {
+  const fields = collectFields(survey)
+  const defaults = fields.filter(field => field.key === 'new_question')
+  const taken = new Set(fields.map(field => field.key.trim()))
+  for (const field of defaults.slice(1)) {
+    field.key = uniqueKey(field.key, taken)
+    taken.add(field.key)
+  }
 }
 
 // Allocate keys when a question or choice enters the draft so a later move
@@ -50,6 +61,13 @@ export function assignKeys(survey: SurveyDefinition): SurveyDefinition {
 
 export function serialize(survey: SurveyDefinition): SurveyContent {
   const fields = collectFields(survey)
+  const taken = new Set<string>()
+  for (const field of fields) {
+    const key = field.key.trim()
+    if (!key) throw Error(`Enter an export key for “${field.prompt}”.`)
+    if (taken.has(key)) throw Error(`Export key “${key}” is already used. Choose a unique key for “${field.prompt}”.`)
+    taken.add(key)
+  }
   const fieldKeys = keys(fields, 1)
   function condition(c: VisibilityCondition): Condition {
     const field = fields.find(f => f.id === c.fieldId)
@@ -70,7 +88,7 @@ export function serialize(survey: SurveyDefinition): SurveyContent {
     const max = v?.maxLength ?? v?.maxSelections ?? v?.max
     const visibility = field.behaviour.visibility
     const result = {
-      id: field.key, key: fieldKeys.get(field.id)!, prompt: field.prompt,
+      id: field.key.trim(), key: fieldKeys.get(field.id)!, prompt: field.prompt,
       description: field.description || field.helpText || undefined,
       behaviour: { visibility: visibility.mode === 'always' ? visibility : { mode: 'conditional' as const, condition: condition(visibility.condition) } },
     }

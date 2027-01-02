@@ -427,3 +427,15 @@ def test_removed_identity_claims_are_rejected(field, value):
     payload[field] = value
     with pytest.raises(InvalidSurveyAccessError):
         profile.verify(profile.sign(payload, expires_at=2**31))
+
+
+@pytest.mark.parametrize(("status", "total"), [(None, 41), ("completed", 30), ("in_progress", 11), ("abandoned", 0)])
+def test_session_filter_preserves_survey_counts(transaction, status, total):
+    transaction.fetch = AsyncMock(return_value=[])
+    now = datetime.now(UTC)
+    transaction.fetchrow = AsyncMock(return_value={"completed": 30, "in_progress": 11, "abandoned": 0, "last_activity": now})
+    result = asyncio.run(ResultService(AsyncMock()).list(transaction, 1, 2, 2, 25, status))
+    assert transaction.fetch.await_args.args[1:] == (1, 2, 25, 25, status)
+    assert result.total == total
+    assert result.counts == {"completed": 30, "in_progress": 11, "abandoned": 0}
+    assert result.last_activity == now

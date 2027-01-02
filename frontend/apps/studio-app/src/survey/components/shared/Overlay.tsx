@@ -93,7 +93,7 @@ export function BottomSheet({
   const panelRef = useModalBehaviour(onClose)
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end xl:hidden">
+    <div className="fixed inset-0 z-90 flex flex-col justify-end xl:hidden">
       <div
         className="ff-overlay-scrim"
         onClick={onClose}
@@ -136,7 +136,7 @@ export function SlideOver({
   const panelRef = useModalBehaviour(onClose)
 
   return (
-    <div className="fixed inset-0 z-50 flex md:hidden">
+    <div className="fixed inset-0 z-90 flex md:hidden">
       <div
         className="ff-overlay-scrim"
         onClick={onClose}
