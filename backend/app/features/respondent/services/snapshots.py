@@ -9,6 +9,7 @@ from app.database.native import NativeDatabase
 from app.features.respondent.errors import InvalidSnapshotError, StaleSnapshotError
 from app.features.respondent.schemas import SavedSnapshotResponse, SaveSnapshotRequest
 from app.helpers import require
+from app.integrations.live import LiveUpdates, answer_topic
 from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document.answers import (
     Answer,
@@ -77,7 +78,8 @@ def validate_snapshot(snapshot: SubmissionSnapshot, definitions: tuple[AnswerDef
 class SnapshotService(FeatureService):
     dependency_key = "snapshot_service"
 
-    def __init__(self, verifier: SubmissionVerifier, database: NativeDatabase) -> None:
+    def __init__(self, verifier: SubmissionVerifier, database: NativeDatabase, live: LiveUpdates | None = None) -> None:
+        self.live = live
         self.database = database
         self.verifier = verifier
 
@@ -94,4 +96,6 @@ class SnapshotService(FeatureService):
             async with self.database.acquire(stateless=True) as conn:
                 accepted = await responses.save_snapshot(conn, locator, protocol, revision, payload)
             require(accepted, StaleSnapshotError)
+            if self.live:
+                self.live.publish(answer_topic(locator), type="snapshot", revision=data.revision, answers=data.answers)
             return SavedSnapshotResponse(revision=data.revision)

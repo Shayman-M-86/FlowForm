@@ -7,16 +7,12 @@ import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import app.core.app as composition
 import msgspec
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
-from app.capabilities.survey_invitations.welcome import SurveyIntro
 from app.features.surveys.services.compilation import compile_claim
-from app.features.surveys.services.links import link_url
 from app.models.orm import (
     EncryptedResponse,
     Project,
@@ -30,7 +26,6 @@ from app.models.orm import (
 from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.survey_document import SurveyContent
 from app.models.schema.types import SurveyKeyVersionId
-from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -83,11 +78,7 @@ async def seed():
         link = SurveyLink(project_id=project.id, survey_id=survey.id, name="Comparison", assignment_source="manual")
         session.add(link)
         await session.flush()
-        url = link_url(
-            link, "https://benchmark.invalid/respond", SurveyIntro("Comparison survey", None), SurveyInvitations(SecretStr(RUNTIME["secret"]))
-        )
-        invitation = parse_qs(urlsplit(url).fragment)["invitation"][0]
-        Path("/results/new-seed.json").write_text(json.dumps({"invitation": invitation, "answers": answers}))
+        Path("/results/new-seed.json").write_text(json.dumps({"invitation": link.code, "answers": answers}))
     await engine.dispose()
 
 

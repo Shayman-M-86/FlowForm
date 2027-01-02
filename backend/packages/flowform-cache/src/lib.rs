@@ -1,10 +1,11 @@
-//! Survey encryption/linkage public-key cache. All storage mechanics live here.
+//! Process-shared survey key cache and live subscription registry.
 
 #[cfg(not(all(target_os = "linux", target_has_atomic = "64")))]
 compile_error!("flowform-cache requires Linux with native 64-bit atomics");
 
 mod entry;
 mod memory;
+mod subscriptions;
 mod sync;
 mod table;
 
@@ -144,6 +145,7 @@ fn public_keys_digest<'py>(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<subscriptions::SubscriptionRegistry>()?;
     module.add_class::<SurveyPublicKeyCache>()?;
     module.add_function(wrap_pyfunction!(public_keys_digest, module)?)
 }

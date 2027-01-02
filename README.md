@@ -160,6 +160,9 @@ create one private directory on the existing shared-memory filesystem with
 `export XDG_RUNTIME_DIR="$(mktemp -d /dev/shm/flowform-runtime.XXXXXX)"`.
 Keep that value for the stop and restart commands.
 
+Run `just dev` to sign in to AWS if needed, start the stack with existing data
+kept, install frontend dependencies and start Studio. The equivalent steps are:
+
 ```sh
 export AWS_PROFILE=flowform-dev
 aws login --profile flowform-dev
@@ -189,7 +192,7 @@ needs its own provisioning context. The normal login Action cannot call a
 loopback address from Auth0. See the local account bootstrap instructions below.
 
 Create a project and survey, start a draft in Builder, add an input, save and
-publish. Under Access, use a public slug or copy a signed invitation. Open it
+publish. Under Access, use a public slug or copy a survey link. Open it
 in a new browser context, start the survey, enter answers and submit. Verify
 the completed session in Responses and open its saved snapshot. API logs
 are available through the backend Compose service. Check liveness and readiness

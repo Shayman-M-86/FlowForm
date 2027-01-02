@@ -6149,6 +6149,79 @@ paths:
       - Submission results
       x-flowform-rbac:
         permission: submission:view
+  /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/live:
+    get:
+      deprecated: false
+      operationId: ApiV1ProjectsProjectIdSurveysSurveyIdSubmissionsLiveLiveResults
+      parameters:
+      - deprecated: false
+        in: path
+        name: project_id
+        required: true
+        schema:
+          exclusiveMinimum: 0
+          type: integer
+      - deprecated: false
+        in: path
+        name: survey_id
+        required: true
+        schema:
+          exclusiveMinimum: 0
+          type: integer
+      - allowEmptyValue: false
+        allowReserved: false
+        deprecated: false
+        in: query
+        name: session_id
+        required: false
+        schema:
+          oneOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+      responses:
+        '200':
+          content:
+            text/event-stream:
+              schema: {}
+          description: Request fulfilled, document follows
+          headers:
+            cache-control:
+              deprecated: false
+              required: false
+              schema:
+                type: string
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+          description: 'Invalid input: each failure is listed under extra.'
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: A missing or invalid bearer token.
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: The caller may not perform this operation.
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: 'Any other error: the status says which (404, 409, 422, 503, 500).'
+      security:
+      - BearerAuth: []
+      summary: LiveResults
+      tags:
+      - Submission results
+      x-flowform-rbac:
+        permission: submission:view
   /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}:
     delete:
       deprecated: false

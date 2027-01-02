@@ -1,40 +1,19 @@
-"""Signed survey invitations travel in the respondent URL fragment with the welcome page."""
-
-from time import time
+"""Survey links carry a private code in the URL fragment."""
 
 from asyncpg import Connection
 
 from app.api.services import FeatureService
 from app.capabilities.email.service import EmailService
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
-from app.capabilities.survey_invitations.welcome import SurveyIntro, welcome_page
 from app.features.surveys.errors import (
     LinkNoRecipientError,
     LinkNotFoundError,
     LinkSubjectUnreachableError,
-    SurveyNotFoundError,
 )
 from app.features.surveys.repositories import links as repository
 from app.features.surveys.repositories.links import Link
 from app.features.surveys.schemas import CreateLinkRequest, LinkResponse, LinkUrlResponse, UpdateLinkRequest
 from app.helpers import require
 from app.models.schema.types import ProjectId, SurveyId, SurveyLinkId
-
-
-def link_url(link: Link, respond_url: str, intro: SurveyIntro, invitations: SurveyInvitations) -> str:
-    welcome = welcome_page(intro)
-    invitation = invitations.sign(
-        {
-            "link_id": str(link.id),
-            "project_id": link.project_id,
-            "survey_id": link.survey_id,
-            "require_authentication": link.require_authentication,
-            "subject_id": str(link.assigned_subject_id) if link.assigned_subject_id is not None else None,
-            "welcome": welcome.digest,
-        },
-        expires_at=int(link.expires_at.timestamp()) if link.expires_at is not None else int(time()) + invitations.lifetime_seconds,
-    )
-    return f"{respond_url}#invitation={invitation}&welcome={welcome.encoded}"
 
 
 def read_link(link: Link) -> LinkResponse:
@@ -70,20 +49,16 @@ def check_link(row: Link) -> None:
 class SurveyLinkService(FeatureService):
     dependency_key = "survey_link_service"
 
-    def __init__(self, email: EmailService, invitations: SurveyInvitations, site_url: str) -> None:
+    def __init__(self, email: EmailService, site_url: str) -> None:
         self.email = email
-        self.invitations = invitations
-        self.respond_url = f"{site_url.rstrip('/')}/respond"
-
-    async def intro(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> SurveyIntro:
-        return require(await repository.get_intro(conn, project_id, survey_id), SurveyNotFoundError)
+        self.respond_url = f"{site_url.rstrip('/')}/respond#"
 
     async def list_links(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> list[LinkResponse]:
         return [read_link(row) for row in await repository.list_links(conn, project_id, survey_id)]
 
     async def get_url(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, link_id: SurveyLinkId) -> LinkUrlResponse:
-        link = require(await repository.get_link(conn, project_id, survey_id, link_id), LinkNotFoundError)
-        return LinkUrlResponse(url=link_url(link, self.respond_url, await self.intro(conn, project_id, survey_id), self.invitations))
+        code = require(await repository.get_code(conn, project_id, survey_id, link_id), LinkNotFoundError)
+        return LinkUrlResponse(url=f"{self.respond_url}{code}")
 
     async def create_link(self, conn: Connection, project_id: ProjectId, survey_id: SurveyId, data: CreateLinkRequest) -> LinkResponse:
         async with conn.transaction():
@@ -112,14 +87,13 @@ class SurveyLinkService(FeatureService):
         async with conn.transaction():
             link = require(await repository.mark_emailed(conn, project_id, survey_id, link_id), LinkNotFoundError)
             recipient = require(link.assigned_subject_email, LinkNoRecipientError)
-            intro = await self.intro(conn, project_id, survey_id)
             await self.email.send(
                 to=recipient,
-                subject=f"You're invited to complete {intro.title}",
+                subject=f"You're invited to complete {link.survey_title}",
                 template="survey_invite",
                 recipient_name=None,
-                survey_name=intro.title,
-                survey_url=link_url(link, self.respond_url, intro, self.invitations),
+                survey_name=link.survey_title,
+                survey_url=f"{self.respond_url}{link.code}",
                 expires_at=link.expires_at,
             )
         return read_link(link)

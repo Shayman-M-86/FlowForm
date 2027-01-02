@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PublishSuccessModal } from '@/components/PublishSuccessModal'
 
-const surveyUrl = 'http://localhost:5174/respond/example-token'
+const surveyUrl = 'http://localhost:5174/respond#aBcdEFghIJklMNopQRst_w'
 const mounted: Array<() => void> = []
 
 afterEach(() => {

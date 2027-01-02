@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "flowform-cache"
 version = "0.1.0"
-description = "Rust shared-memory cache for survey encryption and linkage public keys on Linux"
+description = "Linux shared memory for survey public keys and live subscriptions"
 readme = "README.md"
 requires-python = ">=3.15"
 classifiers = [

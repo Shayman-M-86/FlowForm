@@ -33,7 +33,7 @@ async def get_url(
     core_conn: DbConnection,
     survey_link_service: Service[SurveyLinkService],
 ) -> LinkUrlResponse:
-    """The link's respondent url, which carries its signed invitation. Link reads
+    """The link's respondent url, which carries its private code. Link reads
     elsewhere never include it."""
     return await survey_link_service.get_url(core_conn, project_id, survey_id, link_id)
 

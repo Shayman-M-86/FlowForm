@@ -1,9 +1,10 @@
 """Scoped submission metadata, recovery material and ordered export batches."""
 
 from collections.abc import Collection
+from typing import cast
 
 import msgspec
-from asyncpg import Connection
+from asyncpg import Connection, Record
 
 from app.features.submissions.schemas import ExportFields, SubmissionSessionSummary
 from app.models.schema.enums import SubmissionSessionStatus
@@ -39,7 +40,8 @@ _COUNT_SESSIONS = """
 
 
 async def count_sessions(conn: Connection, project_id: ProjectId, survey_id: SurveyId) -> tuple[dict[SubmissionSessionStatus, int], Timestamp | None]:
-    row = await conn.fetchrow(_COUNT_SESSIONS, project_id, survey_id)
+    # An aggregate without GROUP BY returns one row even for an empty survey.
+    row = cast(Record, await conn.fetchrow(_COUNT_SESSIONS, project_id, survey_id))
     return {"completed": row["completed"], "in_progress": row["in_progress"], "abandoned": row["abandoned"]}, row["last_activity"]
 
 

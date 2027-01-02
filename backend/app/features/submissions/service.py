@@ -15,15 +15,26 @@ from app.features.submissions.schemas import (
 )
 from app.features.submissions.services.export import answer_rows, batch_snapshots, format_export
 from app.helpers import require
+from app.integrations.live import LiveUpdates, answer_topic, survey_topic
 from app.models.schema.enums import SubmissionSessionStatus
-from app.models.schema.types import ProjectId, SubmissionSessionId, SurveyId, SurveyVersionId
+from app.models.schema.recovery import SessionMaterial
+from app.models.schema.stored_response import StoredResponse
+from app.models.schema.types import ProjectId, ResponseLocator, SubmissionSessionId, SurveyId, SurveyVersionId
 from app.repositories import responses
+
+
+async def recovered_response(
+    recovery: ResponseRecovery, record: SessionMaterial, row: StoredResponse | None, locator: ResponseLocator
+) -> SubmissionResponse:
+    snapshot = await recovery.decrypt(record, record.key, row, locator) if row else None
+    return SubmissionResponse(session=read_session(record), revision=str(row.revision) if row else None, snapshot=snapshot)
 
 
 class ResultService(FeatureService):
     dependency_key = "submission_result_service"
 
-    def __init__(self, recovery: ResponseRecovery) -> None:
+    def __init__(self, recovery: ResponseRecovery, live: LiveUpdates | None = None) -> None:
+        self.live = live
         self.recovery = recovery
 
     async def list(
@@ -41,12 +52,7 @@ class ResultService(FeatureService):
         key = record.key
         locator = await self.recovery.locator(record, key)
         row = await responses.get_response(response_conn, locator)
-        snapshot = await self.recovery.decrypt(record, key, row, locator) if row else None
-        return SubmissionResponse(
-            session=read_session(record),
-            revision=str(row.revision) if row else None,
-            snapshot=snapshot,
-        )
+        return await recovered_response(self.recovery, record, row, locator)
 
     async def export(
         self,
@@ -92,3 +98,6 @@ class ResultService(FeatureService):
                 raise ResponseNotFoundError
             async with response_conn.transaction():
                 await responses.erase_response(response_conn, locator, record.protocol_version)
+        if self.live:
+            self.live.publish(survey_topic(survey_id), type="deleted")
+            self.live.publish(answer_topic(locator), type="deleted")

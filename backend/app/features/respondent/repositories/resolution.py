@@ -49,11 +49,8 @@ class LinkedEntry(Entry, frozen=True):
 
 
 class Association(msgspec.Struct, frozen=True):
-    project_id: ProjectId
-    survey_id: SurveyId
     assigned_subject_id: SubjectId
     assigned_user_id: UserId | None
-    require_authentication: bool
     is_active: bool
     expires_at: Timestamp | None
     completion_count: int
@@ -89,13 +86,13 @@ _GET_ENTRY = (
     + """
     JOIN survey_links l ON l.survey_id = s.id AND l.project_id = s.project_id
     LEFT JOIN project_subjects p ON p.id = l.assigned_subject_id AND p.project_id = l.project_id
-    WHERE l.id = $1
+    WHERE l.code = $1
 """
 )
 
 
-async def get_entry(conn: Connection, link_id: SurveyLinkId) -> LinkedEntry | None:
-    row = await conn.fetchrow(_GET_ENTRY, link_id, _STORE_REFERENCE)
+async def get_entry(conn: Connection, code: str) -> LinkedEntry | None:
+    row = await conn.fetchrow(_GET_ENTRY, code, _STORE_REFERENCE)
     return None if row is None else LinkedEntry(**row)
 
 
@@ -125,18 +122,18 @@ async def count_public(conn: Connection) -> int:
 
 
 _ASSOCIATION = """
-    SELECT l.project_id, l.survey_id, l.assigned_subject_id, l.require_authentication,
+    SELECT l.assigned_subject_id,
            l.is_active, l.expires_at, l.completion_count, p.user_id AS assigned_user_id,
            p.canonical_subject_id, p.contact_email, u.email, u.email_verified
     FROM survey_links l
     JOIN project_subjects p ON p.id = l.assigned_subject_id AND p.project_id = l.project_id
     JOIN users u ON u.id = $1
-    WHERE l.id = $2 AND l.require_authentication
+    WHERE l.code = $2 AND l.require_authentication
 """
 
 
-async def association(conn: Connection, user_id: UserId, link_id: SurveyLinkId) -> Association | None:
-    row = await conn.fetchrow(_ASSOCIATION, user_id, link_id)
+async def association(conn: Connection, user_id: UserId, code: str) -> Association | None:
+    row = await conn.fetchrow(_ASSOCIATION, user_id, code)
     return None if row is None else Association(**row)
 
 
@@ -145,7 +142,7 @@ _ASSOCIATE_ACCOUNT = """
     FROM survey_links l, users u
     WHERE p.id = $2 AND p.canonical_subject_id IS NULL AND p.contact_email = $3
       AND (p.user_id IS NULL OR p.user_id = $1)
-      AND l.id = $4 AND l.assigned_subject_id = p.id AND l.project_id = p.project_id
+      AND l.code = $4 AND l.assigned_subject_id = p.id AND l.project_id = p.project_id
       AND l.require_authentication AND l.is_active AND l.completion_count = 0
       AND (l.expires_at IS NULL OR l.expires_at > statement_timestamp())
       AND u.id = $1 AND u.email_verified AND u.email = $5
@@ -153,8 +150,8 @@ _ASSOCIATE_ACCOUNT = """
 """
 
 
-async def associate_account(conn: Connection, user_id: UserId, link_id: SurveyLinkId, association: Association) -> bool:
+async def associate_account(conn: Connection, user_id: UserId, code: str, association: Association) -> bool:
     return (
-        await conn.fetchval(_ASSOCIATE_ACCOUNT, user_id, association.assigned_subject_id, association.contact_email, link_id, association.email)
+        await conn.fetchval(_ASSOCIATE_ACCOUNT, user_id, association.assigned_subject_id, association.contact_email, code, association.email)
         is not None
     )

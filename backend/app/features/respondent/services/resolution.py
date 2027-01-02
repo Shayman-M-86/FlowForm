@@ -9,7 +9,6 @@ from app.api.pagination import offset
 from app.api.services import FeatureService
 from app.capabilities.encryption.errors import SubmissionUnavailable, UnsupportedDefinitionError
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.database.integrity import constraint_errors
 from app.features.respondent.errors import (
     LinkAccountMismatchError,
@@ -42,8 +41,7 @@ async def list_public_surveys(conn: Connection, page: int, page_size: int) -> Pu
 class RespondentLinkService(FeatureService):
     dependency_key = "respondent_link_service"
 
-    def __init__(self, invitations: SurveyInvitations, access: SurveyAccess) -> None:
-        self.invitations = invitations
+    def __init__(self, access: SurveyAccess) -> None:
         self.access = access
 
     def resolve(self, user_id: UserId | None, cache: SurveyPublicKeyCache, entry: repository.Entry) -> ResolvedSurveyResponse:
@@ -78,16 +76,14 @@ class RespondentLinkService(FeatureService):
         )
 
     async def resolve_link(self, conn: Connection, user_id: UserId | None, cache: SurveyPublicKeyCache, invitation: str) -> ResolvedSurveyResponse:
-        claims = self.invitations.verify(invitation)
-        entry = require(await repository.get_entry(conn, claims.link_id), LinkNotFoundError)
-        validate_link(entry, claims)
+        entry = require(await repository.get_entry(conn, invitation), LinkNotFoundError)
+        validate_link(entry)
         return self.resolve(access_account(user_id, entry), cache, entry)
 
     async def associate(self, conn: Connection, user_id: UserId, invitation: str) -> None:
-        claims = self.invitations.verify(invitation)
         async with conn.transaction():
-            row = require(await repository.association(conn, user_id, claims.link_id), LinkNotFoundError)
-            validate_link(row, claims)
+            row = require(await repository.association(conn, user_id, invitation), LinkNotFoundError)
+            validate_link(row)
             if row.assigned_user_id == user_id:
                 return
             if row.assigned_user_id is not None or row.canonical_subject_id is not None:
@@ -97,7 +93,7 @@ class RespondentLinkService(FeatureService):
             if not row.email_verified or row.email.casefold() != row.contact_email.casefold():
                 raise LinkEmailMismatchError
             with constraint_errors({"uq_project_subjects_project_user": LinkAccountMismatchError}):
-                if not await repository.associate_account(conn, user_id, claims.link_id, row):
+                if not await repository.associate_account(conn, user_id, invitation, row):
                     raise LinkAccountMismatchError
 
     async def resolve_public(self, conn: Connection, cache: SurveyPublicKeyCache, public_slug: Slug) -> ResolvedSurveyResponse:

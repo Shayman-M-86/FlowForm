@@ -24,7 +24,6 @@ from app.api.guards.permissions import tokens
 from app.api.guards.permissions.guard import PermissionGuard
 from app.api.guards.permissions.tokens import Grant
 from app.capabilities.survey_access.tokens import SurveyAccess
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.app import create_app
 from app.features.respondent.errors import LinkNotFoundError
 from app.features.respondent.services import resolution as respondent_links
@@ -290,10 +289,6 @@ PROFILES = [
             "answer_definitions": "compiled",
         },
     ),
-    (
-        SurveyInvitations,
-        {"link_id": str(ACTOR), "project_id": 1, "survey_id": 2, "require_authentication": False, "subject_id": None, "welcome": "digest"},
-    ),
 ]
 
 
@@ -303,7 +298,7 @@ def test_local_jwt_profiles_enforce_the_same_boundary():
         assert isinstance(profile.key, bytes)
         token = profile.sign(payload, expires_at=int(time()) + 300)
         assert profile.verify(token)
-        for other in (tokens.PermissionTokens, SurveyAccess, SurveyInvitations):
+        for other in (tokens.PermissionTokens, SurveyAccess):
             if other is not profile_type:
                 with pytest.raises(other.invalid_error):
                     other(SecretStr(SECRET)).verify(token)
@@ -368,7 +363,7 @@ def test_provider_outage_does_not_execute_handlers(configured_client, key, monke
     auth = {"Authorization": "Bearer " + access_token(key)}
     for response in (
         client.get(f"/probe/projects/{next_id()}/surveys/{next_id()}", headers=auth),
-        client.post("/api/v1/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=auth),
+        client.post("/api/v1/respondent/links/resolve", json={"invitation": "aBcdEFghIJklMNopQRst_w"}, headers=auth),
     ):
         assert response.status_code == 503
         assert HEADER not in response.headers
@@ -509,5 +504,5 @@ def test_optional_respondent_authentication_still_validates_supplied_tokens(conf
         (machine_token(key), 403),
     ]:
         headers = {} if token is None else {"Authorization": "Bearer " + token}
-        assert client.post("/api/v1/respondent/links/resolve", json={"invitation": "a.b.c"}, headers=headers).status_code == expected
+        assert client.post("/api/v1/respondent/links/resolve", json={"invitation": "aBcdEFghIJklMNopQRst_w"}, headers=headers).status_code == expected
     assert reached == [None, ACTOR]

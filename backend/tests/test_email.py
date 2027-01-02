@@ -18,7 +18,12 @@ from app.capabilities.email.errors import EmailNotConfiguredError, EmailSendErro
 from app.capabilities.email.service import EmailService
 from app.capabilities.email.worker import worker_email
 
-INVITE = {"survey_name": "Feedback <b>", "survey_url": "https://flowform.test/respond/t", "recipient_name": None, "expires_at": None}
+INVITE = {
+    "survey_name": "Feedback <b>",
+    "survey_url": "https://flowform.test/respond#aBcdEFghIJklMNopQRst_w",
+    "recipient_name": None,
+    "expires_at": None,
+}
 
 
 class StubSES:

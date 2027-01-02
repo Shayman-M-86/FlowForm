@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::entry::{PUBLIC_KEY_SIZE, SLOT_SIZE};
 use crate::sync;
 
-pub const HEADER_SIZE: usize = 256;
+pub const MUTEX_SIZE: usize = size_of::<libc::pthread_mutex_t>().div_ceil(8) * 8;
+const HEADER_SIZE: usize = 256;
 const READY: u64 = 1;
 const FORMAT_VERSION: u64 = 3;
 const MAX_CAPACITY: usize = 1_000_000;
@@ -30,14 +30,22 @@ pub fn now() -> io::Result<u64> {
     Ok(value.tv_sec as u64 * 1_000_000_000 + value.tv_nsec as u64)
 }
 
-fn header(name: &str, capacity: usize) -> [u8; HEADER_SIZE] {
+#[derive(Clone, Copy)]
+pub struct Layout {
+    pub namespace: &'static str,
+    pub magic: &'static [u8; 8],
+    pub stride: usize,
+    pub record_size: usize,
+}
+
+fn header(name: &str, capacity: usize, layout: Layout) -> [u8; HEADER_SIZE] {
     let mut bytes = [0; HEADER_SIZE];
     // The first word is the atomic initialization flag, published last.
-    bytes[8..16].copy_from_slice(b"FFCACHE3");
+    bytes[8..16].copy_from_slice(layout.magic);
     bytes[16..24].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
     bytes[24..32].copy_from_slice(&(capacity as u64).to_le_bytes());
-    bytes[32..40].copy_from_slice(&(SLOT_SIZE as u64).to_le_bytes());
-    bytes[40..48].copy_from_slice(&(PUBLIC_KEY_SIZE as u64).to_le_bytes());
+    bytes[32..40].copy_from_slice(&(layout.stride as u64).to_le_bytes());
+    bytes[40..48].copy_from_slice(&(layout.record_size as u64).to_le_bytes());
     bytes[48..56].copy_from_slice(&(size_of::<libc::pthread_mutex_t>() as u64).to_le_bytes());
     bytes[56..64].copy_from_slice(&(name.len() as u64).to_le_bytes());
     bytes[64..64 + name.len()].copy_from_slice(name.as_bytes());
@@ -45,7 +53,9 @@ fn header(name: &str, capacity: usize) -> [u8; HEADER_SIZE] {
 }
 
 pub struct Mapping {
-    pub pointer: NonNull<u8>,
+    pointer: NonNull<u8>,
+    pub capacity: usize,
+    stride: usize,
     id: libc::c_int,
 }
 
@@ -56,6 +66,22 @@ unsafe impl Send for Mapping {}
 unsafe impl Sync for Mapping {}
 
 impl Mapping {
+    /// The caller may access the returned slot only while holding the guard.
+    pub fn lock_slot(&self, index: usize) -> io::Result<Option<(sync::SlotGuard<'_>, *mut u8)>> {
+        assert!(index < self.capacity);
+        // SAFETY: the mapping owns capacity initialized slots of this stride.
+        let slot = unsafe { self.pointer.as_ptr().add(HEADER_SIZE + index * self.stride) };
+        let Some(mut guard) = (unsafe { sync::SlotGuard::try_acquire(slot.cast())? }) else {
+            return Ok(None);
+        };
+        if guard.abandoned {
+            // Interrupted writes invalidate the payload before mutex recovery.
+            unsafe { ptr::write_bytes(slot.add(MUTEX_SIZE), 0, self.stride - MUTEX_SIZE) };
+            guard.recovered()?;
+        }
+        Ok(Some((guard, slot)))
+    }
+
     /// Remove the name; existing attachments remain valid until their last drop.
     /// Only deployment teardown should call this, after workers stop opening it.
     pub fn unlink(&self) -> io::Result<()> {
@@ -74,7 +100,7 @@ impl Drop for Mapping {
     }
 }
 
-pub fn open(name: &str, capacity: usize) -> io::Result<Mapping> {
+pub fn open(name: &str, capacity: usize, layout: Layout) -> io::Result<Mapping> {
     if name.is_empty()
         || name.len() > 64
         || !name.as_bytes()[0].is_ascii_alphanumeric()
@@ -90,7 +116,7 @@ pub fn open(name: &str, capacity: usize) -> io::Result<Mapping> {
         return Err(invalid("capacity must be between 1 and 1000000"));
     }
     let length = capacity
-        .checked_mul(SLOT_SIZE)
+        .checked_mul(layout.stride)
         .and_then(|n| n.checked_add(HEADER_SIZE))
         .filter(|&n| n <= MAX_LENGTH)
         .ok_or_else(|| invalid("mapping must not exceed 1 GiB"))?;
@@ -98,7 +124,7 @@ pub fn open(name: &str, capacity: usize) -> io::Result<Mapping> {
     // the full name and geometry in the header to reject hash collisions.
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
-    let hash = Sha256::digest(format!("flowform-cache-v3:{uid}:{name}"));
+    let hash = Sha256::digest(format!("{}:{uid}:{name}", layout.namespace));
     let key =
         (u32::from_le_bytes(hash[..4].try_into().unwrap()) & 0x7fff_ffff).max(1) as libc::key_t;
     // SAFETY: shmget accepts integer arguments and zero-initializes new memory.
@@ -115,7 +141,7 @@ pub fn open(name: &str, capacity: usize) -> io::Result<Mapping> {
             return Err(io::Error::last_os_error());
         }
     }
-    let result = attach(id, created, name, capacity, length, uid);
+    let result = attach(id, created, name, capacity, length, uid, layout);
     if created && result.is_err() {
         // SAFETY: remove only the segment this call created.
         unsafe { libc::shmctl(id, libc::IPC_RMID, ptr::null_mut()) };
@@ -130,6 +156,7 @@ fn attach(
     capacity: usize,
     length: usize,
     uid: libc::uid_t,
+    layout: Layout,
 ) -> io::Result<Mapping> {
     // SAFETY: zero is a valid shmid_ds; IPC_STAT fills it.
     let mut metadata: libc::shmid_ds = unsafe { std::mem::zeroed() };
@@ -158,11 +185,13 @@ fn attach(
         pointer: NonNull::new(address.cast())
             .ok_or_else(|| invalid("null shared memory address"))?,
         id,
+        capacity,
+        stride: layout.stride,
     };
     // SAFETY: aligned storage, at least HEADER_SIZE bytes; this word is accessed
     // atomically only, and shmget initially zeroes it.
     let ready = unsafe { AtomicU64::from_ptr(mapping.pointer.as_ptr().cast()) };
-    let expected = header(name, capacity);
+    let expected = header(name, capacity, layout);
     if created {
         // SAFETY: only the creator writes the header; openers wait on ready.
         unsafe {
@@ -180,7 +209,7 @@ fn attach(
                     mapping
                         .pointer
                         .as_ptr()
-                        .add(HEADER_SIZE + index * SLOT_SIZE)
+                        .add(HEADER_SIZE + index * layout.stride)
                         .cast(),
                 )?;
             }

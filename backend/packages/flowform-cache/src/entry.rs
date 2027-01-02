@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use crate::memory;
 
 pub const PUBLIC_KEY_SIZE: usize = 1216;
-pub const MUTEX_SIZE: usize = size_of::<libc::pthread_mutex_t>().div_ceil(8) * 8;
+use crate::memory::MUTEX_SIZE;
 pub const SLOT_HEADER: usize = MUTEX_SIZE + 8;
 pub const PAYLOAD_SIZE: usize = 20 + 2 * PUBLIC_KEY_SIZE + 32;
 pub const SLOT_SIZE: usize = (SLOT_HEADER + PAYLOAD_SIZE).div_ceil(64) * 64;

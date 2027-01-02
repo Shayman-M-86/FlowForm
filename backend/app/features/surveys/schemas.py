@@ -2,7 +2,7 @@
 
 A general survey is found by its public slug; link-only surveys
 have none. A link is read without its credential; its ``url``,
-the respondent address that carries its signed invitation, is read on its own.
+the respondent address that carries its private code, is read on its own.
 Requests are Pydantic models; responses are msgspec structs
 (``app/models/schema/responses.py``).
 """
@@ -141,8 +141,7 @@ class LinkResponse(msgspec.Struct):
 
 
 class LinkUrlResponse(msgspec.Struct):
-    """The link's respondent address: its signed invitation and the survey's
-    welcome page. Given only when asked for."""
+    """The link's respondent address: its private code. Given only when asked for."""
 
     url: str
 

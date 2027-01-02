@@ -33,14 +33,14 @@ pub unsafe fn initialize(mutex: *mut libc::pthread_mutex_t) -> io::Result<()> {
     result
 }
 
-pub struct SlotGuard {
+pub struct SlotGuard<'mapping> {
     mutex: *mut libc::pthread_mutex_t,
     pub abandoned: bool,
     // Unlock must run in the thread that acquired the mutex.
-    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+    _thread: std::marker::PhantomData<(&'mapping libc::pthread_mutex_t, std::rc::Rc<()>)>,
 }
 
-impl SlotGuard {
+impl SlotGuard<'_> {
     /// # Safety
     /// The mutex must be initialized and its mapping must outlive the guard.
     pub unsafe fn try_acquire(mutex: *mut libc::pthread_mutex_t) -> io::Result<Option<Self>> {
@@ -69,7 +69,7 @@ impl SlotGuard {
     }
 }
 
-impl Drop for SlotGuard {
+impl Drop for SlotGuard<'_> {
     fn drop(&mut self) {
         // SAFETY: this guard owns the mutex in this thread and never outlives
         // the Store call that acquired it.

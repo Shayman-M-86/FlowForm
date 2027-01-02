@@ -42,7 +42,7 @@ function Responses({ projectId, surveyId, status }: { projectId: number; surveyI
       <div>
         <h2 className="text-lg font-semibold">Responses</h2>
         <p className="text-sm text-muted-foreground" aria-live="off">
-          {sessions.isError ? 'Update failed' : sessions.dataUpdatedAt ? 'Updated ' + new Date(sessions.dataUpdatedAt).toLocaleTimeString() : 'Loading responses…'}
+          {sessions.stream === 'retrying' ? 'Reconnecting…' : sessions.stream === 'connecting' ? 'Connecting…' : sessions.stream === 'unavailable' ? 'Live updates unavailable' : sessions.isError ? 'Update failed' : sessions.dataUpdatedAt ? 'Updated ' + new Date(sessions.dataUpdatedAt).toLocaleTimeString() : 'Loading responses…'}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

@@ -10,7 +10,7 @@ from asyncpg.exceptions import IntegrityConstraintViolationError
 from auth0_api_python.errors import MissingAuthorizationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from flowform_cache import SurveyPublicKeyCache
+from flowform_cache import SubscriptionRegistry, SurveyPublicKeyCache
 from litestar.testing import TestClient
 
 from app.api.guards.permissions.tokens import Grant
@@ -39,6 +39,7 @@ def key_cache_namespace(monkeypatch):
     monkeypatch.setenv("FLOWFORM_CACHE_NAME", name)
     yield name
     SurveyPublicKeyCache(name).unlink()
+    SubscriptionRegistry(name).unlink()
 
 
 @pytest.fixture

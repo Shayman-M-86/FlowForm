@@ -42,7 +42,6 @@ from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.encryption.tokens import SubmissionIssuer, SubmissionVerifier, verification_keys
 from app.capabilities.survey_access.tokens import SurveyAccess
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.core.factory_functions import cors_config, http_lifespan, kms_lifespan, logging_config, openapi_config, provide_services
 from app.core.settings import Settings
 from app.database.native import NativeDatabase
@@ -54,12 +53,14 @@ from app.features.respondent.services.resolution import RespondentLinkService
 from app.features.respondent.services.sessions import SessionService
 from app.features.respondent.services.snapshots import SnapshotService
 from app.features.submissions.service import ResultService
+from app.features.submissions.services.live import LiveService
 from app.features.surveys.services.ai_import import AIImportService
 from app.features.surveys.services.links import SurveyLinkService
 from app.features.surveys.services.versions import SurveyPublishService
 from app.integrations.auth0.management import create_auth0_management
 from app.integrations.key_cache import key_cache_lifespan, provide_key_cache
 from app.integrations.kms import KMS
+from app.integrations.live import LiveUpdates
 from app.integrations.observability import configure_observability
 
 
@@ -105,7 +106,6 @@ def create_app(settings: Settings | None = None) -> Litestar:
         settings.flowform.submission.audience,
         frozenset({settings.flowform.submission.store_namespace}),
     )
-    survey_invitations = SurveyInvitations(settings.flowform.permission.signing_secret)
     survey_access = SurveyAccess(settings.flowform.permission.signing_secret)
     survey_keys = SurveyKeys(
         kms, settings.flowform.submission.environment, settings.flowform.encryption.kms_key_arn, settings.flowform.encryption.linkage_kms_key_arn
@@ -116,14 +116,16 @@ def create_app(settings: Settings | None = None) -> Litestar:
     # One instance per FeatureService subclass.
     readiness_service = ReadinessService(core_pg, response_pg)
     invitation_service = InvitationService(email, str(settings.flowform.server.site_url))
-    respondent_link_service = RespondentLinkService(survey_invitations, survey_access)
+    respondent_link_service = RespondentLinkService(survey_access)
     survey_publish_service = SurveyPublishService(survey_keys)
-    survey_link_service = SurveyLinkService(email, survey_invitations, str(settings.flowform.server.site_url))
+    survey_link_service = SurveyLinkService(email, str(settings.flowform.server.site_url))
     account_service = AccountService(auth0_management)
     account_invitation_service = AccountInvitationService(auth0_management)
-    submission_session_service = SessionService(survey_access, submission_issuer, response_recovery)
-    snapshot_service = SnapshotService(submission_verifier, response_pg)
-    submission_result_service = ResultService(response_recovery)
+    live = LiveUpdates(settings.flowform.cache.name)
+    live_service = LiveService(live, response_recovery, core_pg, response_pg)
+    submission_session_service = SessionService(survey_access, submission_issuer, response_recovery, live)
+    snapshot_service = SnapshotService(submission_verifier, response_pg, live)
+    submission_result_service = ResultService(response_recovery, live)
     ai_import_service = AIImportService(openai, settings.flowform.openai.model)
 
     # ── Application ─────────────────────────────────────────────────────────────
@@ -147,6 +149,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
                 submission_session_service,
                 snapshot_service,
                 submission_result_service,
+                live_service,
                 ai_import_service,
             ),
         },

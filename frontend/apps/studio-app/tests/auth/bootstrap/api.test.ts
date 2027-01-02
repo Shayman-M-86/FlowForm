@@ -12,7 +12,7 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
-const getProfile = vi.mocked(apiClient.GET)
+const getProfile = vi.mocked(apiClient.GET<'/api/v1/account/profile', { headers: { Authorization: string } }>)
 
 describe('bootstrapCurrentUser', () => {
   beforeEach(() => {

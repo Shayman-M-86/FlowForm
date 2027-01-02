@@ -5,7 +5,7 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-30
+last_edited: 2027-01-03
 tags: [backend]
 related_code: ["../../../../backend/app/features/respondent/services/resolution.py"]
 change_triggers: []
@@ -32,6 +32,12 @@ belong to individual links. Alternative access routes are intentional and
 controlled by the survey creator.
 
 ## Survey links
+
+The URL is `/respond#<code>`. The fragment contains a random 22-character
+code. Studio posts it as `invitation` for resolution and account association.
+Both operations read the current link by code. Changing the assigned subject
+or authentication requirement rotates the code in the same update. A link
+without an expiry has no time limit.
 
 Links have two types: general and assigned. Assignment and authentication are
 independent properties:
@@ -88,7 +94,7 @@ browser-based subject reconciliation are removed.
 An authenticated assigned link requires the account to be associated with the
 assigned subject. When the subject has no account, resolution identifies that
 account association is required. Association happens through a separate,
-explicit operation using the original link JWT and the account's authentication
+explicit operation using the current link code and the account's authentication
 token.
 
 1. The respondent opens the survey link and the client requests resolution.
@@ -96,14 +102,14 @@ token.
    subject has no associated account.
 3. The client directs the respondent to sign in or register as needed.
 4. The client calls the account association endpoint with the authentication
-   token and original link JWT.
+   token and current link code.
 5. The endpoint validates both credentials, verifies the intended recipient and
    atomically associates the account with the subject.
 6. The client repeats the original link resolution request.
 
 | Component | Responsibility |
 | --- | --- |
-| Original link JWT | Establishes the invitation and assigned subject. |
+| Current link code | Identifies the link and its current assignment in the database. |
 | Authentication token | Establishes account identity. |
 | Association endpoint | Establishes the relationship between account and subject. |
 | Link resolution | Evaluates access using existing relationships. |
@@ -118,8 +124,7 @@ subjects. This includes an account already associated with a different subject
 in the project or an assigned subject associated with a different account.
 
 Association does not create a submission session, increment completion counts
-or consume the link. No separate invitation model or additional invitation JWT
-is introduced for this flow.
+or consume the link. Association uses the same code as resolution.
 
 ## Link lifecycle and consumption
 

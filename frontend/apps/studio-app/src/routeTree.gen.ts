@@ -15,7 +15,6 @@ import { Route as StudioRouteImport } from './routes/_studio'
 import { Route as StudioIndexRouteImport } from './routes/_studio/index'
 import { Route as PublicInvitationsTokenRouteImport } from './routes/_public/invitations/$token'
 import { Route as RespondentRespondIndexRouteImport } from './routes/_respondent/respond/index'
-import { Route as RespondentRespondTokenRouteImport } from './routes/_respondent/respond/$token'
 import { Route as RespondentSSlugRouteImport } from './routes/_respondent/s/$slug'
 import { Route as StudioAccountIndexRouteImport } from './routes/_studio/account/index'
 import { Route as StudioProjectsIndexRouteImport } from './routes/_studio/projects/index'
@@ -64,11 +63,6 @@ const PublicInvitationsTokenRoute = PublicInvitationsTokenRouteImport.update({
 const RespondentRespondIndexRoute = RespondentRespondIndexRouteImport.update({
   id: '/respond/',
   path: '/respond/',
-  getParentRoute: () => RespondentRoute,
-} as any)
-const RespondentRespondTokenRoute = RespondentRespondTokenRouteImport.update({
-  id: '/respond/$token',
-  path: '/respond/$token',
   getParentRoute: () => RespondentRoute,
 } as any)
 const RespondentSSlugRoute = RespondentSSlugRouteImport.update({
@@ -199,7 +193,6 @@ const StudioProjectsSlugSurveysSurveySlugVersionsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof StudioIndexRoute
   '/invitations/$token': typeof PublicInvitationsTokenRoute
-  '/respond/$token': typeof RespondentRespondTokenRoute
   '/s/$slug': typeof RespondentSSlugRoute
   '/projects/$slug': typeof StudioProjectsSlugRouteWithChildren
   '/respond/': typeof RespondentRespondIndexRoute
@@ -227,7 +220,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof StudioIndexRoute
   '/invitations/$token': typeof PublicInvitationsTokenRoute
-  '/respond/$token': typeof RespondentRespondTokenRoute
   '/s/$slug': typeof RespondentSSlugRoute
   '/respond': typeof RespondentRespondIndexRoute
   '/account': typeof StudioAccountIndexRoute
@@ -256,7 +248,6 @@ export interface FileRoutesById {
   '/_studio': typeof StudioRouteWithChildren
   '/_studio/': typeof StudioIndexRoute
   '/_public/invitations/$token': typeof PublicInvitationsTokenRoute
-  '/_respondent/respond/$token': typeof RespondentRespondTokenRoute
   '/_respondent/s/$slug': typeof RespondentSSlugRoute
   '/_studio/projects/$slug': typeof StudioProjectsSlugRouteWithChildren
   '/_respondent/respond/': typeof RespondentRespondIndexRoute
@@ -286,7 +277,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/invitations/$token'
-    | '/respond/$token'
     | '/s/$slug'
     | '/projects/$slug'
     | '/respond/'
@@ -314,7 +304,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/invitations/$token'
-    | '/respond/$token'
     | '/s/$slug'
     | '/respond'
     | '/account'
@@ -342,7 +331,6 @@ export interface FileRouteTypes {
     | '/_studio'
     | '/_studio/'
     | '/_public/invitations/$token'
-    | '/_respondent/respond/$token'
     | '/_respondent/s/$slug'
     | '/_studio/projects/$slug'
     | '/_respondent/respond/'
@@ -416,13 +404,6 @@ declare module '@tanstack/react-router' {
       path: '/respond'
       fullPath: '/respond/'
       preLoaderRoute: typeof RespondentRespondIndexRouteImport
-      parentRoute: typeof RespondentRoute
-    }
-    '/_respondent/respond/$token': {
-      id: '/_respondent/respond/$token'
-      path: '/respond/$token'
-      fullPath: '/respond/$token'
-      preLoaderRoute: typeof RespondentRespondTokenRouteImport
       parentRoute: typeof RespondentRoute
     }
     '/_respondent/s/$slug': {
@@ -594,13 +575,11 @@ const PublicRouteWithChildren =
   PublicRoute._addFileChildren(PublicRouteChildren)
 
 interface RespondentRouteChildren {
-  RespondentRespondTokenRoute: typeof RespondentRespondTokenRoute
   RespondentSSlugRoute: typeof RespondentSSlugRoute
   RespondentRespondIndexRoute: typeof RespondentRespondIndexRoute
 }
 
 const RespondentRouteChildren: RespondentRouteChildren = {
-  RespondentRespondTokenRoute: RespondentRespondTokenRoute,
   RespondentSSlugRoute: RespondentSSlugRoute,
   RespondentRespondIndexRoute: RespondentRespondIndexRoute,
 }

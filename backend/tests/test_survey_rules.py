@@ -1,24 +1,17 @@
 """The business rules of the ported survey features, with their repositories stubbed."""
 
 import asyncio
-import base64
-import hashlib
-import json
-import zlib
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import UUID
 
-import jwt
 import msgspec
 import pytest
-from pydantic import SecretStr
 
 from app.capabilities.email.errors import EmailNotConfiguredError
 from app.capabilities.email.service import EmailService
 from app.capabilities.encryption.errors import SubmissionUnavailable
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
 from app.features.projects import errors as role_errors
 from app.features.projects.errors import SurveyNotFoundError
 from app.features.projects.repositories import roles as role_repository
@@ -53,7 +46,7 @@ USER = UserId(UUID(int=1))
 SURVEY = SurveyId(5)
 PROJECT = ProjectId(1)
 LINK = SurveyLinkId(UUID(int=1))
-SECRET = SecretStr("s" * 32)
+CODE = "aBcdEFghIJklMNopQRst_w"
 
 
 def run(coroutine):
@@ -206,7 +199,8 @@ def link_row(email=None, subject=SUBJECT, link_type="private", visibility="link_
         project_id=1,
         survey_id=5,
         name="Wave",
-        token="secret-token",
+        code=CODE,
+        survey_title="Sleep study",
         is_active=True,
         require_authentication=link_type == "authenticated",
         assignment_source="manual",
@@ -219,10 +213,6 @@ def link_row(email=None, subject=SUBJECT, link_type="private", visibility="link_
     return SimpleNamespace(**vars(link), assigned_subject_email=email, assigned_subject_user_id=account)
 
 
-def intro_row(title="Study", description=None):
-    return SimpleNamespace(title=title, description=description)
-
-
 class Email:
     def __init__(self):
         self.sent: list[dict] = []
@@ -233,17 +223,7 @@ class Email:
 
 def link_service(monkeypatch, repo: Recorder, email: Any = None) -> links.SurveyLinkService:
     monkeypatch.setattr(links, "repository", repo)
-    return links.SurveyLinkService(cast(EmailService, email or Email()), SurveyInvitations(SECRET), "https://app.test/")
-
-
-def fragment(url):
-    path, _, fragment = url.partition("#")
-    parts = dict(part.split("=", 1) for part in fragment.split("&"))
-    return path, parts["invitation"], parts["welcome"]
-
-
-def unpack(welcome):
-    return json.loads(zlib.decompress(base64.urlsafe_b64decode(welcome + "=" * (-len(welcome) % 4)), -15))
+    return links.SurveyLinkService(cast(EmailService, email or Email()), "https://app.test/")
 
 
 def test_authenticated_assignments_require_a_reachable_subject():
@@ -253,60 +233,43 @@ def test_authenticated_assignments_require_a_reachable_subject():
         links.check_link(link_row(link_type="authenticated"))
 
 
-def test_a_link_url_carries_its_token_a_signed_invitation_and_the_welcome_page(monkeypatch):
-    repo = Recorder(get_link=link_row(), get_intro=intro_row("Sleep study", "How do you sleep?"))
-    path, invitation, welcome = fragment(run(link_service(monkeypatch, repo).get_url(connection(None), PROJECT, SURVEY, LINK)).url)
-    assert repo.names == ["get_link", "get_intro"]
-    assert path == "https://app.test/respond"
-    assert unpack(welcome) == {"title": "Sleep study", "description": "How do you sleep?"}
-    claims = SurveyInvitations(SECRET).verify(invitation).model_dump(mode="json")
-    assert jwt.get_unverified_header(invitation)["typ"] == SurveyInvitations.media_type
-    assert claims["link_id"] == str(LINK) and claims["survey_id"] == 5 and claims["project_id"] == 1
-    assert claims["require_authentication"] is False and claims["subject_id"] == str(SUBJECT)
-    assert claims["welcome"] == base64.urlsafe_b64encode(hashlib.sha256(welcome.encode()).digest()).rstrip(b"=").decode()
+def test_link_url_uses_only_the_stored_code(monkeypatch):
+    repo = Recorder(get_code=CODE)
+    service = link_service(monkeypatch, repo)
+    for _ in range(2):
+        assert run(service.get_url(connection(None), PROJECT, SURVEY, LINK)).url == f"https://app.test/respond#{CODE}"
+    assert repo.names == ["get_code", "get_code"]
 
-    monkeypatch.setattr(links, "time", lambda: 1_798_000_000)
-    service = link_service(monkeypatch, Recorder(get_link=link_row(), get_intro=intro_row()))
-    first, again = (run(service.get_url(connection(None), PROJECT, SURVEY, LINK)).url for _ in range(2))
-    assert first == again, "the same URL within the same second"
-    assert unpack(fragment(first)[2]) == {"title": "Study"}
-
-    repo = Recorder(get_intro=intro_row())
     with pytest.raises(LinkNotFoundError):
-        run(link_service(monkeypatch, repo).get_url(connection(None), PROJECT, SURVEY, LINK))
-    assert repo.names == ["get_link"]
+        run(link_service(monkeypatch, Recorder(get_code=None)).get_url(connection(None), PROJECT, SURVEY, LINK))
 
 
-def test_links_are_listed_without_their_token_or_url(monkeypatch):
+def test_links_are_listed_without_their_code_or_url(monkeypatch):
     repo = Recorder(list_links=[link_row(), link_row(subject=None, link_type="general"), link_row("p@x.io")])
     listed = run(link_service(monkeypatch, repo).list_links(connection(None), PROJECT, SURVEY))
     assert len(listed) == 3 and repo.names == ["list_links"]
-    assert all({"url", "token"}.isdisjoint(msgspec.structs.asdict(link)) for link in listed)
+    assert all({"url", "code"}.isdisjoint(msgspec.structs.asdict(link)) for link in listed)
 
 
 def test_sending_emails_the_subject_its_url_then_marks_the_link(monkeypatch, transaction):
     email = Email()
-    repo = Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row(title="Sleep study"))
+    repo = Recorder(mark_emailed=link_row("p@x.io"))
     sent = run(link_service(monkeypatch, repo, email).send_email(connection(transaction), PROJECT, SURVEY, LINK))
     assert sent.emailed_at == NOW and "url" not in msgspec.structs.asdict(sent)
     assert email.sent[0]["to"] == "p@x.io" and email.sent[0]["survey_name"] == "Sleep study"
-    assert fragment(email.sent[0]["survey_url"])[0] == "https://app.test/respond"
-    assert repo.names == ["mark_emailed", "get_intro"]
+    assert email.sent[0]["survey_url"] == f"https://app.test/respond#{CODE}"
+    assert repo.names == ["mark_emailed"]
 
 
 def test_a_link_is_not_sent_without_a_recipient_or_a_sender(monkeypatch):
     """Both refuse inside the transaction, so the link's ``emailed_at`` rolls back."""
     email, transaction = Email(), Transaction()
     with pytest.raises(LinkNoRecipientError):
-        run(
-            link_service(monkeypatch, Recorder(mark_emailed=link_row(None), get_intro=intro_row()), email).send_email(
-                connection(transaction), PROJECT, SURVEY, LINK
-            )
-        )
+        run(link_service(monkeypatch, Recorder(mark_emailed=link_row(None)), email).send_email(connection(transaction), PROJECT, SURVEY, LINK))
     assert email.sent == [] and transaction.outcome == "rolled back"
 
     transaction = Transaction()
-    service = link_service(monkeypatch, Recorder(mark_emailed=link_row("p@x.io"), get_intro=intro_row()), EmailService(None, "ap-southeast-2"))
+    service = link_service(monkeypatch, Recorder(mark_emailed=link_row("p@x.io")), EmailService(None, "ap-southeast-2"))
     with pytest.raises(EmailNotConfiguredError):
         run(service.send_email(connection(transaction), PROJECT, SURVEY, LINK))
     assert transaction.outcome == "rolled back"

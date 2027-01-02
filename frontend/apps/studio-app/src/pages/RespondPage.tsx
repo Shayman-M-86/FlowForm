@@ -8,9 +8,9 @@ import { deserialize, snapshot } from '@/survey/document'
 import { commitAnswer, createResponse, type AnswerValue } from '@/survey/model/response'
 import type { SurveyDefinition } from '@/survey/model/survey'
 
-type Source = { token?: string; publicSlug?: string }
+type Source = { code?: string; publicSlug?: string }
 
-export function RespondPage({ token, publicSlug }: Source) {
+export function RespondPage({ code, publicSlug }: Source) {
   const { isLoading, isAuthenticated, getAccessTokenSilently, loginWithRedirect } = useAuth0()
   const [resolved, setResolved] = useState<ResolvedSurveyResponse>()
   const [session, setSession] = useState<StartSessionResponse>()
@@ -28,14 +28,14 @@ export function RespondPage({ token, publicSlug }: Source) {
     if (isLoading) return
     let cancelled = false
     async function resolve() {
-      const result = token
-        ? await respondentClient.POST('/api/v1/respondent/links/resolve', { body: { invitation: token } })
+      const result = code
+        ? await respondentClient.POST('/api/v1/respondent/links/resolve', { body: { invitation: code } })
         : await respondentClient.POST('/api/v1/respondent/public-surveys/resolve', { body: { public_slug: publicSlug! } })
       if (cancelled) return
-      if (token && (result.response.status === 401 || (result.response.status === 409 && result.error?.detail?.includes('Associate your account')))) {
+      if (code && (result.response.status === 401 || (result.response.status === 409 && result.error?.detail?.includes('Associate your account')))) {
         if (!isAuthenticated) { setRequireLogin(true); return }
         setRequiresToken(true)
-        const retry = await authenticated.POST('/api/v1/respondent/links/resolve', { body: { invitation: token } })
+        const retry = await authenticated.POST('/api/v1/respondent/links/resolve', { body: { invitation: code } })
         if (cancelled) return
         if (retry.response.status === 409 && retry.error?.detail?.includes('Associate your account')) { setAssociate(true); return }
         if (retry.error) throw Error(retry.error.detail)
@@ -52,7 +52,7 @@ export function RespondPage({ token, publicSlug }: Source) {
     }
     void resolve().catch(e => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true }
-  }, [token, publicSlug, isAuthenticated, isLoading, authenticated])
+  }, [code, publicSlug, isAuthenticated, isLoading, authenticated])
 
   async function start() {
     if (!resolved || busy) return
@@ -68,10 +68,10 @@ export function RespondPage({ token, publicSlug }: Source) {
   }
 
   async function associateAccount() {
-    if (!token || busy) return
+    if (!code || busy) return
     setBusy(true)
     try {
-      const { error } = await authenticated.POST('/api/v1/respondent/links/associate', { body: { invitation: token } })
+      const { error } = await authenticated.POST('/api/v1/respondent/links/associate', { body: { invitation: code } })
       if (error) throw Error(error.detail)
       window.location.reload()
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to associate this invitation.'); setBusy(false) }
@@ -80,8 +80,8 @@ export function RespondPage({ token, publicSlug }: Source) {
   return <main className="mx-auto max-w-xl p-8"><Card>
     <h1 className="mb-4 text-2xl font-semibold">{survey?.title ?? 'Survey'}</h1>
     {error && <p role="alert">{error}</p>}
-    {requireLogin ? <Button onClick={() => {
-        sessionStorage.setItem('ff:respondent-return', new URLSearchParams({ invitation: token! }).toString())
+    {requireLogin && code ? <Button onClick={() => {
+        sessionStorage.setItem('ff:respondent-return', code)
         void loginWithRedirect().catch(() => { sessionStorage.removeItem('ff:respondent-return'); setError('Unable to sign in.') })
       }}>Sign in to continue</Button>
       : associate ? <Button disabled={busy} onClick={() => void associateAccount()}>Associate this invitation with my account</Button>

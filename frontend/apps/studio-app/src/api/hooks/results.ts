@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { mergeResponse, useLiveResults } from './liveResults'
 import { apiClient } from '@/api/client'
 import type { components } from '@/api/generated/schema'
 
@@ -7,10 +8,11 @@ export type Session = components['schemas']['SubmissionSessionSummary']
 type ListOptions = { page?: number; pageSize?: number; status?: ResponseStatus; live?: boolean }
 
 export function useSubmissions(projectId: number, surveyId: number, { page = 1, pageSize = 25, status, live }: ListOptions = {}) {
-  return useQuery({
+  const stream = useLiveResults(projectId, surveyId, !!live)
+  const query = useQuery({
     queryKey: ['submissions', projectId, surveyId, page, pageSize, status],
     enabled: projectId > 0 && surveyId > 0,
-    refetchInterval: live ? query => liveResultsPollInterval(query.state.data?.items) : false,
+    staleTime: 0,
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions', {
         params: { path: { project_id: projectId, survey_id: surveyId }, query: { page, page_size: pageSize, status } },
@@ -19,15 +21,18 @@ export function useSubmissions(projectId: number, surveyId: number, { page = 1, 
       return data
     },
   })
+  return { ...query, stream }
 }
 
 export function useResponse(projectId: number, surveyId: number, sessionId: string, live: boolean) {
-  return useQuery({
+  const stream = useLiveResults(projectId, surveyId, live, sessionId)
+  const query = useQuery({
     queryKey: ['response', projectId, surveyId, sessionId],
     gcTime: 0,
     retry: false,
-    refetchInterval: query => live && !query.state.error && query.state.data?.session.status === 'in_progress'
-      ? LIVE_POLL_ACTIVE_MS : false,
+    enabled: !live || stream === 'retrying' || stream === 'connected',
+    staleTime: Infinity,
+    structuralSharing: (old, next) => mergeResponse(old as components['schemas']['SubmissionResponse'] | undefined, next as components['schemas']['SubmissionResponse']),
     queryFn: async () => {
       const { data, error } = await apiClient.GET('/api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response', {
         params: { path: { project_id: projectId, survey_id: surveyId, session_id: sessionId } },
@@ -36,6 +41,7 @@ export function useResponse(projectId: number, surveyId: number, sessionId: stri
       return data
     },
   })
+  return { ...query, stream }
 }
 
 export function useDeleteSession(projectId: number, surveyId: number) {
@@ -86,10 +92,4 @@ export function useExportResults(projectId: number, surveyId: number) {
       return { format: body.format }
     },
   })
-}
-
-export const LIVE_POLL_ACTIVE_MS = 3000
-export const LIVE_POLL_IDLE_MS = 10000
-export function liveResultsPollInterval(items?: Pick<components['schemas']['SubmissionSessionSummary'], 'status'>[]) {
-  return items?.some(item => item.status === 'in_progress') ? LIVE_POLL_ACTIVE_MS : LIVE_POLL_IDLE_MS
 }

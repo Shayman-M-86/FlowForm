@@ -15,9 +15,13 @@ from sqlalchemy.pool import NullPool
 from app.capabilities.encryption.recovery import ResponseRecovery
 from app.capabilities.encryption.survey_keys import SurveyKeys
 from app.capabilities.survey_access.tokens import SurveyAccess
-from app.capabilities.survey_invitations.tokens import SurveyInvitations
-from app.capabilities.survey_invitations.welcome import SurveyIntro
-from app.features.respondent.errors import AccountAssociationRequiredError, LinkAccountMismatchError, LinkAlreadyUsedError, SurveyNoResponseStoreError
+from app.features.respondent.errors import (
+    AccountAssociationRequiredError,
+    LinkAccountMismatchError,
+    LinkAlreadyUsedError,
+    LinkNotFoundError,
+    SurveyNoResponseStoreError,
+)
 from app.features.respondent.repositories import resolution
 from app.features.respondent.repositories.sessions import get_completion, mark_completed
 from app.features.respondent.schemas import StartSessionRequest
@@ -26,7 +30,6 @@ from app.features.respondent.services.sessions import SessionService
 from app.features.surveys.errors import LinkInUseError
 from app.features.surveys.repositories import links, publishing
 from app.features.surveys.schemas import CreateLinkRequest
-from app.features.surveys.services.links import link_url
 from app.helpers import token_hash
 from app.models.orm import CoreBase, ProjectSubject, ResponseStore, SubmissionSession, Survey, SurveyLink, SurveyVersion
 from app.models.schema.survey_document import SurveyContent
@@ -111,7 +114,7 @@ def workflow(database, credential, survey_key_cache):
         key=key,
         store=store,
         version=version,
-        resolver=RespondentLinkService(SurveyInvitations(SecretStr("s" * 32)), access),
+        resolver=RespondentLinkService(access),
         starter=SessionService(access, credential.issuer, ResponseRecovery(keys, "response")),
     )
 
@@ -120,14 +123,9 @@ async def resolve(workflow, user=None, link=None):
     async with native_connection() as session:
         if link is None:
             return await workflow.resolver.resolve_public(session, workflow.cache, "study")
-        link = await links.get_link(session, PROJECT, SURVEY, link.id)
-        assert link is not None
-        token = (
-            link_url(link, "https://example.test/respond", SurveyIntro("Study", None), workflow.resolver.invitations)
-            .split("#invitation=", 1)[1]
-            .split("&", 1)[0]
-        )
-        return await workflow.resolver.resolve_link(session, user, workflow.cache, token)
+        code = await links.get_code(session, PROJECT, SURVEY, link.id)
+        assert code is not None
+        return await workflow.resolver.resolve_link(session, user, workflow.cache, code)
 
 
 async def start(workflow, resolved, user=None):
@@ -247,6 +245,23 @@ def test_resolution_requires_an_active_platform_store(workflow):
     asyncio.run(scenario())
 
 
+def test_restoring_authentication_settings_does_not_reactivate_old_urls(workflow):
+    async def scenario():
+        async with native_connection() as conn:
+            link = await links.insert_link(conn, PROJECT, SURVEY, CreateLinkRequest(name="Study"))
+            code = await links.get_code(conn, PROJECT, SURVEY, link.id)
+            assert code is not None
+            await workflow.resolver.resolve_link(conn, None, workflow.cache, code)
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": True})
+            with pytest.raises(LinkNotFoundError):
+                await workflow.resolver.resolve_link(conn, ANN, workflow.cache, code)
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": False})
+            with pytest.raises(LinkNotFoundError):
+                await workflow.resolver.resolve_link(conn, None, workflow.cache, code)
+
+    asyncio.run(scenario())
+
+
 def test_resolution_and_explicit_association(workflow):
     async def scenario():
         async with workflow.db() as session, session.begin():
@@ -266,23 +281,23 @@ def test_resolution_and_explicit_association(workflow):
         with pytest.raises(AccountAssociationRequiredError):
             await resolve(workflow, ANN, link)
         async with native_connection() as conn:
-            link = await links.get_link(conn, PROJECT, SURVEY, link.id)
-            assert link is not None
-        token = (
-            link_url(link, "https://example.test/respond", SurveyIntro("Study", None), workflow.resolver.invitations)
-            .split("#invitation=", 1)[1]
-            .split("&", 1)[0]
-        )
-        async with native_connection() as conn:
-            observed = await resolution.association(conn, ANN, link.id)
+            code = link.code
+            observed = await resolution.association(conn, ANN, code)
             assert observed is not None
             await links.update_link(conn, PROJECT, SURVEY, link.id, {"is_active": False})
-            assert not await resolution.associate_account(conn, ANN, link.id, observed)
+            assert not await resolution.associate_account(conn, ANN, code, observed)
             await links.update_link(conn, PROJECT, SURVEY, link.id, {"is_active": True})
-            await workflow.resolver.associate(conn, ANN, token)
-            await workflow.resolver.associate(conn, ANN, token)
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": False})
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": True})
+            assert not await resolution.associate_account(conn, ANN, code, observed)
+            with pytest.raises(LinkNotFoundError):
+                await workflow.resolver.associate(conn, ANN, code)
+            code = await links.get_code(conn, PROJECT, SURVEY, link.id)
+            assert code is not None
+            await workflow.resolver.associate(conn, ANN, code)
+            await workflow.resolver.associate(conn, ANN, code)
             with pytest.raises(LinkAccountMismatchError):
-                await workflow.resolver.associate(conn, BEN, token)
+                await workflow.resolver.associate(conn, BEN, code)
         result = await resolve(workflow, ANN, link)
         grant = workflow.access.verify(result.access.token)
         assert (grant.user_id, grant.assigned_subject_id) == (ANN, subject.id)
@@ -319,7 +334,6 @@ def test_concurrent_replays_count_one_completion(workflow):
                     return await mark_completed(other, record, 1, datetime.now(UTC))
 
             assert sum(await asyncio.gather(complete(), complete())) == 1
-            updated = await links.get_link(conn, PROJECT, SURVEY, link.id)
-            assert updated is not None and updated.completion_count == 1
+            assert await conn.fetchval("SELECT completion_count FROM survey_links WHERE id = $1", link.id) == 1
 
     asyncio.run(scenario())

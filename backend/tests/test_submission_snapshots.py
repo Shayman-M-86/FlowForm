@@ -245,7 +245,8 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
     monkeypatch.setattr(repository, "save_snapshot", upsert)
     database = MagicMock(spec=NativeDatabase)
     database.acquire.return_value = transaction
-    service = SnapshotService(credential.verifier, database)
+    live = MagicMock()
+    service = SnapshotService(credential.verifier, database, live)
     assert asyncio.run(service.save(request(credential.token, "12"))).revision == "12"
     for old in ("12", "10", "11"):
         with pytest.raises(StaleSnapshotError):
@@ -254,6 +255,8 @@ def test_conditional_service_accepts_gaps_and_never_replaces_newer_data(monkeypa
     assert isinstance(restored.answers[0], IntegerAnswer)
     assert restored.answers[0].state == "answered" and restored.answers[0].answer_value == 5
     assert calls == [12, 12, 10, 11]
+    live.publish.assert_called_once()
+    assert live.publish.call_args.kwargs == {"type": "snapshot", "revision": "12", "answers": request(credential.token, "12").answers}
 
 
 def test_invalid_answers_never_reach_persistence(monkeypatch, credential):

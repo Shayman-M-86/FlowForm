@@ -1,6 +1,7 @@
-from litestar import Response, Router, delete, get, post
+from litestar import Request, Response, Router, delete, get, post
 from litestar.datastructures import CacheControlHeader
 from litestar.params import FromQuery, JSONBody
+from litestar.response import ServerSentEvent
 
 from app.api.guards import PERMISSIONS, require_permission, require_user
 from app.api.pagination import PageNumber, PageSize
@@ -8,10 +9,23 @@ from app.api.services import Service
 from app.database.native import DbConnection
 from app.features.submissions.schemas import ExportResultsRequest, SubmissionResponse, SubmissionSessionPageResponse
 from app.features.submissions.service import ResultService
+from app.features.submissions.services.live import LiveService
 from app.models.schema.enums import SubmissionSessionStatus
-from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId
+from app.models.schema.types import PathProjectId, PathSubmissionSessionId, PathSurveyId, SubmissionSessionId
 
 ROUTE = "/projects/{project_id:int}/surveys/{survey_id:int}"
+
+
+@get(ROUTE + "/submissions/live", media_type="text/event-stream", cache_control=CacheControlHeader(no_store=True))
+async def live_results(
+    request: Request,
+    project_id: PathProjectId,
+    survey_id: PathSurveyId,
+    live_service: Service[LiveService],
+    session_id: FromQuery[SubmissionSessionId | None] = None,
+) -> ServerSentEvent:
+    events = await live_service.open(project_id, survey_id, session_id, request)
+    return ServerSentEvent(events, headers={"Cache-Control": "no-store, no-transform"})
 
 
 @get(ROUTE + "/submissions", cache_control=CacheControlHeader(no_store=True))
@@ -68,7 +82,7 @@ async def delete_submission(
 
 router = Router(
     path="",
-    route_handlers=[list_sessions, get_response, export_results, delete_submission],
+    route_handlers=[live_results, list_sessions, get_response, export_results, delete_submission],
     guards=[require_user, require_permission],
     opt={"permission": PERMISSIONS.submission.view, "resource": "survey", "fresh": True},
     tags=["Submission results"],

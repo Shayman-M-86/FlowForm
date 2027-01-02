@@ -8,8 +8,8 @@ from hashlib import sha256
 from secrets import token_bytes
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
-from uuid import UUID
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID, uuid4
 
 import msgspec
 import pytest
@@ -25,14 +25,17 @@ from app.capabilities.survey_access.errors import InvalidSurveyAccessError, Surv
 from app.capabilities.survey_access.tokens import SurveyAccess, SurveyAccessGrant
 from app.features.respondent.errors import LinkAlreadyUsedError, SnapshotRevisionError, SurveyUnavailableError
 from app.features.respondent.repositories import sessions as repository
-from app.features.respondent.schemas import CompleteSessionRequest, StartSessionRequest
+from app.features.respondent.schemas import CompleteSessionRequest, SaveSnapshotRequest, StartSessionRequest
 from app.features.respondent.services import sessions as service
+from app.features.respondent.services.snapshots import SnapshotService
 from app.features.submissions import repository as result_repository
 from app.features.submissions.service import ResultService
 from app.features.submissions.services.export import batch_snapshots
+from app.features.submissions.services.live import LiveService
 from app.features.surveys.services.compilation import compile_claim
 from app.helpers import decode_base64url, encode_base64url
 from app.integrations.kms import KMS
+from app.integrations.live import LiveUpdates
 from app.models.schema.shared_models import SubmissionSnapshot
 from app.models.schema.stored_response import StoredResponse
 from app.models.schema.survey_document import SurveyContent
@@ -434,8 +437,68 @@ def test_session_filter_preserves_survey_counts(transaction, status, total):
     transaction.fetch = AsyncMock(return_value=[])
     now = datetime.now(UTC)
     transaction.fetchrow = AsyncMock(return_value={"completed": 30, "in_progress": 11, "abandoned": 0, "last_activity": now})
-    result = asyncio.run(ResultService(AsyncMock()).list(transaction, 1, 2, 2, 25, status))
+    result = asyncio.run(ResultService(AsyncMock()).list(transaction, ProjectId(1), SurveyId(2), 2, 25, status))
+    assert transaction.fetch.await_args is not None
     assert transaction.fetch.await_args.args[1:] == (1, 2, 25, 25, status)
     assert result.total == total
     assert result.counts == {"completed": 30, "in_progress": 11, "abandoned": 0}
     assert result.last_activity == now
+
+
+def test_live_save_during_initial_read_and_reconnect(issued, transaction, monkeypatch):
+    hub = LiveUpdates(uuid4().hex)
+    database = Mock(acquire=lambda **kwargs: type(transaction)())
+    service = LiveService(hub, issued.service.recovery, database, database)
+    writer = SnapshotService(issued.verifier, database, hub)
+    material = SimpleNamespace(**vars(issued.record), key=issued.key, linkage_key=issued.key, version_number=1)
+    monkeypatch.setattr(result_repository, "get_material", AsyncMock(return_value=material))
+    stored = None
+
+    async def save(conn, locator, protocol, revision, payload):
+        nonlocal stored
+        stored = StoredResponse(protocol_version=protocol, response_locator=locator, revision=revision, encrypted_payload=payload)
+        return revision
+
+    async def read(conn, locator):
+        if stored is None:
+            data = msgspec.json.decode(
+                json.dumps(
+                    {
+                        "submission_token": issued.response.submission_token,
+                        "revision": "1",
+                        "answers": [{"type": "integer", "state": "answered", "field_key": 21, "answer_value": 7}],
+                    }
+                ),
+                type=SaveSnapshotRequest,
+            )
+            await writer.save(data)
+            return None
+        return stored
+
+    monkeypatch.setattr(responses, "save_snapshot", save)
+    monkeypatch.setattr(responses, "get_response", read)
+    request = Mock(auth={"exp": datetime.now(UTC).timestamp() + 60})
+
+    async def next_event(stream):
+        payload = await asyncio.wait_for(anext(stream), 2)
+        assert isinstance(payload, bytes)
+        return json.loads(payload)
+
+    async def run():
+        args = (material.project_id, material.survey_id, material.id, request)
+        stream = await service.open(*args)
+        assert (await next_event(stream))["response"]["snapshot"] is None
+        event = await next_event(stream)
+        assert set(event) == {"type", "answers", "revision"}
+        assert event["answers"][0]["answer_value"] == 7
+        assert "flowform:survey-private-key" not in issued.kms.opens
+        await stream.aclose()
+        resumed = await service.open(*args)
+        recovered = (await next_event(resumed))["response"]
+        assert recovered["snapshot"]["answers"] == event["answers"]
+        assert recovered["revision"] == event["revision"]
+        await resumed.aclose()
+        hub.root.rmdir()
+        hub.registry.unlink()
+
+    asyncio.run(run())

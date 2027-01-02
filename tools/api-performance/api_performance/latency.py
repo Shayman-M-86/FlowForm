@@ -13,7 +13,7 @@ from collections import defaultdict
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -276,7 +276,7 @@ def run_lifecycle(bench: Bench) -> None:
     bench.repeat("link-update", "PATCH", lambda i: f"{s}/links/{link_ids[i]}", 200, {"name": "Renamed"}, admin)
     if not urls:
         return
-    invitation = parse_qs(urlsplit(urls[-1].json()["url"]).fragment)["invitation"][0]
+    invitation = urlsplit(urls[-1].json()["url"]).fragment
 
     # 5-6. Resolution gives the document and the access token.
     resolved = bench.repeat("resolve", "POST", "/api/v1/respondent/links/resolve", 200, {"invitation": invitation})

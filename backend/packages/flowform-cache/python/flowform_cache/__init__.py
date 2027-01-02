@@ -1,5 +1,5 @@
-"""Rust shared-memory cache for survey encryption and linkage public keys."""
+"""Rust shared-memory cache for survey keys and live worker subscriptions."""
 
-from ._native import SurveyPublicKeyCache, public_keys_digest
+from ._native import SubscriptionRegistry, SurveyPublicKeyCache, public_keys_digest
 
-__all__ = ["SurveyPublicKeyCache", "public_keys_digest"]
+__all__ = ["SubscriptionRegistry", "SurveyPublicKeyCache", "public_keys_digest"]

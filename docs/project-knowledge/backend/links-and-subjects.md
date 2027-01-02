@@ -5,7 +5,7 @@ document_type: domain
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-29
+last_edited: 2027-01-03
 tags: [backend, security]
 related_code:
   - "../../../backend/app/features/surveys/services/links.py"
@@ -26,7 +26,7 @@ related_docs:
 
 # Links and subjects
 
-A survey permits general access through a public slug or restricts entry to signed links. The link URL is fetched separately. Its fragment carries the invitation. Assignment to a project subject and authentication are independent options. An unauthenticated link ignores incidental login. Authenticated assigned links require explicit association using the invitation and a verified account. Each start creates a separate submission. An assigned invitation is consumed by the winning completion.
+A survey permits general access through a public slug or restricts entry to survey links. The link URL is fetched separately. Its fragment carries a 22-character code. Changing the assigned subject or sign-in requirement replaces the code and invalidates earlier URLs. Links without a configured expiry have no time limit. Assignment to a project subject and authentication are independent options. An unauthenticated link ignores incidental login. Authenticated assigned links require explicit association using the invitation and a verified account. Each start creates a separate submission. An assigned invitation is consumed by the winning completion.
 
 ## Related documents
 

@@ -1,7 +1,25 @@
-# FlowForm survey public-key cache
+# FlowForm shared memory
 
-A Linux Rust/PyO3 cache used only for the survey's encryption and linkage public
-keys. One fixed record holds both 1,216-byte profile-1 keys, their protocol
+The Linux Rust/PyO3 package provides two independent tables. They share
+segment allocation, owner checks and robust process-shared slot locks.
+
+## Live subscriptions
+
+`SubscriptionRegistry(name)` maps a topic to listening worker IDs. Subscribe
+when a worker gets its first viewer, renew during permission checks, and
+unsubscribe when its last viewer leaves. Publishers look up one bucket with
+`watchers(topic)`. Each of the 256 buckets holds 64 worker/topic leases.
+Expired leases can be reused after two minutes. An occupied bucket never
+evicts an active lease to admit a new viewer. When a worker's socket is full,
+the publisher calls `mark_missed(topic, worker)`. That worker's next renewal
+returns true, telling it to refresh its viewers. Each listening worker binds one
+Unix datagram socket in the API's owner-only directory. Answers travel in
+datagrams and stay out of the registry. Workers must share an IPC namespace,
+effective UID and socket directory. Use `unlink()` only for deployment teardown.
+
+## Survey public-key cache
+
+The key cache holds survey encryption and linkage public keys. One fixed record holds both 1,216-byte profile-1 keys, their protocol
 version, expiry and integrity fingerprint. The lookup identity is the numeric
 `(survey_id, key_version)` pair, so rotating a survey's keys cannot make an old
 access token select a different version.
@@ -19,7 +37,7 @@ keys = cache.get(survey_id, key_version, expected_digest=digest)
 # keys is None, or (protocol_version, encryption_public_key, linkage_public_key).
 ```
 
-## Operations
+### Key cache operations
 
 - `insert(survey_id, key_version, protocol_version, encryption_public_key,
   linkage_public_key, ttl=300.0) -> bytes`: return the 32-byte integrity
@@ -44,7 +62,7 @@ Identifiers follow the database's positive BIGINT/SMALLINT bounds. Only protocol
 and at most one year. Invalid input or OS errors raise exceptions; they are not
 silently treated as misses. Capacity is 1–1,000,000, with a 1 GiB segment limit.
 
-## Shared memory and concurrency
+### Key cache layout and concurrency
 
 The package uses **System V shared memory**, not mapped files. It creates no
 files, directories or filesystem locks. Workers must use the same name,

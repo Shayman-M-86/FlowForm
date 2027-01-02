@@ -1,4 +1,4 @@
-"""Respondent routes, public by design: the signed invitation, the survey access
+"""Respondent routes, public by design: the link code, the survey access
 token, the submission token or the completion token is the authority, not a
 project permission. Resolution of a survey link or public survey returns the
 published document and a survey access token for submission start."""

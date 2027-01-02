@@ -31,6 +31,7 @@ from app.features.respondent.schemas import (
     StartSessionResponse,
 )
 from app.helpers import decode_base64url, require, token_hash
+from app.integrations.live import LiveUpdates, answer_topic, survey_topic
 from app.models.schema.session_completion import Completion
 from app.models.schema.types import ProtocolVersion, SubmissionSessionId, Timestamp, UserId
 from app.repositories import responses
@@ -56,7 +57,8 @@ def already_completed(record: Completion, revision: int) -> bool:
 class SessionService(FeatureService):
     dependency_key = "submission_session_service"
 
-    def __init__(self, access: SurveyAccess, issuer: SubmissionIssuer, recovery: ResponseRecovery) -> None:
+    def __init__(self, access: SurveyAccess, issuer: SubmissionIssuer, recovery: ResponseRecovery, live: LiveUpdates | None = None) -> None:
+        self.live = live
         self.access = access
         self.issuer = issuer
         self.recovery = recovery
@@ -102,6 +104,8 @@ class SessionService(FeatureService):
             )
             subject_code = await repository.create_session(conn, access, record)
 
+        if self.live:
+            self.live.publish(survey_topic(access.survey_id), type="started")
         return StartSessionResponse(
             started_at=started_at,
             expires_at=expires_at,
@@ -127,6 +131,9 @@ class SessionService(FeatureService):
         if stored == (record.protocol_version, revision):
             completed_at = max(datetime.now(UTC), record.started_at)
             if await repository.mark_completed(conn, record, revision, completed_at):
+                if self.live:
+                    self.live.publish(survey_topic(record.survey_id), type="completed")
+                    self.live.publish(answer_topic(locator), type="completed", revision=data.revision, completed_at=completed_at)
                 return CompleteSessionResponse(completed_at=completed_at, revision=data.revision)
 
         # A competing request may have completed this revision while we read the snapshot.

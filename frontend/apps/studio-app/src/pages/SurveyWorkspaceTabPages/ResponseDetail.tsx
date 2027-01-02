@@ -47,7 +47,9 @@ export function ResponseDetail({ projectId, surveyId, session, live, toggleLive,
       {response.data && <span>{answered} answered</span>}
     </div>
     <p className="mt-2 text-sm text-muted-foreground">Started {dateTime(current.started_at)}{current.completed_at && ' · Completed ' + dateTime(current.completed_at)}</p>
-    {(response.isLoading || definition.isLoading) && <Spinner />}
+    {response.stream === 'unavailable' && <p role="alert">This response is no longer available.</p>}
+    {response.stream === 'retrying' && <p role="status">Reconnecting to live answers…</p>}
+    {(response.stream === 'connecting' || response.isLoading || definition.isLoading) && <Spinner />}
     {response.isError && <p role="alert">Could not refresh answers. Try refreshing again.</p>}
     {response.data && !definition.isLoading && <>
       {definition.isError && <p role="alert">Question labels are unavailable for this version.</p>}

@@ -2,7 +2,6 @@
 
 from datetime import UTC, datetime
 
-from app.capabilities.survey_invitations.tokens import InvitationClaims
 from app.features.respondent.errors import (
     AccountAssociationRequiredError,
     LinkAccountMismatchError,
@@ -10,7 +9,6 @@ from app.features.respondent.errors import (
     LinkAuthRequiredError,
     LinkExpiredError,
     LinkInactiveError,
-    LinkNotFoundError,
 )
 from app.features.respondent.repositories.resolution import Association, LinkedEntry
 from app.models.schema.types import UserId
@@ -28,14 +26,7 @@ def access_account(user_id: UserId | None, link: LinkedEntry) -> UserId | None:
     return user_id
 
 
-def validate_link(link: LinkedEntry | Association, claims: InvitationClaims) -> None:
-    if (link.project_id, link.survey_id, link.assigned_subject_id, link.require_authentication) != (
-        claims.project_id,
-        claims.survey_id,
-        claims.subject_id,
-        claims.require_authentication,
-    ):
-        raise LinkNotFoundError
+def validate_link(link: LinkedEntry | Association) -> None:
     if not link.is_active:
         raise LinkInactiveError
 

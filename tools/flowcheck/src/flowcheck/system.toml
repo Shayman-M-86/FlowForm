@@ -132,6 +132,12 @@ requires = ["authenticated", "user_authenticated", "authorized"]
 effects = ["read:submission_sessions", "read:survey_versions"]
 produces = ["SubmissionSessionId", "SubjectId", "SurveyLinkId"]
 
+[operations."GET /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/live"]
+# fresh=true: plaintext recovery always checks current submission:view authority.
+requires = ["authenticated", "user_authenticated", "authorized"]
+effects = ["read:submission_sessions", "read:survey_key_versions", "read:survey_versions", "read:encrypted_responses"]
+produces = ["SubmissionSessionId", "SubjectId", "SurveyLinkId"]
+
 [operations."GET /api/v1/projects/{project_id}/surveys/{survey_id}/submissions/{session_id}/response"]
 # fresh=true: plaintext recovery always checks current submission:view authority.
 requires = ["authenticated", "user_authenticated", "authorized"]
@@ -419,10 +425,10 @@ effects = ["read:survey_links", "read:project_subjects"]
 produces = ["SurveyLinkId", "SubjectId", "Email"]
 
 [operations."GET /api/v1/projects/{project_id}/surveys/{survey_id}/links/{link_id}/url"]
-# The signed invitation reaches clients only inside the link's respondent url,
+# The code reaches clients only inside the link's respondent url,
 # given only here: sharing it is the link's purpose.
 requires = ["authenticated", "authorized"]
-effects = ["read:survey_links", "read:surveys", "read:survey_versions"]
+effects = ["read:survey_links"]
 
 [operations."POST /api/v1/projects/{project_id}/surveys/{survey_id}/links"]
 # Authenticated assignments require an account or a contact email.

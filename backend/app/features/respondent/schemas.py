@@ -27,11 +27,11 @@ from app.models.schema.types import (
 
 
 class ResolveLinkRequest(BaseModel):
-    """The invitation from the link's url fragment."""
+    """The private code from the survey link's URL fragment."""
 
     model_config = ConfigDict(extra="forbid")
 
-    invitation: str
+    invitation: str = Field(pattern=r"^[A-Za-z0-9_-]{22}$")
 
 
 class RespondentSurvey(msgspec.Struct):

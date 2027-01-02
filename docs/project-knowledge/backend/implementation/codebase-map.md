@@ -5,7 +5,7 @@ document_type: implementation
 status: draft
 authority: canonical
 verified_evidence_digest: null
-last_edited: 2026-12-30
+last_edited: 2027-01-03
 tags: [backend]
 related_code: ["../../../../backend/app/core/app.py"]
 change_triggers: []
@@ -60,7 +60,7 @@ app/
 ## Components
 
 ### `app/helpers.py`: small shared helpers
-**Owns:** `encode_base64url` and `decode_base64url` (unpadded base64url), used by the submission credential, the compiled answer-definitions claim and invitation welcome pages.
+**Owns:** `encode_base64url` and `decode_base64url` (unpadded base64url), used by the submission credential and the compiled answer-definitions claim.
 
 ### `app/core/app.py`: application declaration
 **Responsibility:** Declares the Litestar application.
@@ -231,19 +231,19 @@ Each worker manages separate core and response asyncpg pools through `NativeData
 
 
 ### `app/capabilities/jwt.py`: local JWT mechanics
-`JWTProfile` signs and verifies the four local token profiles: submission, survey access, survey invitation and permission cache. PyJWT verifies signatures, fixed algorithms, issuer, audience and temporal validity; the shared boundary requires expiry and reconstructs one canonical application payload. Dedicated audiences and separate signing keys distinguish token authorities; `typ` is descriptive, and no extra purpose check is needed. Registered metadata stays inside this boundary. Encryption trusts published definitions and authenticated recovery; key parsers and crypto primitives enforce their own formats, and the save path checks each answer against its looked-up definition once. Access grants are constructed directly from trusted resolution results and converted into typed grants only after signature verification; Auth0 retains its SDK verifier.
-Survey access and invitation keys retain their existing HMAC derivation contexts. Invitations expire at the link expiry, or thirty days after issuance when the link has no expiry; respondent resolution also checks current link state. `survey_invitations/welcome.py` owns URL-fragment welcome compression; the survey link service extracts invitation data from repository results. Session start checks access-account binding. Submission verification uses configured public keys and returns a typed tuple of protocol, namespace, public key, locator and definitions after validating `SubmissionClaims`; new credentials do not include `nbf`. Permission tokens retain their descriptive `typ`; their dedicated audience establishes scope.
+`JWTProfile` signs and verifies the three local token profiles: submission, survey access and permission cache. PyJWT verifies signatures, fixed algorithms, issuer, audience and temporal validity; the shared boundary requires expiry and reconstructs one canonical application payload. Dedicated audiences and separate signing keys distinguish token authorities; `typ` is descriptive, and no extra purpose check is needed. Registered metadata stays inside this boundary. Encryption trusts published definitions and authenticated recovery; key parsers and crypto primitives enforce their own formats, and the save path checks each answer against its looked-up definition once. Access grants are constructed directly from trusted resolution results and converted into typed grants only after signature verification; Auth0 retains its SDK verifier.
+Survey links use a unique random code in the URL fragment. Resolution reads the current link by code and applies its configured expiry. Session start checks access-account binding. Submission verification uses configured public keys and returns a typed tuple of protocol, namespace, public key, locator and definitions after validating `SubmissionClaims`; new credentials do not include `nbf`. Permission tokens retain their descriptive `typ`; their dedicated audience establishes scope.
 
 The browser carries authority forward without repeating resolution:
 
 | Request | What the verified credential establishes | What still changes and needs a database operation |
 | --- | --- | --- |
-| Resolve invitation | Authentic link identity and original assignment | Current active/expiry/use state, publication, visibility, account binding and recognition |
+| Resolve invitation | Possession of the current link code | Current active/expiry/use state, publication, visibility, account binding and recognition |
 | Start session | The authorized project, survey, pinned version, resolved subject, account binding and link limits | Fetch compiled definitions, current active store/key and subject code; insert the session without consuming the link |
 | Save snapshot | Write authority for the signed locator, namespace, recipient and authored rules until expiry | Validate the new answers, then conditionally write a newer revision; no core, Auth0 or KMS lookup |
 | Complete | The opaque token identifies a session through its stored hash | Current session state, expiry, observed response revision and completion limit |
 
-Each new request verifies its presented credential. Start uses signed identities directly and fetches only current dependencies, without reconstructing survey/version/subject rows or rechecking their ownership. Account-bound access still compares the current Auth0 user; the JWT alone does not establish which account is presenting it. Link assignment changes invalidate an old invitation at resolution, while an issued access grant remains usable for its short lifetime. Database foreign keys establish same-project relationships and one-hop canonical subjects.
+Each new request verifies its presented credential. Start uses signed identities directly and fetches only current dependencies, without reconstructing survey/version/subject rows or rechecking their ownership. Account-bound access still compares the current Auth0 user; the JWT alone does not establish which account is presenting it. Changing the assigned subject or authentication requirement rotates the code and invalidates earlier URLs at resolution, while an issued access grant remains usable for its short lifetime. Database foreign keys establish same-project relationships and one-hop canonical subjects.
 
 ### `app/models/schema/`: shared field types and vocabularies
 **Responsibility:** Field types shared by the ORM and API layers, so neither imports from the other.

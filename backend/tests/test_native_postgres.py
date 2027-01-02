@@ -102,10 +102,22 @@ def test_participant_patches_and_link_assignment(database):
             assert await subjects.list_participants(conn, PROJECT, "ANN", 0, 10) == ([updated], 1)
             link = await links.insert_link(conn, PROJECT, SURVEY, CreateLinkRequest(name="Study", assigned_subject_id=participant.id))
             assert link.assigned_subject_email == participant.email
+            code = await links.get_code(conn, PROJECT, SURVEY, link.id)
+            assert code and len(code) == 22
+            emailed = await links.mark_emailed(conn, PROJECT, SURVEY, link.id)
+            assert emailed and emailed.code == code and emailed.survey_title
             renamed = await links.update_link(conn, PROJECT, SURVEY, link.id, {"name": "Round two"})
             assert renamed is not None and renamed.assigned_subject_id == participant.id
+            assert await links.get_code(conn, PROJECT, SURVEY, link.id) == code
             cleared = await links.update_link(conn, PROJECT, SURVEY, link.id, {"assigned_subject_id": None})
             assert cleared is not None and cleared.assigned_subject_id is None and cleared.assigned_subject_email is None
+            general = await links.get_code(conn, PROJECT, SURVEY, link.id)
+            assert general and general != code
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": True})
+            authenticated = await links.get_code(conn, PROJECT, SURVEY, link.id)
+            assert authenticated and authenticated != general
+            await links.update_link(conn, PROJECT, SURVEY, link.id, {"require_authentication": True, "assigned_subject_id": None})
+            assert await links.get_code(conn, PROJECT, SURVEY, link.id) == authenticated
             assert await subjects.unenrol(conn, PROJECT, participant.id)
             assert await subjects.count_participants(conn, PROJECT, None) == 0
             rows, total = await subjects.list_subjects(conn, PROJECT, "canonical", False, "ann", 0, 10)

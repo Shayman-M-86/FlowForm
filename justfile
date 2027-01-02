@@ -64,6 +64,17 @@ install-hooks:
 
 compose := "infra/containers/runtime/development/compose/compose.yml"
 
+# Start the local backend stack and Studio, keeping existing database data.
+dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export AWS_PROFILE="${AWS_PROFILE:-flowform-dev}"
+    bash scripts/dev/ensure-aws-session.sh
+    pnpm --dir frontend install --frozen-lockfile
+    node scripts/dev/check-auth-config.mjs
+    bash scripts/dev/start-dev-stack.sh --keep-data
+    exec pnpm --dir frontend run dev:studio
+
 stop:
     FLOWFORM_SECRET_DIR="${FLOWFORM_SECRET_DIR:-${XDG_RUNTIME_DIR:?}/flowform-secrets}" docker compose -f {{compose}} down
 
